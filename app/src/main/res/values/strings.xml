@@ -10,4 +10,8 @@
     <string name="retry_live">اتصال مجدد به TSETMC</string>
     <string name="enter_sandbox">بررسی ابزارها در حالت آفلاین</string>
     <string name="ai_placeholder_notice">تحلیل هوش مصنوعی در حالت نمونه نمایش داده می‌شود — برای اتصال به Gemini رایگان، راه‌اندازی Firebase AI Logic لازم است.</string>
+    <string name="sign_in_with_google">ورود با حساب گوگل</string>
+    <string name="continue_without_login">ادامه بدون ورود (اینترنت ملی / محلی)</string>
+    <string name="sign_out">خروج از حساب</string>
+    <string name="widget_market_description">نمایش لحظه‌ای شاخص کل، هم‌وزن و نمادهای دیده‌بان بورس تهران</string>
 </resources>

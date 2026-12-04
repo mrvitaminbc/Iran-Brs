@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +35,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -215,7 +223,33 @@ fun StockTickerCard(
 
                 Spacer(modifier = Modifier.width(10.dp))
 
-                Column(horizontalAlignment = Alignment.End) {
+                var lastObservedPrice by remember(stock.insCode) { mutableLongStateOf(stock.lastPrice) }
+                var flashDir by remember(stock.insCode) { mutableIntStateOf(0) }
+                LaunchedEffect(stock.lastPrice) {
+                    if (stock.lastPrice != lastObservedPrice) {
+                        flashDir = if (stock.lastPrice > lastObservedPrice) 1 else -1
+                        lastObservedPrice = stock.lastPrice
+                        kotlinx.coroutines.delay(700L)
+                        flashDir = 0
+                    }
+                }
+                val flashBg by animateColorAsState(
+                    targetValue = when (flashDir) {
+                        1 -> fin.bullishContainer
+                        -1 -> fin.bearishContainer
+                        else -> Color.Transparent
+                    },
+                    animationSpec = tween(durationMillis = 320),
+                    label = "price_tick_flash"
+                )
+
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(flashBg)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
                     Text(
                         text = TseFormatter.price(stock.lastPrice),
                         fontFamily = JetBrainsMonoFamily,

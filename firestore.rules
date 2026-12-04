@@ -1,0 +1,354 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global deny-all safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100)) &&
+             data.watchlistCodes is list &&
+             data.watchlistCodes.size() <= 200 &&
+             (data.watchlistCodes.size() == 0 || (data.watchlistCodes[0] is string && data.watchlistCodes[0].size() <= 40)) &&
+             data.portfolioCapitalRial is int &&
+             data.portfolioCapitalRial >= 10000000 &&
+             data.portfolioCapitalRial <= 100000000000000 &&
+             data.riskPerTradePct is number &&
+             data.riskPerTradePct >= 0.25 &&
+             data.riskPerTradePct <= 10.0 &&
+             data.refreshIntervalSeconds is int &&
+             data.refreshIntervalSeconds in [0, 15, 30, 60] &&
+             data.darkThemeEnabled is bool &&
+             data.backgroundAlertsEnabled is bool;
+    }
+
+    function isValidTradeJournalEntry(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.insCode is string &&
+             data.insCode.size() >= 1 &&
+             data.insCode.size() <= 40 &&
+             data.symbol is string &&
+             data.symbol.size() >= 1 &&
+             data.symbol.size() <= 40 &&
+             data.shares is int &&
+             data.shares > 0 &&
+             data.shares <= 1000000000000 &&
+             data.entryPrice is int &&
+             data.entryPrice > 0 &&
+             data.entryPrice <= 1000000000000 &&
+             data.stopLossPrice is int &&
+             data.stopLossPrice >= 0 &&
+             data.stopLossPrice <= 1000000000000 &&
+             data.targetPrice is int &&
+             data.targetPrice >= 0 &&
+             data.targetPrice <= 1000000000000 &&
+             (!('exitPrice' in data) || (data.exitPrice is int && data.exitPrice > 0 && data.exitPrice <= 1000000000000)) &&
+             data.status is string &&
+             data.status in ['OPEN', 'CLOSED'] &&
+             data.note is string &&
+             data.note.size() <= 500 &&
+             data.openedAtMillis is int &&
+             data.openedAtMillis > 0 &&
+             (!('closedAtMillis' in data) || (data.closedAtMillis is int && data.closedAtMillis > 0));
+    }
+
+    function isValidAlertRule(data, userId, ruleId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.insCode is string &&
+             data.insCode == ruleId &&
+             data.insCode.size() >= 1 &&
+             data.insCode.size() <= 40 &&
+             data.symbol is string &&
+             data.symbol.size() >= 1 &&
+             data.symbol.size() <= 40 &&
+             data.minPumpScore is int &&
+             data.minPumpScore >= 0 &&
+             data.minPumpScore <= 100 &&
+             data.minSignalScore is int &&
+             data.minSignalScore >= 0 &&
+             data.minSignalScore <= 100 &&
+             data.notifyOnQueueBreak is bool &&
+             data.enabled is bool &&
+             data.lastTriggeredMillis is int &&
+             data.lastTriggeredMillis >= 0 &&
+             (!('targetPriceAbove' in data) || (data.targetPriceAbove is int && data.targetPriceAbove >= 0 && data.targetPriceAbove <= 1000000000000)) &&
+             (!('targetPriceBelow' in data) || (data.targetPriceBelow is int && data.targetPriceBelow >= 0 && data.targetPriceBelow <= 1000000000000)) &&
+             (!('minVolumeRatio' in data) || (data.minVolumeRatio is number && data.minVolumeRatio >= 0.0 && data.minVolumeRatio <= 1000.0)) &&
+             (!('notifyOnBlockTrade' in data) || data.notifyOnBlockTrade is bool);
+    }
+
+    function isValidCustomScreener(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 80 &&
+             data.conditions is list &&
+             data.conditions.size() >= 1 &&
+             data.conditions.size() <= 15 &&
+             data.conditions[0] is map &&
+             data.onlyCodeToCode is bool &&
+             data.excludeLowLiquidity is bool;
+    }
+
+    function isValidPortfolio(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 60 &&
+             data.watchlistCodes is list &&
+             data.watchlistCodes.size() <= 200 &&
+             (data.watchlistCodes.size() == 0 || (data.watchlistCodes[0] is string && data.watchlistCodes[0].size() <= 40)) &&
+             data.holdings is list &&
+             data.holdings.size() <= 100 &&
+             (data.holdings.size() == 0 || (
+               data.holdings[0] is map &&
+               data.holdings[0].insCode is string &&
+               data.holdings[0].insCode.size() >= 1 &&
+               data.holdings[0].insCode.size() <= 40 &&
+               data.holdings[0].symbol is string &&
+               data.holdings[0].symbol.size() >= 1 &&
+               data.holdings[0].symbol.size() <= 40 &&
+               data.holdings[0].shares is int &&
+               data.holdings[0].shares > 0 &&
+               data.holdings[0].shares <= 1000000000000 &&
+               data.holdings[0].avgPrice is int &&
+               data.holdings[0].avgPrice > 0 &&
+               data.holdings[0].avgPrice <= 1000000000000
+             ));
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'watchlistCodes', 'portfolioCapitalRial',
+                         'riskPerTradePct', 'refreshIntervalSeconds',
+                         'darkThemeEnabled', 'backgroundAlertsEnabled',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'watchlistCodes', 'portfolioCapitalRial',
+                         'riskPerTradePct', 'refreshIntervalSeconds',
+                         'darkThemeEnabled', 'backgroundAlertsEnabled',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'watchlistCodes', 'portfolioCapitalRial',
+                         'riskPerTradePct', 'refreshIntervalSeconds',
+                         'darkThemeEnabled', 'backgroundAlertsEnabled', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /tradeJournal/{tradeId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(tradeId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(tradeId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'insCode', 'symbol', 'shares', 'entryPrice',
+                           'stopLossPrice', 'targetPrice', 'status', 'note',
+                           'openedAtMillis', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'insCode', 'symbol', 'shares', 'entryPrice',
+                           'stopLossPrice', 'targetPrice', 'exitPrice', 'status', 'note',
+                           'openedAtMillis', 'closedAtMillis', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         isValidTradeJournalEntry(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(tradeId) &&
+                         isValidTradeJournalEntry(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         existing().status == 'OPEN' &&
+                         (
+                           (incoming().status == 'CLOSED' &&
+                            incoming().exitPrice is int &&
+                            incoming().exitPrice > 0 &&
+                            incoming().closedAtMillis is int &&
+                            incoming().closedAtMillis > 0 &&
+                            incoming().diff(existing()).affectedKeys().hasOnly([
+                              'status', 'exitPrice', 'closedAtMillis', 'updatedAt'
+                            ]))
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(tradeId);
+      }
+
+      match /alertRules/{ruleId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(ruleId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(ruleId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'insCode', 'symbol', 'minPumpScore',
+                           'minSignalScore', 'notifyOnQueueBreak', 'enabled',
+                           'lastTriggeredMillis', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'insCode', 'symbol', 'minPumpScore',
+                           'minSignalScore', 'notifyOnQueueBreak', 'enabled',
+                           'lastTriggeredMillis', 'targetPriceAbove', 'targetPriceBelow',
+                           'minVolumeRatio', 'notifyOnBlockTrade', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         isValidAlertRule(incoming(), userId, ruleId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(ruleId) &&
+                         isValidAlertRule(incoming(), userId, ruleId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().insCode == existing().insCode &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'symbol', 'minPumpScore', 'minSignalScore',
+                           'notifyOnQueueBreak', 'enabled', 'lastTriggeredMillis',
+                           'targetPriceAbove', 'targetPriceBelow', 'minVolumeRatio',
+                           'notifyOnBlockTrade', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(ruleId);
+      }
+
+      match /customScreeners/{screenerId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(screenerId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(screenerId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'name', 'conditions', 'onlyCodeToCode',
+                           'excludeLowLiquidity', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'name', 'conditions', 'onlyCodeToCode',
+                           'excludeLowLiquidity', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         isValidCustomScreener(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(screenerId) &&
+                         isValidCustomScreener(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'conditions', 'onlyCodeToCode', 'excludeLowLiquidity', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(screenerId);
+      }
+
+      match /portfolios/{portfolioId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(portfolioId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(portfolioId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'name', 'watchlistCodes', 'holdings',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'name', 'watchlistCodes', 'holdings',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         isValidPortfolio(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(portfolioId) &&
+                         isValidPortfolio(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'watchlistCodes', 'holdings', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(portfolioId);
+      }
+    }
+  }
+}

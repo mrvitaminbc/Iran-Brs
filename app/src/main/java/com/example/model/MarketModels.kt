@@ -202,7 +202,18 @@ data class CodalNotice(
     val title: String,
     val publishDateTime: String,
     val category: String,
-    val isHighImpact: Boolean
+    val isHighImpact: Boolean,
+    val url: String? = null,
+    val isAssemblyOrCapitalEvent: Boolean = false
+)
+
+data class IntradayFlowPoint(
+    val timeLabel: String,
+    val buyerPowerRatio: Double,
+    val netIndividualMoneyMT: Double,
+    val buyerPerCapitaMT: Double,
+    val sellerPerCapitaMT: Double,
+    val lastPrice: Long
 )
 
 data class BacktestSummary(
@@ -318,7 +329,8 @@ data class StockFullAnalysis(
     val multiDayFlow: MultiDayFlowSummary? = null,
     val codalNotices: List<CodalNotice> = emptyList(),
     val backtest: BacktestSummary? = null,
-    val candlesAdjustedCount: Int = 0
+    val candlesAdjustedCount: Int = 0,
+    val intradayFlowSeries: List<IntradayFlowPoint> = emptyList()
 )
 
 enum class NewsImpact(val titleFa: String) {
@@ -413,7 +425,9 @@ data class PositionSizingPlan(
     val positionValueRial: Long,
     val positionWeightPct: Double,
     val expectedProfitT1Rial: Long,
-    val expectedProfitT2Rial: Long
+    val expectedProfitT2Rial: Long,
+    val breakEvenSellPrice: Long = 0L,
+    val feeLabelFa: String = "کارمزد سهام"
 )
 
 enum class JournalTradeStatus(val titleFa: String) {
@@ -534,4 +548,68 @@ data class BlockTradeItem(
     val tag: String
 )
 
+data class PortfolioHolding(
+    val insCode: String,
+    val symbol: String,
+    val shares: Long,
+    val avgPrice: Long
+)
+
+data class UserPortfolio(
+    val id: String,
+    val name: String,
+    val watchlistCodes: List<String>,
+    val holdings: List<PortfolioHolding>
+)
+
+data class AiChatTurn(
+    val id: String,
+    val isUser: Boolean,
+    val text: String,
+    val hasImage: Boolean = false
+)
+
+enum class TseAssetFeeClass(
+    val titleFa: String,
+    val buyFeeRate: Double,
+    val sellFeeRate: Double
+) {
+    EQUITY("سهام و حق‌تقدم", 0.00368, 0.00880),
+    EQUITY_ETF("صندوق سهامی / اهرمی", 0.00116, 0.00119),
+    GOLD_ETF("صندوق طلا", 0.00120, 0.00120),
+    FIXED_INCOME_ETF("صندوق درآمد ثابت", 0.000375, 0.000375);
+
+    val roundTripPct: Double
+        get() = (buyFeeRate + sellFeeRate) * 100.0
+}
+
+enum class EtfCategory(val titleFa: String) {
+    ALL("همه صندوق‌ها"),
+    GOLD("طلا و سکه"),
+    LEVERAGED("اهرمى"),
+    EQUITY("سهامی"),
+    FIXED_INCOME("درآمد ثابت")
+}
+
+data class TheoreticalReopenResult(
+    val preClosePrice: Long,
+    val dpsRial: Long,
+    val cashIncreasePct: Double,
+    val bonusIncreasePct: Double,
+    val theoreticalPrice: Long,
+    val rightShareTheoreticalPrice: Long,
+    val priceAdjustmentPct: Double
+)
+
+data class ScreenerBacktestResult(
+    val strategyName: String,
+    val testedSymbolsCount: Int,
+    val totalSignals: Int,
+    val winRatePct: Double,
+    val avgReturnPct: Double,
+    val benchmarkReturnPct: Double,
+    val excessReturnPct: Double,
+    val maxDrawdownPct: Double,
+    val topSymbols: List<String>
+)
 

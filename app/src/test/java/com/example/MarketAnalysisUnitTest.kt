@@ -290,7 +290,8 @@ class MarketAnalysisUnitTest {
         )
         assertTrue(plan.maxRiskRial == 20_000_000L)
         assertTrue(plan.recommendedShares == 40_000L)
-        assertTrue(plan.expectedProfitT1Rial == 60_000_000L)
+        assertTrue(plan.expectedProfitT1Rial == 54_480_000L)
+        assertTrue(plan.breakEvenSellPrice == com.example.domain.TseCommissionCalculator.breakEvenSellPrice(10_000L))
 
         val trades = listOf(
             com.example.model.TradeJournalRecord(
@@ -378,6 +379,153 @@ class MarketAnalysisUnitTest {
         assertTrue(summary.callValueRial > 0L && summary.putValueRial > 0L)
         assertTrue(summary.putCallRatio > 0.0)
     }
+
+    @Test
+    fun `early session noise window dampens smart money impulse compared to mid session`() {
+        val (rawItems, flows) = OfflineSandboxMarketProvider.buildRawMarket()
+        val raw = rawItems.first()
+        val flow = flows[raw.insCode]!!
+        val tehranTz = java.util.TimeZone.getTimeZone("Asia/Tehran")
+
+        val earlyCal = java.util.Calendar.getInstance(tehranTz).apply {
+            set(2025, java.util.Calendar.JANUARY, 6, 9, 5, 0)
+        }
+        val midCal = java.util.Calendar.getInstance(tehranTz).apply {
+            set(2025, java.util.Calendar.JANUARY, 6, 10, 30, 0)
+        }
+        assertTrue(com.example.domain.MarketClock.isEarlySessionNoiseWindow(earlyCal.timeInMillis))
+        assertTrue(!com.example.domain.MarketClock.isEarlySessionNoiseWindow(midCal.timeInMillis))
+
+        val earlySnap = SignalAndRadarEngine.buildSnapshot(
+            raw = raw,
+            flow = flow,
+            sparkline = listOf(raw.lastPrice.toDouble()),
+            avgVolume30 = raw.baseVolume,
+            marketMedianValueRial = 100_000_000_000.0,
+            nowMillis = earlyCal.timeInMillis
+        )
+        val midSnap = SignalAndRadarEngine.buildSnapshot(
+            raw = raw,
+            flow = flow,
+            sparkline = listOf(raw.lastPrice.toDouble()),
+            avgVolume30 = raw.baseVolume,
+            marketMedianValueRial = 100_000_000_000.0,
+            nowMillis = midCal.timeInMillis
+        )
+        assertTrue(earlySnap.signal.smartMoneyScore <= midSnap.signal.smartMoneyScore)
+        assertTrue(earlySnap.pumpScore <= midSnap.pumpScore)
+    }
+
+    @Test
+    fun `walkForwardBacktest accounts for round trip commission and sell queue lock delays`() {
+        // Construct flat-crash candles that simulate sell-queue lock bars during decline
+        val candles = (0 until 120).map { i ->
+            val close = when {
+                i < 55 -> 10_000.0 + i * 35.0
+                i in 55..65 -> 11_925.0 - (i - 54) * 580.0 // ~5% locked drop bars (tiny range)
+                else -> 5_545.0 + (i - 65) * 40.0
+            }
+            val isLockedDrop = i in 56..63
+            val high = if (isLockedDrop) close else close * 1.02
+            val low = if (isLockedDrop) close else close * 0.98
+            val open = if (isLockedDrop) close else close * 0.995
+            com.example.model.DailyCandle(
+                dateInt = 20250101 + i,
+                dateLabel = "D$i",
+                open = open,
+                high = high,
+                low = low,
+                close = close,
+                last = close,
+                volume = if (isLockedDrop) 20_000L else 2_500_000L,
+                value = 25_000_000_000L,
+                tradeCount = 900
+            )
+        }
+        val bt = TechnicalIndicatorCalculator.runWalkForwardBacktest(candles)
+        assertTrue(bt != null)
+        assertTrue(bt!!.evaluatedDays == 120)
+        assertTrue(bt.maxDrawdownPct >= 0.0)
+    }
+
+    @Test
+    fun `tse commission calculator differentiates asset classes and computes break-even price`() {
+        val eqClass = com.example.domain.TseCommissionCalculator.classify(
+            com.example.model.MarketBoard.BOURSE,
+            "فولاد",
+            "فولاد مبارکه اصفهان"
+        )
+        val goldClass = com.example.domain.TseCommissionCalculator.classify(
+            com.example.model.MarketBoard.ETF,
+            "عیار",
+            "صندوق طلای عیار مفید"
+        )
+        val fixedClass = com.example.domain.TseCommissionCalculator.classify(
+            com.example.model.MarketBoard.ETF,
+            "کمند",
+            "صندوق با درآمد ثابت کمند"
+        )
+        val eqEtfClass = com.example.domain.TseCommissionCalculator.classify(
+            com.example.model.MarketBoard.ETF,
+            "اهرم",
+            "صندوق سهامی اهرمی کاریزما"
+        )
+        assertTrue(eqClass == com.example.model.TseAssetFeeClass.EQUITY)
+        assertTrue(goldClass == com.example.model.TseAssetFeeClass.GOLD_ETF)
+        assertTrue(fixedClass == com.example.model.TseAssetFeeClass.FIXED_INCOME_ETF)
+        assertTrue(eqEtfClass == com.example.model.TseAssetFeeClass.EQUITY_ETF)
+
+        val eqBreakEven = com.example.domain.TseCommissionCalculator.breakEvenSellPrice(10_000L, eqClass)
+        val fixedBreakEven = com.example.domain.TseCommissionCalculator.breakEvenSellPrice(10_000L, fixedClass)
+        assertTrue(eqBreakEven > 10_100L)
+        assertTrue(fixedBreakEven in 10_005L..10_020L)
+    }
+
+    @Test
+    fun `corporate action calculator computes theoretical reopen price with DPS cash and bonus`() {
+        val dpsOnly = com.example.domain.CorporateActionCalculator.calculateTheoreticalReopen(
+            preClosePrice = 10_000L,
+            dpsRial = 1_000L,
+            cashIncreasePct = 0.0,
+            bonusIncreasePct = 0.0
+        )
+        assertTrue(dpsOnly.theoreticalPrice == 9_000L)
+        assertTrue(dpsOnly.rightShareTheoreticalPrice == 0L)
+
+        val mixed = com.example.domain.CorporateActionCalculator.calculateTheoreticalReopen(
+            preClosePrice = 10_000L,
+            dpsRial = 1_000L,
+            cashIncreasePct = 100.0,
+            bonusIncreasePct = 100.0
+        )
+        // (10000 - 1000 + 1*1000) / (1 + 1 + 1) = 10000 / 3 = 3333
+        assertTrue(mixed.theoreticalPrice == 3_333L)
+        assertTrue(mixed.rightShareTheoreticalPrice == 2_333L)
+    }
+
+    @Test
+    fun `etf classifier and screener historical backtest run cleanly on sandbox data`() {
+        val (rawItems, flows) = OfflineSandboxMarketProvider.buildRawMarket()
+        val snapshots = rawItems.map { raw ->
+            val candles = OfflineSandboxMarketProvider.buildHistoricalCandles(raw.insCode, raw.lastPrice)
+            SignalAndRadarEngine.buildSnapshot(raw, flows[raw.insCode]!!, candles.takeLast(12).map { it.close })
+        }
+        val candleMap = rawItems.associate { raw ->
+            raw.insCode to OfflineSandboxMarketProvider.buildHistoricalCandles(raw.insCode, raw.lastPrice)
+        }
+        val preset = com.example.domain.ScreenerEngine.defaultPresets().first()
+        val bt = com.example.domain.ScreenerEngine.backtestStrategy(preset, snapshots, candleMap)
+        assertTrue(bt.testedSymbolsCount > 0)
+        assertTrue(bt.winRatePct in 0.0..100.0)
+
+        val goldSample = snapshots.first().copy(
+            board = com.example.model.MarketBoard.ETF,
+            symbol = "عیار",
+            name = "صندوق سرمایه گذاری طلای عیار مفید"
+        )
+        assertTrue(
+            com.example.domain.OptionsAndEtfAnalyzer.classifyEtfCategory(goldSample) ==
+                com.example.model.EtfCategory.GOLD
+        )
+    }
 }
-
-

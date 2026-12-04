@@ -24,6 +24,8 @@ import com.example.data.local.MarketCacheDatabase
 import com.example.data.repository.MarketRepository
 import com.example.domain.MarketClock
 import com.example.model.StockSnapshot
+import com.example.widget.MarketSummaryWidgetProvider
+import com.example.widget.WidgetSnapshotStore
 import java.util.concurrent.TimeUnit
 
 class MarketAlertWorker(
@@ -40,13 +42,15 @@ class MarketAlertWorker(
 
         val dao = MarketCacheDatabase.getInstance(applicationContext).marketCacheDao()
         val rules = dao.getEnabledAlertRules()
-        if (rules.isEmpty()) {
+        val openTrades = dao.getOpenTradeJournalEntries()
+        if (rules.isEmpty() && openTrades.isEmpty()) {
             return Result.success()
         }
 
+        val targetInsCodes = (rules.map { it.insCode } + openTrades.map { it.insCode }).distinct()
         val repo = MarketRepository(cacheDao = dao)
         val snapshots = runCatching {
-            repo.fetchSnapshotsForInsCodes(rules.map { it.insCode })
+            repo.fetchSnapshotsForInsCodes(targetInsCodes)
         }.getOrElse {
             return Result.retry()
         }
@@ -59,15 +63,75 @@ class MarketAlertWorker(
             val snap = byCode[rule.insCode] ?: return@forEach
             if (now - rule.lastTriggeredMillis < cooldownMillis) return@forEach
 
-            val pumpHit = snap.pumpScore >= rule.minPumpScore
-            val signalHit = snap.signal.score >= rule.minSignalScore
+            val pumpHit = rule.minPumpScore > 0 && snap.pumpScore >= rule.minPumpScore
+            val signalHit = rule.minSignalScore > 0 && snap.signal.score >= rule.minSignalScore
             val queueBreakHit = rule.notifyOnQueueBreak && snap.isQueueBreakDetected
             val codeToCodeHit = snap.isCodeToCodeBullish
+            val priceAboveHit = rule.targetPriceAbove > 0L && snap.lastPrice >= rule.targetPriceAbove
+            val priceBelowHit = rule.targetPriceBelow > 0L && snap.lastPrice <= rule.targetPriceBelow
+            val volumeRatio = if (snap.avgVolume30 > 0L) snap.volumeToAvg30Ratio else snap.volumeToBaseRatio
+            val volumeSurgeHit = rule.minVolumeRatio > 0.0 && volumeRatio >= rule.minVolumeRatio
+            val blockTradeHit = rule.notifyOnBlockTrade && (snap.isCodeToCodeBullish || snap.isQueueBreakDetected || volumeRatio >= 3.0)
 
-            if (pumpHit || signalHit || queueBreakHit || codeToCodeHit) {
-                sendNotification(snap, pumpHit, signalHit, queueBreakHit, codeToCodeHit)
+            if (pumpHit || signalHit || queueBreakHit || codeToCodeHit ||
+                priceAboveHit || priceBelowHit || volumeSurgeHit || blockTradeHit
+            ) {
+                sendNotification(
+                    stock = snap,
+                    pumpHit = pumpHit,
+                    signalHit = signalHit,
+                    queueBreakHit = queueBreakHit,
+                    codeToCodeHit = codeToCodeHit,
+                    priceAboveTarget = if (priceAboveHit) rule.targetPriceAbove else null,
+                    priceBelowTarget = if (priceBelowHit) rule.targetPriceBelow else null,
+                    volumeRatioHit = if (volumeSurgeHit) volumeRatio else null,
+                    blockTradeHit = blockTradeHit
+                )
                 dao.markRuleTriggered(rule.insCode, now)
             }
+        }
+
+        val tradeCooldownPrefs = applicationContext.getSharedPreferences("trade_alert_cooldown", Context.MODE_PRIVATE)
+        val tradeCooldownMillis = 7_200_000L // 2 hours
+        openTrades.forEach { trade ->
+            val snap = byCode[trade.insCode] ?: return@forEach
+            val lastSent = tradeCooldownPrefs.getLong("trade_${trade.id}", 0L)
+            if (now - lastSent < tradeCooldownMillis) return@forEach
+
+            val hitStop = trade.stopLossPrice > 0L && snap.lastPrice <= trade.stopLossPrice
+            val hitTarget = trade.targetPrice > 0L && snap.lastPrice >= trade.targetPrice
+            if (hitStop || hitTarget) {
+                sendTradeJournalAlertNotification(snap, hitStop = hitStop, hitTarget = hitTarget, tradeId = trade.id, sl = trade.stopLossPrice, tp = trade.targetPrice)
+                tradeCooldownPrefs.edit().putLong("trade_${trade.id}", now).apply()
+            }
+        }
+
+        val cachedOverview = dao.getCachedMarketOverview()
+        if (cachedOverview != null && snapshots.isNotEmpty()) {
+            val overview = com.example.model.MarketOverview(
+                totalIndex = cachedOverview.totalIndex,
+                totalIndexChange = cachedOverview.totalIndexChange,
+                totalIndexChangePct = cachedOverview.totalIndexChangePct,
+                equalWeightedIndex = cachedOverview.equalWeightedIndex,
+                equalWeightedChange = cachedOverview.equalWeightedChange,
+                equalWeightedChangePct = cachedOverview.equalWeightedChangePct,
+                totalTrades = cachedOverview.totalTrades,
+                totalVolume = cachedOverview.totalVolume,
+                totalValueRial = cachedOverview.totalValueRial,
+                marketStateTitle = cachedOverview.marketStateTitle,
+                lastUpdateTime = cachedOverview.lastUpdateTime,
+                lastDateLabel = cachedOverview.lastDateLabel,
+                advancersCount = cachedOverview.advancersCount,
+                declinersCount = cachedOverview.declinersCount,
+                netMarketIndividualFlowRial = cachedOverview.netMarketIndividualFlowRial
+            )
+            WidgetSnapshotStore.save(
+                context = applicationContext,
+                overview = overview,
+                stocks = snapshots,
+                watchlistCodes = rules.mapTo(HashSet()) { it.insCode }
+            )
+            MarketSummaryWidgetProvider.requestUpdateAll(applicationContext)
         }
 
         return Result.success()
@@ -78,7 +142,11 @@ class MarketAlertWorker(
         pumpHit: Boolean,
         signalHit: Boolean,
         queueBreakHit: Boolean,
-        codeToCodeHit: Boolean
+        codeToCodeHit: Boolean,
+        priceAboveTarget: Long? = null,
+        priceBelowTarget: Long? = null,
+        volumeRatioHit: Double? = null,
+        blockTradeHit: Boolean = false
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
@@ -91,6 +159,10 @@ class MarketAlertWorker(
         ensureChannel(applicationContext)
 
         val reasons = buildList {
+            if (priceAboveTarget != null) add("عبور قیمت از هدف بالا (${priceAboveTarget} ریال)")
+            if (priceBelowTarget != null) add("برخورد به کف قیمتی (${priceBelowTarget} ریال)")
+            if (volumeRatioHit != null) add("جهش حجم ${String.format("%.1f", volumeRatioHit)}x")
+            if (blockTradeHit) add("حجم درشت / بلوک حقوقی")
             if (pumpHit) add("احتمال پامپ ${stock.pumpScore}٪")
             if (signalHit) add("امتیاز سیگنال ${stock.signal.score}/100")
             if (queueBreakHit) add("صف‌شکنی و چرخش عمق")
@@ -118,6 +190,57 @@ class MarketAlertWorker(
             .build()
 
         NotificationManagerCompat.from(applicationContext).notify(stock.insCode.hashCode(), notification)
+    }
+
+    private fun sendTradeJournalAlertNotification(
+        stock: StockSnapshot,
+        hitStop: Boolean,
+        hitTarget: Boolean,
+        tradeId: Long,
+        sl: Long,
+        tp: Long
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                applicationContext,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+
+        ensureChannel(applicationContext)
+
+        val title = if (hitTarget) {
+            "تارگت معامله ${stock.symbol} لمس شد!"
+        } else {
+            "هشدار حد ضرر معامله ${stock.symbol}"
+        }
+        val body = buildString {
+            append("آخرین قیمت: ${stock.lastPrice} ریال")
+            if (hitTarget) append(" • حد سود ثبت‌شده: $tp ریال")
+            if (hitStop) append(" • حد ضرر ثبت‌شده: $sl ریال")
+        }
+
+        val launchIntent = Intent(applicationContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            applicationContext,
+            ("trade_$tradeId").hashCode(),
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .build()
+
+        NotificationManagerCompat.from(applicationContext).notify(("trade_$tradeId").hashCode(), notification)
     }
 
     companion object {

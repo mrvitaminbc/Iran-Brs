@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,13 +13,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CompareArrows
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FolderSpecial
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,10 +53,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.domain.TseCommissionCalculator
 import com.example.model.JournalPerformanceSummary
 import com.example.model.JournalTradeStatus
+import com.example.model.MarketBoard
 import com.example.model.StockSnapshot
 import com.example.model.TradeJournalRecord
+import com.example.model.UserPortfolio
 import com.example.ui.components.AiSampleNoticeBanner
 import com.example.ui.components.SparklineChart
 import com.example.ui.components.TseFormatter
@@ -59,6 +67,296 @@ import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
 import com.example.ui.viewmodel.AiPanelState
+
+@Composable
+fun MultiPortfolioCard(
+    portfolios: List<UserPortfolio>,
+    activePortfolioId: String?,
+    stocks: List<StockSnapshot>,
+    onSelectPortfolio: (String?) -> Unit,
+    onCreatePortfolio: (String) -> Unit,
+    onDeletePortfolio: (String) -> Unit,
+    onUpsertHolding: (String, String, String, Long, Long) -> Unit,
+    onRemoveHolding: (String, String) -> Unit,
+    onOpenSymbol: (StockSnapshot) -> Unit
+) {
+    val fin = LocalFinancialColors.current
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var showAddHoldingDialog by remember { mutableStateOf(false) }
+
+    val activePortfolio = activePortfolioId?.let { id -> portfolios.firstOrNull { it.id == id } }
+    val stockByCode = remember(stocks) { stocks.associateBy { it.insCode } }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, fin.border, RoundedCornerShape(18.dp))
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Outlined.FolderSpecial, contentDescription = null, tint = ElectricCyan)
+                    Text("سبدهای سهام و دیده‌بان‌های چندگانه", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                IconButton(
+                    onClick = { showCreateDialog = true },
+                    modifier = Modifier.testTag("create_portfolio_button")
+                ) {
+                    Icon(Icons.Outlined.Add, contentDescription = "ایجاد سبد جدید", tint = ElectricCyan)
+                }
+            }
+
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item(key = "default_wl") {
+                    FilterChip(
+                        selected = activePortfolio == null,
+                        onClick = { onSelectPortfolio(null) },
+                        label = { Text("دیده‌بان اصلی", style = MaterialTheme.typography.labelMedium) }
+                    )
+                }
+                items(portfolios, key = { it.id }) { portfolio ->
+                    FilterChip(
+                        selected = activePortfolio?.id == portfolio.id,
+                        onClick = { onSelectPortfolio(portfolio.id) },
+                        label = { Text("${portfolio.name} (${portfolio.holdings.size})", style = MaterialTheme.typography.labelMedium) }
+                    )
+                }
+            }
+
+            if (activePortfolio == null) {
+                Text(
+                    text = "با لمس + می‌توانید سبدهای مجزا (مثلاً میان‌مدت، نوسان‌گیری یا صندوق‌ها) با دیده‌بان و دارایی زنده بسازید.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                val totalCost = activePortfolio.holdings.sumOf { h ->
+                    val liveSnap = stockByCode[h.insCode]
+                    val feeClass = if (liveSnap != null) TseCommissionCalculator.classifyStock(liveSnap)
+                    else TseCommissionCalculator.classify(MarketBoard.BOURSE, h.symbol, h.symbol)
+                    (h.shares.toDouble() * h.avgPrice * (1.0 + feeClass.buyFeeRate)).toLong()
+                }
+                val totalMarketGross = activePortfolio.holdings.sumOf { h ->
+                    val price = stockByCode[h.insCode]?.lastPrice ?: h.avgPrice
+                    h.shares * price
+                }
+                val netPnlRial = activePortfolio.holdings.sumOf { h ->
+                    val liveSnap = stockByCode[h.insCode]
+                    val feeClass = if (liveSnap != null) TseCommissionCalculator.classifyStock(liveSnap)
+                    else TseCommissionCalculator.classify(MarketBoard.BOURSE, h.symbol, h.symbol)
+                    val currentPrice = liveSnap?.lastPrice ?: h.avgPrice
+                    TseCommissionCalculator.netPnlRial(h.shares, h.avgPrice, currentPrice, feeClass)
+                }
+                val pnlPct = if (totalCost > 0L) (netPnlRial.toDouble() / totalCost.toDouble()) * 100.0 else 0.0
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    JournalStat("بهای تمام‌شده", TseFormatter.rialToTomansCompact(totalCost), MaterialTheme.colorScheme.onSurface)
+                    JournalStat("ارزش روز", TseFormatter.rialToTomansCompact(totalMarketGross), ElectricCyan)
+                    JournalStat(
+                        "سود خالص (پس از کارمزد)",
+                        "${TseFormatter.rialToTomansCompact(netPnlRial)} (${TseFormatter.percent(pnlPct)})",
+                        if (netPnlRial >= 0L) fin.bullish else fin.bearish
+                    )
+                }
+
+                if (activePortfolio.holdings.isEmpty()) {
+                    Text(
+                        text = "هنوز سهمی در سبد «${activePortfolio.name}» ثبت نشده است.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        activePortfolio.holdings.forEach { holding ->
+                            val liveSnap = stockByCode[holding.insCode]
+                            val feeClass = if (liveSnap != null) TseCommissionCalculator.classifyStock(liveSnap)
+                            else TseCommissionCalculator.classify(MarketBoard.BOURSE, holding.symbol, holding.symbol)
+                            val currentPrice = liveSnap?.lastPrice ?: holding.avgPrice
+                            val rowNetPnl = TseCommissionCalculator.netPnlRial(
+                                holding.shares,
+                                holding.avgPrice,
+                                currentPrice,
+                                feeClass
+                            )
+                            val breakEven = TseCommissionCalculator.breakEvenSellPrice(holding.avgPrice, feeClass)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f))
+                                    .then(
+                                        if (liveSnap != null) Modifier.clickable { onOpenSymbol(liveSnap) }
+                                        else Modifier
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${holding.symbol} • ${feeClass.titleFa}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "${TseFormatter.price(holding.shares)} سهم • خرید ${TseFormatter.price(holding.avgPrice)} | لحظه ${TseFormatter.price(currentPrice)} | سر‌به‌سر ${TseFormatter.price(breakEven)}",
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = TseFormatter.rialToTomansCompact(rowNetPnl),
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (rowNetPnl >= 0L) fin.bullish else fin.bearish
+                                    )
+                                    IconButton(
+                                        onClick = { onRemoveHolding(activePortfolio.id, holding.insCode) },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "حذف دارایی", tint = fin.bearish, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { showAddHoldingDialog = true },
+                        enabled = stocks.isNotEmpty(),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("ثبت / ویرایش دارایی", maxLines = 1)
+                    }
+                    TextButton(
+                        onClick = { onDeletePortfolio(activePortfolio.id) }
+                    ) {
+                        Text("حذف سبد", color = fin.bearish)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreateDialog) {
+        var nameText by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showCreateDialog = false },
+            title = { Text("ایجاد سبد و دیده‌بان جدید", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = nameText,
+                    onValueChange = { nameText = it },
+                    label = { Text("نام سبد (مثلاً بلندمدت بنیادی)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (nameText.isNotBlank()) {
+                            onCreatePortfolio(nameText.trim())
+                            showCreateDialog = false
+                        }
+                    }
+                ) { Text("ایجاد") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateDialog = false }) { Text("انصراف") }
+            }
+        )
+    }
+
+    if (showAddHoldingDialog && activePortfolio != null && stocks.isNotEmpty()) {
+        val selectable = remember(stocks) { stocks.take(40) }
+        var selectedIdx by remember { mutableIntStateOf(0) }
+        var dropdownOpen by remember { mutableStateOf(false) }
+        val chosen = selectable.getOrNull(selectedIdx)
+        var sharesText by remember { mutableStateOf("1000") }
+        var avgPriceText by remember(chosen?.insCode) { mutableStateOf((chosen?.lastPrice ?: 10_000L).toString()) }
+
+        AlertDialog(
+            onDismissRequest = { showAddHoldingDialog = false },
+            title = { Text("ثبت سهم در سبد «${activePortfolio.name}»", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box {
+                        OutlinedButton(
+                            onClick = { dropdownOpen = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("نماد: ${chosen?.symbol ?: "--"}")
+                        }
+                        DropdownMenu(expanded = dropdownOpen, onDismissRequest = { dropdownOpen = false }) {
+                            selectable.forEachIndexed { idx, s ->
+                                DropdownMenuItem(
+                                    text = { Text("${s.symbol} • ${TseFormatter.price(s.lastPrice)}") },
+                                    onClick = {
+                                        selectedIdx = idx
+                                        dropdownOpen = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = sharesText,
+                        onValueChange = { sharesText = it },
+                        label = { Text("تعداد سهام") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = avgPriceText,
+                        onValueChange = { avgPriceText = it },
+                        label = { Text("میانگین قیمت خرید (ریال)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val s = chosen
+                        val shares = sharesText.toLongOrNull() ?: 0L
+                        val avg = avgPriceText.toLongOrNull() ?: 0L
+                        if (s != null && shares > 0L && avg > 0L) {
+                            onUpsertHolding(activePortfolio.id, s.insCode, s.symbol, shares, avg)
+                            showAddHoldingDialog = false
+                        }
+                    }
+                ) { Text("ذخیره") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddHoldingDialog = false }) { Text("انصراف") }
+            }
+        )
+    }
+}
 
 @Composable
 fun PeerComparisonAiCard(
@@ -89,7 +387,9 @@ fun PeerComparisonAiCard(
                 Text("مقایسه هوشمند ۲ نماد (AI Peer Compare)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
 
-            AiSampleNoticeBanner()
+            if (compareAiState is AiPanelState.Ready && compareAiState.isSamplePlaceholder) {
+                AiSampleNoticeBanner()
+            }
 
             if (candidates.size >= 2 && firstStock != null && secondStock != null) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -145,7 +445,18 @@ fun PeerComparisonAiCard(
                     is AiPanelState.Loading -> {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = ElectricCyan)
-                            Text("در حال مقایسه دو نماد...", style = MaterialTheme.typography.bodySmall)
+                            Text("در حال مقایسه دو نماد توسط Gemini...", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    is AiPanelState.Streaming -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                                .padding(12.dp)
+                        ) {
+                            Text(compareAiState.text, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                     is AiPanelState.Ready -> {
@@ -159,11 +470,22 @@ fun PeerComparisonAiCard(
                             Text(compareAiState.text, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
+                    is AiPanelState.Error -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(fin.bearishContainer)
+                                .padding(12.dp)
+                        ) {
+                            Text(compareAiState.message, style = MaterialTheme.typography.bodySmall, color = fin.bearish)
+                        }
+                    }
                 }
 
                 Button(
                     onClick = { onCompare(firstStock, secondStock) },
-                    enabled = compareAiState !is AiPanelState.Loading,
+                    enabled = compareAiState !is AiPanelState.Loading && compareAiState !is AiPanelState.Streaming,
                     modifier = Modifier
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()
@@ -279,7 +601,9 @@ fun PortfolioAndJournalCard(
                 )
                 trades.take(15).forEach { trade ->
                     val currentMark = trade.exitPrice ?: livePrices[trade.insCode] ?: trade.entryPrice
-                    val pnlRial = (currentMark - trade.entryPrice) * trade.shares
+                    val feeClass = TseCommissionCalculator.classify(MarketBoard.BOURSE, trade.symbol, trade.symbol)
+                    val pnlRial = TseCommissionCalculator.netPnlRial(trade.shares, trade.entryPrice, currentMark, feeClass)
+                    val breakEven = TseCommissionCalculator.breakEvenSellPrice(trade.entryPrice, feeClass)
                     val pnlColor = if (pnlRial >= 0L) fin.bullish else fin.bearish
                     val isOpen = trade.status == JournalTradeStatus.OPEN
 
@@ -321,7 +645,7 @@ fun PortfolioAndJournalCard(
                             }
                         }
                         Text(
-                            text = "${TseFormatter.price(trade.shares)} سهم • ورود: ${TseFormatter.price(trade.entryPrice)} • حد ضرر: ${TseFormatter.price(trade.stopLossPrice)}",
+                            text = "${TseFormatter.price(trade.shares)} سهم • ورود: ${TseFormatter.price(trade.entryPrice)} | سر‌به‌سر: ${TseFormatter.price(breakEven)} | ضرر: ${TseFormatter.price(trade.stopLossPrice)}",
                             fontFamily = JetBrainsMonoFamily,
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

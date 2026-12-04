@@ -50,14 +50,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.outlined.Analytics
+import androidx.compose.material3.CircularProgressIndicator
+import com.example.domain.OptionsAndEtfAnalyzer
+import com.example.domain.TseCommissionCalculator
 import com.example.model.BlockTradeItem
 import com.example.model.CustomScreenerStrategy
+import com.example.model.EtfCategory
 import com.example.model.OptionContractItem
 import com.example.model.OptionKind
 import com.example.model.OptionsMarketSummary
+import com.example.model.ScreenerBacktestResult
 import com.example.model.ScreenerCondition
 import com.example.model.ScreenerMetric
 import com.example.model.ScreenerOperator
+import com.example.model.StockSnapshot
 import com.example.ui.components.TseFormatter
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -68,6 +75,9 @@ fun CustomScreenerHeaderCard(
     strategies: List<CustomScreenerStrategy>,
     selectedStrategyId: Long,
     matchedCount: Int,
+    backtestResult: ScreenerBacktestResult? = null,
+    isRunningBacktest: Boolean = false,
+    onRunBacktest: () -> Unit = {},
     onSelectStrategy: (Long) -> Unit,
     onSaveStrategy: (String, List<ScreenerCondition>, Boolean) -> Unit,
     onDeleteStrategy: (Long) -> Unit
@@ -149,6 +159,102 @@ fun CustomScreenerHeaderCard(
                     }
                     if (activeStrategy.onlyCodeToCode) {
                         Text("• فقط نمادهای دارای کدبه‌کد یا صف‌شکنی", style = MaterialTheme.typography.bodySmall, color = fin.bullish)
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onRunBacktest,
+                    enabled = !isRunningBacktest,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("run_screener_backtest_button")
+                ) {
+                    if (isRunningBacktest) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = ElectricCyan)
+                        Spacer(Modifier.width(8.dp))
+                        Text("در حال اجرای بک‌تست تاریخی...")
+                    } else {
+                        Icon(Icons.Outlined.Analytics, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("اجرای بک‌تست فیلتر روی سابقه ۹۰ روزه")
+                    }
+                }
+
+                if (backtestResult != null) {
+                    val excessColor = if (backtestResult.excessReturnPct >= 0.0) fin.bullish else fin.bearish
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ElectricCyan.copy(alpha = 0.08f))
+                            .border(1.dp, ElectricCyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "نتیجه بک‌تست (${backtestResult.testedSymbolsCount} نماد • ${backtestResult.totalSignals} سیگنال)",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = ElectricCyan
+                            )
+                            Text(
+                                text = "برتری: ${TseFormatter.percent(backtestResult.excessReturnPct)}",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = excessColor
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column {
+                                Text("نرخ برد", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    "${TseFormatter.decimal(backtestResult.winRatePct, 0)}٪",
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (backtestResult.winRatePct >= 50.0) fin.bullish else fin.warning
+                                )
+                            }
+                            Column {
+                                Text("میانگین خالص", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    TseFormatter.percent(backtestResult.avgReturnPct),
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (backtestResult.avgReturnPct >= 0.0) fin.bullish else fin.bearish
+                                )
+                            }
+                            Column {
+                                Text("بازده معیار", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    TseFormatter.percent(backtestResult.benchmarkReturnPct),
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text("حداکثر افت", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    "-${TseFormatter.decimal(backtestResult.maxDrawdownPct, 1)}٪",
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = fin.warning
+                                )
+                            }
+                        }
+                        if (backtestResult.topSymbols.isNotEmpty()) {
+                            Text(
+                                text = "برترین نمادها در بک‌تست: ${backtestResult.topSymbols.joinToString("، ")}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -466,3 +572,139 @@ fun BlockTradeCard(item: BlockTradeItem, onClick: (() -> Unit)? = null) {
         }
     }
 }
+
+@Composable
+fun EtfBubbleHeaderCard(
+    etfStocks: List<StockSnapshot>,
+    selectedCategory: EtfCategory,
+    onSelectCategory: (EtfCategory) -> Unit
+) {
+    val fin = LocalFinancialColors.current
+    val withNav = etfStocks.filter { it.etfNavBubblePct != null }
+    val avgBubble = if (withNav.isNotEmpty()) withNav.mapNotNull { it.etfNavBubblePct }.average() else 0.0
+    val discountCount = withNav.count { (it.etfNavBubblePct ?: 0.0) <= -0.5 }
+    val bubbleCount = withNav.count { (it.etfNavBubblePct ?: 0.0) >= 1.5 }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, ElectricCyan.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("تابلوی حباب و آربیتراژ صندوق‌ها (ETF)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "میانگین: ${TseFormatter.percent(avgBubble)}",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (avgBubble <= 0.0) fin.bullish else fin.warning
+                )
+            }
+            Text(
+                text = "مرتب‌سازی بر اساس بیشترین تخفیف قیمتی نسبت به NAV ابطال • تخفیف‌دار: $discountCount | دارای حباب: $bubbleCount",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(EtfCategory.entries) { cat ->
+                    FilterChip(
+                        selected = selectedCategory == cat,
+                        onClick = { onSelectCategory(cat) },
+                        label = { Text(cat.titleFa, style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.testTag("etf_cat_${cat.name.lowercase()}")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EtfBubbleScannerCard(
+    stock: StockSnapshot,
+    category: EtfCategory = OptionsAndEtfAnalyzer.classifyEtfCategory(stock),
+    onClick: () -> Unit
+) {
+    val fin = LocalFinancialColors.current
+    val bubble = stock.etfNavBubblePct
+    val navColor = when {
+        bubble == null -> MaterialTheme.colorScheme.onSurfaceVariant
+        bubble <= -0.8 -> fin.bullish
+        bubble >= 1.5 -> fin.bearish
+        else -> ElectricCyan
+    }
+    val feeClass = remember(stock.insCode, stock.board, stock.symbol, stock.name) {
+        TseCommissionCalculator.classifyStock(stock)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .border(1.dp, navColor.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .testTag("etf_bubble_card_${stock.symbol}")
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stock.symbol, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(ElectricCyan.copy(alpha = 0.14f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(category.titleFa, fontSize = 10.sp, color = ElectricCyan, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Text(
+                    text = if (bubble != null) {
+                        if (bubble >= 0.0) "حباب +${TseFormatter.decimal(bubble, 2)}٪"
+                        else "تخفیف ${TseFormatter.decimal(bubble, 2)}٪"
+                    } else "NAV نامشخص",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = navColor
+                )
+            }
+            Text(
+                text = "${stock.name} • کارمزد رفت‌وبرگشت: ${TseFormatter.decimal(feeClass.roundTripPct, 2)}٪",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("تابلو: ${TseFormatter.price(stock.lastPrice)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp)
+                Text(
+                    text = "NAV: ${stock.etfCancelNav?.let { TseFormatter.price(it) } ?: "--"}",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 11.sp,
+                    color = ElectricCyan
+                )
+                Text(
+                    text = TseFormatter.percent(stock.lastChangePct),
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (stock.lastChangePct >= 0.0) fin.bullish else fin.bearish
+                )
+            }
+        }
+    }
+}
+

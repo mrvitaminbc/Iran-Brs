@@ -1,0 +1,314 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User watchlist, portfolio risk settings, and terminal preferences",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase user UID"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Optional user display name from Google Sign-In"
+        },
+        "watchlistCodes": {
+          "type": "array",
+          "description": "List of TSE insCodes in user watchlist"
+        },
+        "portfolioCapitalRial": {
+          "type": "integer",
+          "description": "Portfolio capital in Rials"
+        },
+        "riskPerTradePct": {
+          "type": "number",
+          "description": "Risk percentage per trade (0.25 to 10.0)"
+        },
+        "refreshIntervalSeconds": {
+          "type": "integer",
+          "description": "Auto refresh interval in seconds (0, 15, 30, 60)"
+        },
+        "darkThemeEnabled": {
+          "type": "boolean",
+          "description": "Whether dark theme is enabled"
+        },
+        "backgroundAlertsEnabled": {
+          "type": "boolean",
+          "description": "Whether background market alerts are enabled"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created (FieldValue.serverTimestamp())"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": [
+        "userId",
+        "watchlistCodes",
+        "portfolioCapitalRial",
+        "riskPerTradePct",
+        "refreshIntervalSeconds",
+        "darkThemeEnabled",
+        "backgroundAlertsEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TradeJournalEntry": {
+      "title": "TradeJournalEntry",
+      "description": "User logged trade position and exit performance record",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID"
+        },
+        "insCode": {
+          "type": "string",
+          "description": "TSE instrument code"
+        },
+        "symbol": {
+          "type": "string",
+          "description": "Persian ticker symbol"
+        },
+        "shares": {
+          "type": "integer",
+          "description": "Number of shares"
+        },
+        "entryPrice": {
+          "type": "integer",
+          "description": "Entry price in Rials"
+        },
+        "stopLossPrice": {
+          "type": "integer",
+          "description": "Stop loss price in Rials"
+        },
+        "targetPrice": {
+          "type": "integer",
+          "description": "Target price in Rials"
+        },
+        "exitPrice": {
+          "type": "integer",
+          "description": "Exit price in Rials when closed"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["OPEN", "CLOSED"],
+          "description": "Trade status"
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional trade note"
+        },
+        "openedAtMillis": {
+          "type": "integer",
+          "description": "Epoch milliseconds when trade opened"
+        },
+        "closedAtMillis": {
+          "type": "integer",
+          "description": "Epoch milliseconds when trade closed"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created (FieldValue.serverTimestamp())"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": [
+        "userId",
+        "insCode",
+        "symbol",
+        "shares",
+        "entryPrice",
+        "stopLossPrice",
+        "targetPrice",
+        "status",
+        "note",
+        "openedAtMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AlertRule": {
+      "title": "AlertRule",
+      "description": "Per-symbol pump and signal alert threshold rule",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID"
+        },
+        "insCode": {
+          "type": "string",
+          "description": "TSE instrument code matching document ID"
+        },
+        "symbol": {
+          "type": "string",
+          "description": "Ticker symbol"
+        },
+        "minPumpScore": {
+          "type": "integer",
+          "description": "Minimum pump score (0-100)"
+        },
+        "minSignalScore": {
+          "type": "integer",
+          "description": "Minimum signal score (0-100)"
+        },
+        "notifyOnQueueBreak": {
+          "type": "boolean",
+          "description": "Notify on queue break"
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether alert rule is active"
+        },
+        "lastTriggeredMillis": {
+          "type": "integer",
+          "description": "Epoch milliseconds when last triggered"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created (FieldValue.serverTimestamp())"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": [
+        "userId",
+        "insCode",
+        "symbol",
+        "minPumpScore",
+        "minSignalScore",
+        "notifyOnQueueBreak",
+        "enabled",
+        "lastTriggeredMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CustomScreener": {
+      "title": "CustomScreener",
+      "description": "User-defined stock screener strategy",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID"
+        },
+        "name": {
+          "type": "string",
+          "description": "Strategy display name"
+        },
+        "conditions": {
+          "type": "array",
+          "description": "List of condition maps (metric, op, threshold)"
+        },
+        "onlyCodeToCode": {
+          "type": "boolean",
+          "description": "Filter to code-to-code or queue-break stocks only"
+        },
+        "excludeLowLiquidity": {
+          "type": "boolean",
+          "description": "Exclude low-liquidity stocks"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created (FieldValue.serverTimestamp())"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "conditions",
+        "onlyCodeToCode",
+        "excludeLowLiquidity",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPortfolio": {
+      "title": "UserPortfolio",
+      "description": "Named user watchlist and live portfolio holdings",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID"
+        },
+        "name": {
+          "type": "string",
+          "description": "Portfolio or watchlist display name"
+        },
+        "watchlistCodes": {
+          "type": "array",
+          "description": "List of TSE insCodes in this watchlist"
+        },
+        "holdings": {
+          "type": "array",
+          "description": "List of holding maps (insCode, symbol, shares, avgPrice)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created (FieldValue.serverTimestamp())"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "watchlistCodes",
+        "holdings",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User preferences, watchlist, and portfolio settings"
+    },
+    "/users/{userId}/tradeJournal/{tradeId}": {
+      "schema": { "$ref": "#/entities/TradeJournalEntry" },
+      "description": "User trade journal records"
+    },
+    "/users/{userId}/alertRules/{ruleId}": {
+      "schema": { "$ref": "#/entities/AlertRule" },
+      "description": "User alert rules keyed by insCode"
+    },
+    "/users/{userId}/customScreeners/{screenerId}": {
+      "schema": { "$ref": "#/entities/CustomScreener" },
+      "description": "User custom screener strategies"
+    },
+    "/users/{userId}/portfolios/{portfolioId}": {
+      "schema": { "$ref": "#/entities/UserPortfolio" },
+      "description": "User named watchlists and live portfolio holdings"
+    }
+  }
+}

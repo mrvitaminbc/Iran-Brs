@@ -1,6 +1,14 @@
 package com.example.ui.screens
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -16,56 +24,69 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.BookmarkAdded
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.ImageSearch
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.outlined.BookmarkAdded
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.runtime.mutableIntStateOf
+import com.example.data.local.AlertRuleEntity
 import com.example.domain.PositionSizingCalculator
 import com.example.domain.SignalAndRadarEngine
 import com.example.domain.TechnicalIndicatorCalculator
+import com.example.domain.TseCommissionCalculator
+import com.example.model.AiChatTurn
 import com.example.model.SignalType
 import com.example.model.StockFullAnalysis
 import com.example.model.StockSnapshot
 import com.example.ui.components.AiSampleNoticeBanner
 import com.example.ui.components.ConfluenceGauge
 import com.example.ui.components.InteractiveCandlestickChart
+import com.example.ui.components.IntradaySmartMoneyChart
 import com.example.ui.components.OrderBookDepthView
 import com.example.ui.components.RsiMacdSubChart
 import com.example.ui.components.SignalBadge
@@ -75,6 +96,9 @@ import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
 import com.example.ui.viewmodel.AiPanelState
 import com.example.ui.viewmodel.DetailUiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,12 +106,18 @@ fun SymbolDetailScreen(
     detailState: DetailUiState,
     watchlistCodes: Set<String>,
     symbolAiState: AiPanelState,
+    symbolChatHistory: List<AiChatTurn> = emptyList(),
     portfolioCapitalRial: Long = 1_000_000_000L,
     riskPerTradePct: Double = 2.0,
+    alertRules: List<AlertRuleEntity> = emptyList(),
     onBack: () -> Unit,
     onToggleWatchlist: (String) -> Unit,
     onLogTradeJournal: (StockSnapshot, Long, Long, Long, Long, String) -> Unit = { _, _, _, _, _, _ -> },
-    onAskSymbolAi: (String?) -> Unit
+    onUpsertAlertRule: (String, String, Int, Int, Long, Long, Double, Boolean, Boolean) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
+    onAskSymbolAi: (String?) -> Unit,
+    onSendChatMessage: (String) -> Unit = {},
+    onAnalyzeChartImage: (Bitmap, String?) -> Unit = { _, _ -> },
+    onClearChat: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
@@ -171,10 +201,16 @@ fun SymbolDetailScreen(
                 SymbolDetailBody(
                     analysis = detailState.analysis,
                     symbolAiState = symbolAiState,
+                    symbolChatHistory = symbolChatHistory,
                     portfolioCapitalRial = portfolioCapitalRial,
                     riskPerTradePct = riskPerTradePct,
+                    existingAlertRule = alertRules.firstOrNull { it.insCode == detailState.analysis.snapshot.insCode },
                     onLogTradeJournal = onLogTradeJournal,
+                    onUpsertAlertRule = onUpsertAlertRule,
                     onAskSymbolAi = onAskSymbolAi,
+                    onSendChatMessage = onSendChatMessage,
+                    onAnalyzeChartImage = onAnalyzeChartImage,
+                    onClearChat = onClearChat,
                     modifier = Modifier.padding(innerPadding)
                 )
             }
@@ -184,16 +220,94 @@ fun SymbolDetailScreen(
 }
 
 @Composable
+private fun PinnedTickerStrip(snapshot: StockSnapshot) {
+    val fin = LocalFinancialColors.current
+    val queueLabel = when {
+        snapshot.isBuyQueue -> "صف خرید"
+        snapshot.isSellQueue -> "صف فروش"
+        else -> "متعادل"
+    }
+    val queueColor = when {
+        snapshot.isBuyQueue -> fin.bullish
+        snapshot.isSellQueue -> fin.bearish
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val queueBg = when {
+        snapshot.isBuyQueue -> fin.bullishContainer
+        snapshot.isSellQueue -> fin.bearishContainer
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+
+    Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("آخرین:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = TseFormatter.price(snapshot.lastPrice),
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+                Text(
+                    text = TseFormatter.percent(snapshot.lastChangePct),
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = if (snapshot.lastChangePct >= 0) fin.bullish else fin.bearish
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "قدرت: ${TseFormatter.decimal(snapshot.clientFlow.buyerPowerRatio)}",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (snapshot.clientFlow.buyerPowerRatio >= 1.5) fin.bullish else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(queueBg)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = queueLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = queueColor
+                    )
+                }
+            }
+        }
+        HorizontalDivider(color = fin.border.copy(alpha = 0.6f))
+    }
+}
+
+@Composable
 private fun SymbolDetailBody(
     analysis: StockFullAnalysis,
     symbolAiState: AiPanelState,
+    symbolChatHistory: List<AiChatTurn>,
     portfolioCapitalRial: Long,
     riskPerTradePct: Double,
+    existingAlertRule: AlertRuleEntity?,
     onLogTradeJournal: (StockSnapshot, Long, Long, Long, Long, String) -> Unit,
+    onUpsertAlertRule: (String, String, Int, Int, Long, Long, Double, Boolean, Boolean) -> Unit,
     onAskSymbolAi: (String?) -> Unit,
+    onSendChatMessage: (String) -> Unit,
+    onAnalyzeChartImage: (Bitmap, String?) -> Unit,
+    onClearChat: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val fin = LocalFinancialColors.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val s = analysis.snapshot
     val ind = analysis.indicators
     val sig = analysis.signal
@@ -204,8 +318,42 @@ private fun SymbolDetailBody(
     var showMacdSub by remember { mutableStateOf(false) }
     var chartVisibleCount by remember(analysis.candles) { mutableIntStateOf(60.coerceAtMost(analysis.candles.size.coerceAtLeast(20))) }
     var chartPanOffset by remember(analysis.candles) { mutableIntStateOf(0) }
+    var chartSelectedLocalIdx by remember(analysis.candles) { mutableStateOf<Int?>(null) }
     var tradeLoggedConfirmed by remember(s.insCode) { mutableStateOf(false) }
+    var showAlertEditor by remember(s.insCode) { mutableStateOf(false) }
+    var alertSavedConfirmed by remember(s.insCode) { mutableStateOf(false) }
     var aiQuestion by remember { mutableStateOf("") }
+    var imageDecodeError by remember { mutableStateOf<String?>(null) }
+
+    val chartPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            imageDecodeError = null
+            val bitmap = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        val source = ImageDecoder.createSource(context.contentResolver, uri)
+                        ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+                            decoder.isMutableRequired = false
+                        }
+                    } else {
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            BitmapFactory.decodeStream(stream)
+                        }
+                    }
+                }.getOrNull()
+            }
+            if (bitmap != null) {
+                val question = aiQuestion.takeIf { it.isNotBlank() }
+                aiQuestion = ""
+                onAnalyzeChartImage(bitmap, question)
+            } else {
+                imageDecodeError = "امکان خواندن تصویر انتخاب‌شده وجود نداشت."
+            }
+        }
+    }
 
     val overlays = remember(analysis.candles) {
         TechnicalIndicatorCalculator.buildChartOverlays(analysis.candles)
@@ -216,27 +364,33 @@ private fun SymbolDetailBody(
     val divergences = remember(analysis.candles) {
         TechnicalIndicatorCalculator.detectDivergences(analysis.candles, lookback = 65)
     }
-    val sizingPlan = remember(portfolioCapitalRial, riskPerTradePct, sig.entryPrice, sig.stopLoss, sig.target1, sig.target2) {
+    val feeClass = remember(s.insCode, s.board, s.symbol, s.name) {
+        TseCommissionCalculator.classifyStock(s)
+    }
+    val sizingPlan = remember(portfolioCapitalRial, riskPerTradePct, sig.entryPrice, sig.stopLoss, sig.target1, sig.target2, feeClass) {
         PositionSizingCalculator.calculatePlan(
             portfolioCapitalRial = portfolioCapitalRial,
             riskPct = riskPerTradePct,
             entryPrice = sig.entryPrice,
             stopLossPrice = sig.stopLoss,
             target1Price = sig.target1,
-            target2Price = sig.target2
+            target2Price = sig.target2,
+            feeClass = feeClass
         )
     }
 
     val isBull = sig.signalType == SignalType.BUY || sig.signalType == SignalType.STRONG_BUY
     val signalAccent = if (isBull) fin.bullish else if (sig.signalType == SignalType.NEUTRAL) fin.warning else fin.bearish
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        // Price Header Card
-        item {
+    Column(modifier = modifier.fillMaxSize()) {
+        PinnedTickerStrip(snapshot = s)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Price Header Card
+            item(contentType = "price_header") {
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface,
@@ -358,6 +512,8 @@ private fun SymbolDetailBody(
                     divergences = divergences,
                     visibleCount = chartVisibleCount,
                     windowEndOffsetFromLast = chartPanOffset,
+                    selectedLocalIdx = chartSelectedLocalIdx,
+                    onSelectLocalIdx = { chartSelectedLocalIdx = it },
                     onZoomChange = { chartVisibleCount = it },
                     onPanChange = { chartPanOffset = it }
                 )
@@ -366,7 +522,9 @@ private fun SymbolDetailBody(
                     overlays = overlays,
                     showMacd = showMacdSub,
                     visibleCount = chartVisibleCount,
-                    windowEndOffsetFromLast = chartPanOffset
+                    windowEndOffsetFromLast = chartPanOffset,
+                    selectedLocalIdx = chartSelectedLocalIdx,
+                    onSelectLocalIdx = { chartSelectedLocalIdx = it }
                 )
 
                 if (divergences.isNotEmpty()) {
@@ -481,8 +639,13 @@ private fun SymbolDetailBody(
                             DetailMetric("تعداد پیشنهادی", "${TseFormatter.price(sizingPlan.recommendedShares)} سهم", MaterialTheme.colorScheme.onSurface)
                             DetailMetric("ارزش پله", TseFormatter.marketValueCompact(sizingPlan.positionValueRial), ElectricCyan)
                             DetailMetric("وزن پرتفوی", "${TseFormatter.decimal(sizingPlan.positionWeightPct, 1)}٪", fin.warning)
-                            DetailMetric("سود هدف ۱", TseFormatter.marketValueCompact(sizingPlan.expectedProfitT1Rial), fin.bullish)
+                            DetailMetric("سود خالص T1", TseFormatter.marketValueCompact(sizingPlan.expectedProfitT1Rial), fin.bullish)
                         }
+                        Text(
+                            text = "${sizingPlan.feeLabelFa} • قیمت سر‌به‌سر فروش: ${TseFormatter.price(sizingPlan.breakEvenSellPrice)} ریال",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         OutlinedButton(
                             onClick = {
                                 onLogTradeJournal(
@@ -506,6 +669,23 @@ private fun SymbolDetailBody(
                             Text(
                                 if (tradeLoggedConfirmed) "در ژورنال معاملات ثبت شد ✓"
                                 else "ثبت معامله پیشنهادی در ژورنال"
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { showAlertEditor = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("detail_alert_rule_button")
+                        ) {
+                            Icon(Icons.Outlined.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                if (alertSavedConfirmed || existingAlertRule != null) {
+                                    "ویرایش هشدار قیمتی و بلوک (${s.symbol})"
+                                } else {
+                                    "تنظیم هشدار قیمتی، حجم و بلوک"
+                                }
                             )
                         }
                     }
@@ -613,6 +793,11 @@ private fun SymbolDetailBody(
             }
         }
 
+        // Theoretical Reopening Calculator after Dividend / Capital Increase
+        item {
+            CorporateActionReopenCard(defaultPreClosePrice = s.closingPrice)
+        }
+
         // Pump & Dump Early Warning Card
         if (analysis.pumpAlert != null || analysis.dumpAlert != null) {
             item {
@@ -674,6 +859,7 @@ private fun SymbolDetailBody(
                         Text("خریدار حقیقی: ${flow.buyIndividualCount} نفر", style = MaterialTheme.typography.bodySmall, color = fin.bullish)
                         Text("فروشنده حقیقی: ${flow.sellIndividualCount} نفر", style = MaterialTheme.typography.bodySmall, color = fin.bearish)
                     }
+                    IntradaySmartMoneyChart(points = analysis.intradayFlowSeries)
                 }
             }
         }
@@ -731,8 +917,9 @@ private fun SymbolDetailBody(
             }
         }
 
-        // Symbol AI Analyst
-        item {
+        // Multi-Turn Symbol AI Analyst & Multimodal Chart Reader
+        item(contentType = "symbol_ai_chat") {
+            val isAiBusy = symbolAiState is AiPanelState.Loading || symbolAiState is AiPanelState.Streaming
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface,
@@ -741,47 +928,205 @@ private fun SymbolDetailBody(
                     .border(1.dp, ElectricCyan.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = ElectricCyan)
-                        Text("تحلیل هوشمند اختصاصی نماد ${s.symbol}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    }
-                    AiSampleNoticeBanner()
-                    OutlinedTextField(
-                        value = aiQuestion,
-                        onValueChange = { aiQuestion = it },
-                        placeholder = { Text("سوال شما درباره این نماد (اختیاری)...", style = MaterialTheme.typography.bodySmall) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (symbolAiState is AiPanelState.Loading) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = ElectricCyan, strokeWidth = 2.dp)
-                    } else if (symbolAiState is AiPanelState.Ready) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                                .padding(12.dp)
-                        ) {
-                            Text(symbolAiState.text, style = MaterialTheme.typography.bodyMedium)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = ElectricCyan)
+                            Text("دستیار و چت هوشمند نماد ${s.symbol}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                        if (symbolChatHistory.isNotEmpty()) {
+                            IconButton(
+                                onClick = onClearChat,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(Icons.Outlined.DeleteSweep, contentDescription = "پاک کردن گفتگو", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
-                    Button(
-                        onClick = { onAskSymbolAi(aiQuestion.takeIf { it.isNotBlank() }) },
-                        enabled = symbolAiState !is AiPanelState.Loading,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .testTag("symbol_ai_button")
+                    if (symbolAiState is AiPanelState.Ready && symbolAiState.isSamplePlaceholder) {
+                        AiSampleNoticeBanner()
+                    }
+                    if (imageDecodeError != null) {
+                        Text(imageDecodeError!!, style = MaterialTheme.typography.bodySmall, color = fin.bearish)
+                    }
+
+                    // Quick Prompt Chips
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val quickPrompts = listOf(
+                            "ارزیابی ریسک، حد ضرر و نسبت R:R",
+                            "تحلیل کدبه‌کد و جریان پول حقیقی",
+                            "سناریوی صعودی و نزولی کوتاه‌مدت"
+                        )
+                        items(quickPrompts) { prompt ->
+                            SuggestionChip(
+                                onClick = {
+                                    if (!isAiBusy) onSendChatMessage(prompt)
+                                },
+                                label = { Text(prompt, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+
+                    // Conversation History Bubbles
+                    if (symbolChatHistory.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            symbolChatHistory.forEach { turn ->
+                                Box(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentAlignment = if (turn.isUser) Alignment.CenterStart else Alignment.CenterEnd
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.92f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(
+                                                if (turn.isUser) ElectricCyan.copy(alpha = 0.14f)
+                                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                            )
+                                            .padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = if (turn.isUser) {
+                                                if (turn.hasImage) "شما • تحلیل تصویر نمودار" else "شما"
+                                            } else "Gemini تحلیلگر",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (turn.isUser) ElectricCyan else fin.bullish
+                                        )
+                                        Text(text = turn.text, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    when (symbolAiState) {
+                        is AiPanelState.Idle -> Unit
+                        is AiPanelState.Loading -> {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), color = ElectricCyan, strokeWidth = 2.dp)
+                                Text("در حال پردازش و نگارش پاسخ توسط Gemini...", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        is AiPanelState.Streaming -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                                    .padding(12.dp)
+                            ) {
+                                Text(symbolAiState.text, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                        is AiPanelState.Ready -> Unit
+                        is AiPanelState.Error -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(fin.bearishContainer)
+                                    .padding(12.dp)
+                            ) {
+                                Text(symbolAiState.message, style = MaterialTheme.typography.bodySmall, color = fin.bearish)
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("دریافت تحلیل هوشمند نماد")
+                        OutlinedTextField(
+                            value = aiQuestion,
+                            onValueChange = { aiQuestion = it },
+                            placeholder = { Text("پرسش تکمیلی درباره ${s.symbol}...", style = MaterialTheme.typography.bodySmall) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = {
+                                val text = aiQuestion.trim()
+                                if (text.isNotEmpty() && !isAiBusy) {
+                                    aiQuestion = ""
+                                    onSendChatMessage(text)
+                                }
+                            },
+                            enabled = aiQuestion.isNotBlank() && !isAiBusy,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("symbol_ai_send_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "ارسال پرسش", tint = ElectricCyan)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                val q = aiQuestion.trim().takeIf { it.isNotEmpty() }
+                                if (q != null) {
+                                    aiQuestion = ""
+                                    onSendChatMessage(q)
+                                } else {
+                                    onAskSymbolAi(null)
+                                }
+                            },
+                            enabled = !isAiBusy,
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("symbol_ai_button")
+                        ) {
+                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("تحلیل جامع", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                chartPhotoPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            enabled = !isAiBusy,
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("symbol_chart_image_ai_button")
+                        ) {
+                            Icon(Icons.Outlined.ImageSearch, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("تحلیل تصویر چارت", maxLines = 1)
+                        }
                     }
                 }
             }
         }
+        }
+    }
+
+    if (showAlertEditor) {
+        AlertRuleEditorDialog(
+            initialInsCode = s.insCode,
+            initialSymbol = s.symbol,
+            initialPrice = s.lastPrice,
+            existingRule = existingAlertRule,
+            onDismiss = { showAlertEditor = false },
+            onSave = { code, sym, pump, sigScore, above, below, volRatio, blockTrade, queueBreak ->
+                onUpsertAlertRule(code, sym, pump, sigScore, above, below, volRatio, blockTrade, queueBreak)
+                alertSavedConfirmed = true
+                showAlertEditor = false
+            }
+        )
     }
 }
 

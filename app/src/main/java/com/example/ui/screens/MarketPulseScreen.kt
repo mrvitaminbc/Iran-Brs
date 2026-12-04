@@ -109,7 +109,7 @@ fun MarketPulseScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item {
+                item(contentType = "status_banner") {
                     val dateTimeStamp = listOf(marketState.overview.lastDateLabel, marketState.overview.lastUpdateTime)
                         .filter { it.isNotBlank() }
                         .joinToString(" • ")
@@ -122,17 +122,17 @@ fun MarketPulseScreen(
                     )
                 }
 
-                item {
+                item(contentType = "session_strip") {
                     MarketSessionStrip(sessionStatus = sessionStatus)
                 }
 
                 if (marketState.macroTickers.isNotEmpty()) {
-                    item {
+                    item(contentType = "macro_strip") {
                         MacroMarketsStrip(tickers = marketState.macroTickers)
                     }
                 }
 
-                item {
+                item(contentType = "hero_card") {
                     MarketHeroOverviewCard(
                         overview = marketState.overview,
                         isRefreshing = isRefreshing,
@@ -141,7 +141,7 @@ fun MarketPulseScreen(
                 }
 
                 if (marketState.sectors.isNotEmpty()) {
-                    item {
+                    item(contentType = "sector_rotation") {
                         SectorRotationSection(
                             sectors = marketState.sectors,
                             selectedSector = selectedSector,
@@ -150,7 +150,7 @@ fun MarketPulseScreen(
                     }
                 }
 
-                item {
+                item(contentType = "search_bar") {
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = onSearchChange,
@@ -223,7 +223,11 @@ fun MarketPulseScreen(
                         }
                     }
                 } else {
-                    items(filteredStocks, key = { it.insCode }) { stock ->
+                    items(
+                        items = filteredStocks,
+                        key = { it.insCode },
+                        contentType = { "ticker_card" }
+                    ) { stock ->
                         StockTickerCard(
                             stock = stock,
                             isWatchlisted = stock.insCode in watchlistCodes,

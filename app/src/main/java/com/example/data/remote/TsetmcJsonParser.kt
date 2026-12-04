@@ -672,12 +672,18 @@ object TsetmcJsonParser {
                 title.contains("مجمع") ||
                 title.contains("شفاف") ||
                 title.contains("گزارش")
+            val isAssemblyOrCapital = title.contains("مجمع") ||
+                title.contains("افزایش سرمایه") ||
+                title.contains("توقف") ||
+                title.contains("بازگشایی") ||
+                title.contains("تقسیم سود")
             notices.add(
                 CodalNotice(
                     title = title,
                     publishDateTime = dtLabel,
                     category = "ناظر بازار (TSETMC)",
-                    isHighImpact = highImpact
+                    isHighImpact = highImpact,
+                    isAssemblyOrCapitalEvent = isAssemblyOrCapital
                 )
             )
         }
@@ -693,22 +699,36 @@ object TsetmcJsonParser {
             val title = normalizePersian(obj.optStringAny("Title", "title"))
             if (title.isBlank()) continue
             val date = obj.optStringAny("PublishDateTime", "SentDateTime")
+            val rawUrl = obj.optStringAny("Url", "url", "TracingNo")
+            val fullUrl = when {
+                rawUrl.startsWith("http") -> rawUrl
+                rawUrl.startsWith("/") -> "https://codal.ir$rawUrl"
+                rawUrl.all { it.isDigit() } && rawUrl.isNotEmpty() -> "https://codal.ir/Reports/Decision.aspx?LetterSerial=$rawUrl"
+                else -> null
+            }
             val isImportant = title.contains("افزایش سرمایه") ||
                 title.contains("تعدیل") ||
                 title.contains("سود") ||
                 title.contains("ماهانه") ||
                 title.contains("شفاف") ||
                 title.contains("مجمع")
+            val isAssemblyOrCapital = title.contains("مجمع") ||
+                title.contains("افزایش سرمایه") ||
+                title.contains("حق تقدم") ||
+                title.contains("تصمیمات") ||
+                title.contains("تقسیم سود")
             list.add(
                 CodalNotice(
                     title = title,
                     publishDateTime = date,
-                    category = "کدال (Codal)",
-                    isHighImpact = isImportant
+                    category = if (isAssemblyOrCapital) "کدال • مجمع/سرمایه" else "کدال (Codal)",
+                    isHighImpact = isImportant,
+                    url = fullUrl,
+                    isAssemblyOrCapitalEvent = isAssemblyOrCapital
                 )
             )
         }
-        return list.take(8)
+        return list.take(10)
     }
 
     fun formatDateInt(dEven: Int): String {

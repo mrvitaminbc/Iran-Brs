@@ -205,6 +205,8 @@ object TechnicalIndicatorCalculator {
         return adjusted to appliedCount
     }
 
+    private const val TSE_ROUND_TRIP_COMMISSION_PCT = 1.25
+
     fun runWalkForwardBacktest(candles: List<DailyCandle>): BacktestSummary? {
         if (candles.size < 40) return null
         val closes = candles.map { it.close }
@@ -216,6 +218,13 @@ object TechnicalIndicatorCalculator {
         val ema20 = computeEmaSeries(closes, 20)
         val rsi = computeRsiSeries(closes, 14)
         val (macd, sig, _) = computeMacdSeries(closes)
+
+        fun isSellQueueLocked(barIdx: Int): Boolean {
+            if (barIdx !in 1 until candles.size) return false
+            val rangePct = if (closes[barIdx] > 0.0) ((highs[barIdx] - lows[barIdx]) / closes[barIdx]) * 100.0 else 0.0
+            val dayRetPct = if (closes[barIdx - 1] > 0.0) ((closes[barIdx] - closes[barIdx - 1]) / closes[barIdx - 1]) * 100.0 else 0.0
+            return rangePct < 0.35 && dayRetPct <= -3.5
+        }
 
         var totalTrades = 0
         var winningTrades = 0
@@ -230,26 +239,41 @@ object TechnicalIndicatorCalculator {
             val isEntry = ema9[idx] > ema20[idx] && m > s && r in 40.0..68.0 && volumes[idx] >= avgVol20 * 1.1
             if (isEntry && closes[idx] > 0.0) {
                 val entryPrice = closes[idx]
-                var exitRetPct = ((closes[idx + 5] - entryPrice) / entryPrice) * 100.0
+                var exitBar = idx + 5
+                var grossRetPct = ((closes[exitBar] - entryPrice) / entryPrice) * 100.0
                 var worstIntraPct = 0.0
                 for (step in 1..5) {
-                    val lowRet = ((lows[idx + step] - entryPrice) / entryPrice) * 100.0
-                    val highRet = ((highs[idx + step] - entryPrice) / entryPrice) * 100.0
+                    val barIdx = idx + step
+                    val lowRet = ((lows[barIdx] - entryPrice) / entryPrice) * 100.0
+                    val highRet = ((highs[barIdx] - entryPrice) / entryPrice) * 100.0
                     if (lowRet < worstIntraPct) worstIntraPct = lowRet
-                    if (lowRet <= -4.0) {
-                        exitRetPct = -4.0
+                    val lockedSell = isSellQueueLocked(barIdx)
+                    if (lowRet <= -4.0 && !lockedSell) {
+                        grossRetPct = -4.0
+                        exitBar = barIdx
                         break
                     }
                     if (highRet >= 6.5) {
-                        exitRetPct = 6.5
+                        grossRetPct = 6.5
+                        exitBar = barIdx
                         break
                     }
                 }
+                // If scheduled exit bar is locked in a sell queue, slip exit to first unlocked bar (up to 3 extra sessions)
+                var slipIdx = exitBar
+                while (isSellQueueLocked(slipIdx) && slipIdx + 1 < candles.size && slipIdx - exitBar < 3) {
+                    slipIdx++
+                    val slipLow = ((lows[slipIdx] - entryPrice) / entryPrice) * 100.0
+                    if (slipLow < worstIntraPct) worstIntraPct = slipLow
+                    grossRetPct = ((closes[slipIdx] - entryPrice) / entryPrice) * 100.0
+                }
+                val netRetPct = grossRetPct - TSE_ROUND_TRIP_COMMISSION_PCT
+                val netWorstPct = worstIntraPct - TSE_ROUND_TRIP_COMMISSION_PCT
                 totalTrades++
-                if (exitRetPct > 0.0) winningTrades++
-                returnSum += exitRetPct
-                if (worstIntraPct < maxDrawdown) maxDrawdown = worstIntraPct
-                idx += 5 // non-overlapping swing window
+                if (netRetPct > 0.0) winningTrades++
+                returnSum += netRetPct
+                if (netWorstPct < maxDrawdown) maxDrawdown = netWorstPct
+                idx = slipIdx + 1 // non-overlapping swing window after actual exit
             } else {
                 idx++
             }

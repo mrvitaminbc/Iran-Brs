@@ -109,6 +109,196 @@ object ScreenerEngine {
             excludeLowLiquidity = true
         )
     )
+
+    fun backtestStrategy(
+        strategy: CustomScreenerStrategy,
+        universeStocks: List<StockSnapshot>,
+        candlesByInsCode: Map<String, List<com.example.model.DailyCandle>>,
+        holdDays: Int = 5
+    ): com.example.model.ScreenerBacktestResult {
+        val matched = filterStocks(universeStocks, strategy)
+        val candidates = (if (matched.isNotEmpty()) matched else universeStocks).take(25)
+        val minVolRatio = strategy.conditions
+            .firstOrNull { it.metric == ScreenerMetric.VOLUME_RATIO && it.operator == ScreenerOperator.GTE }
+            ?.threshold ?: 1.35
+        val minChangePct = strategy.conditions
+            .firstOrNull { it.metric == ScreenerMetric.LAST_CHANGE_PCT && it.operator == ScreenerOperator.GTE }
+            ?.threshold ?: -1.0
+        val maxChangePct = strategy.conditions
+            .firstOrNull { it.metric == ScreenerMetric.LAST_CHANGE_PCT && it.operator == ScreenerOperator.LTE }
+            ?.threshold ?: 6.0
+
+        val tradeReturns = mutableListOf<Double>()
+        val symbolReturns = mutableListOf<Pair<String, Double>>()
+        val benchmarkReturns = mutableListOf<Double>()
+
+        candidates.forEach { stock ->
+            val candles = candlesByInsCode[stock.insCode].orEmpty()
+            if (candles.size < 25) return@forEach
+
+            val feeClass = TseCommissionCalculator.classifyStock(stock)
+            val roundTripPct = feeClass.roundTripPct
+
+            val firstClose = candles.first().close
+            val lastClose = candles.last().close
+            if (firstClose > 0.0) {
+                benchmarkReturns.add(((lastClose - firstClose) / firstClose) * 100.0)
+            }
+
+            var perSymReturnSum = 0.0
+            var perSymCount = 0
+            var idx = 20
+            while (idx + holdDays < candles.size) {
+                val prevVols = candles.subList(idx - 20, idx).map { it.volume }.average().coerceAtLeast(1.0)
+                val curr = candles[idx]
+                val prev = candles[idx - 1]
+                val dayChgPct = if (prev.close > 0.0) ((curr.close - prev.close) / prev.close) * 100.0 else 0.0
+                val volRatio = curr.volume.toDouble() / prevVols
+
+                val sma20 = candles.subList(idx - 19, idx + 1).map { it.close }.average()
+                val bullishStructure = curr.close >= sma20 * 0.99
+
+                if (volRatio >= minVolRatio && dayChgPct in minChangePct..maxChangePct && bullishStructure) {
+                    val exitCandle = candles[idx + holdDays]
+                    if (curr.close > 0.0) {
+                        val rawRet = ((exitCandle.close - curr.close) / curr.close) * 100.0
+                        val netRet = rawRet - roundTripPct
+                        tradeReturns.add(netRet)
+                        perSymReturnSum += netRet
+                        perSymCount++
+                        idx += holdDays // avoid overlapping signals
+                        continue
+                    }
+                }
+                idx++
+            }
+            if (perSymCount > 0) {
+                symbolReturns.add(stock.symbol to (perSymReturnSum / perSymCount))
+            }
+        }
+
+        val totalTrades = tradeReturns.size
+        val wins = tradeReturns.count { it > 0.0 }
+        val winRate = if (totalTrades > 0) (wins.toDouble() / totalTrades) * 100.0 else 0.0
+        val avgRet = if (totalTrades > 0) tradeReturns.average() else 0.0
+
+        // Scale total hold-window benchmark to same 5-day horizon (~15 intervals over 90 days)
+        val rawBenchAvg = if (benchmarkReturns.isNotEmpty()) benchmarkReturns.average() else 0.0
+        val horizonBench = rawBenchAvg * (holdDays.toDouble() / 90.0)
+
+        var equity = 100.0
+        var peak = 100.0
+        var maxDd = 0.0
+        tradeReturns.forEach { ret ->
+            equity *= (1.0 + ret / 100.0)
+            if (equity > peak) peak = equity
+            val dd = if (peak > 0.0) ((peak - equity) / peak) * 100.0 else 0.0
+            if (dd > maxDd) maxDd = dd
+        }
+
+        return com.example.model.ScreenerBacktestResult(
+            strategyName = strategy.name,
+            testedSymbolsCount = candidates.count { (candlesByInsCode[it.insCode]?.size ?: 0) >= 25 },
+            totalSignals = totalTrades,
+            winRatePct = winRate,
+            avgReturnPct = avgRet,
+            benchmarkReturnPct = horizonBench,
+            excessReturnPct = avgRet - horizonBench,
+            maxDrawdownPct = maxDd,
+            topSymbols = symbolReturns.sortedByDescending { it.second }.take(3).map { it.first }
+        )
+    }
+}
+
+object TseCommissionCalculator {
+
+    fun classifyStock(stock: StockSnapshot): com.example.model.TseAssetFeeClass {
+        return classify(stock.board, stock.symbol, stock.name)
+    }
+
+    fun classify(
+        board: com.example.model.MarketBoard,
+        symbol: String,
+        name: String
+    ): com.example.model.TseAssetFeeClass {
+        val label = "$symbol $name"
+        val isEtf = board == com.example.model.MarketBoard.ETF || label.contains("صندوق")
+        if (!isEtf) return com.example.model.TseAssetFeeClass.EQUITY
+
+        return when {
+            label.contains("طلا") || label.contains("سکه") || label.contains("عیار") ||
+                label.contains("کهربا") || label.contains("گوهر") || label.contains("زر") ||
+                label.contains("مثقال") || label.contains("آتش") || label.contains("لیان") ->
+                com.example.model.TseAssetFeeClass.GOLD_ETF
+
+            label.contains("درآمد ثابت") || label.contains("ثابت") || label.contains("کمند") ||
+                label.contains("امین") || label.contains("کیان") || label.contains("یاقوت") ||
+                label.contains("اعتماد") || label.contains("کارا") || label.contains("افرا") ||
+                label.contains("ماهور") || label.contains("لبخند") ->
+                com.example.model.TseAssetFeeClass.FIXED_INCOME_ETF
+
+            else -> com.example.model.TseAssetFeeClass.EQUITY_ETF
+        }
+    }
+
+    fun breakEvenSellPrice(
+        entryPrice: Long,
+        feeClass: com.example.model.TseAssetFeeClass = com.example.model.TseAssetFeeClass.EQUITY
+    ): Long {
+        if (entryPrice <= 0L) return 0L
+        val raw = entryPrice.toDouble() * (1.0 + feeClass.buyFeeRate) / (1.0 - feeClass.sellFeeRate)
+        return kotlin.math.ceil(raw).toLong()
+    }
+
+    fun netPnlRial(
+        shares: Long,
+        entryPrice: Long,
+        sellOrCurrentPrice: Long,
+        feeClass: com.example.model.TseAssetFeeClass = com.example.model.TseAssetFeeClass.EQUITY
+    ): Long {
+        if (shares <= 0L || entryPrice <= 0L || sellOrCurrentPrice <= 0L) return 0L
+        val totalCost = shares.toDouble() * entryPrice * (1.0 + feeClass.buyFeeRate)
+        val netProceeds = shares.toDouble() * sellOrCurrentPrice * (1.0 - feeClass.sellFeeRate)
+        return (netProceeds - totalCost).roundToLong()
+    }
+}
+
+object CorporateActionCalculator {
+
+    /**
+     * Computes Tehran Stock Exchange theoretical post-event reopening price after:
+     * - Cash Dividend (DPS in Rial per share)
+     * - Capital increase from cash contribution (آورده نقدی, nominal = 1000 Rial/share)
+     * - Bonus shares / retained earnings / revaluation (سود انباشته / تجدید ارزیابی)
+     */
+    fun calculateTheoreticalReopen(
+        preClosePrice: Long,
+        dpsRial: Long = 0L,
+        cashIncreasePct: Double = 0.0,
+        bonusIncreasePct: Double = 0.0
+    ): com.example.model.TheoreticalReopenResult {
+        val safePreClose = preClosePrice.coerceAtLeast(1L)
+        val safeDps = dpsRial.coerceIn(0L, safePreClose)
+        val cashRatio = cashIncreasePct.coerceIn(0.0, 5000.0) / 100.0
+        val bonusRatio = bonusIncreasePct.coerceIn(0.0, 5000.0) / 100.0
+
+        val denominator = 1.0 + cashRatio + bonusRatio
+        val postDivPrice = (safePreClose - safeDps).toDouble()
+        val theoreticalDouble = (postDivPrice + cashRatio * 1000.0) / denominator
+        val theoreticalLong = theoreticalDouble.roundToLong().coerceAtLeast(100L)
+        val rightShare = if (cashRatio > 0.0) (theoreticalLong - 1000L).coerceAtLeast(0L) else 0L
+        val adjPct = ((theoreticalLong - safePreClose).toDouble() / safePreClose.toDouble()) * 100.0
+
+        return com.example.model.TheoreticalReopenResult(
+            preClosePrice = safePreClose,
+            dpsRial = safeDps,
+            cashIncreasePct = cashIncreasePct.coerceAtLeast(0.0),
+            bonusIncreasePct = bonusIncreasePct.coerceAtLeast(0.0),
+            theoreticalPrice = theoreticalLong,
+            rightShareTheoreticalPrice = rightShare,
+            priceAdjustmentPct = adjPct
+        )
+    }
 }
 
 object PositionSizingCalculator {
@@ -119,7 +309,8 @@ object PositionSizingCalculator {
         entryPrice: Long,
         stopLossPrice: Long,
         target1Price: Long,
-        target2Price: Long
+        target2Price: Long,
+        feeClass: com.example.model.TseAssetFeeClass = com.example.model.TseAssetFeeClass.EQUITY
     ): PositionSizingPlan {
         val safeCapital = portfolioCapitalRial.coerceAtLeast(10_000_000L)
         val safeRiskPct = riskPct.coerceIn(0.25, 10.0)
@@ -133,8 +324,19 @@ object PositionSizingCalculator {
         val positionValue = recommendedShares * safeEntry
         val weightPct = ((positionValue.toDouble() / safeCapital.toDouble()) * 100.0).coerceIn(0.0, 100.0)
 
-        val profitT1 = max(0L, target1Price - safeEntry) * recommendedShares
-        val profitT2 = max(0L, target2Price - safeEntry) * recommendedShares
+        val profitT1 = TseCommissionCalculator.netPnlRial(
+            recommendedShares,
+            safeEntry,
+            target1Price.coerceAtLeast(safeEntry),
+            feeClass
+        ).coerceAtLeast(0L)
+        val profitT2 = TseCommissionCalculator.netPnlRial(
+            recommendedShares,
+            safeEntry,
+            target2Price.coerceAtLeast(safeEntry),
+            feeClass
+        ).coerceAtLeast(0L)
+        val breakEven = TseCommissionCalculator.breakEvenSellPrice(safeEntry, feeClass)
 
         return PositionSizingPlan(
             portfolioCapitalRial = safeCapital,
@@ -145,26 +347,38 @@ object PositionSizingCalculator {
             positionValueRial = positionValue,
             positionWeightPct = weightPct,
             expectedProfitT1Rial = profitT1,
-            expectedProfitT2Rial = profitT2
+            expectedProfitT2Rial = profitT2,
+            breakEvenSellPrice = breakEven,
+            feeLabelFa = "${feeClass.titleFa} (${String.format("%.2f", feeClass.roundTripPct)}٪)"
         )
     }
 
     fun summarizeJournal(
         trades: List<TradeJournalRecord>,
         livePrices: Map<String, Long>,
-        initialCapitalRial: Long
+        initialCapitalRial: Long,
+        feeClassByInsCode: Map<String, com.example.model.TseAssetFeeClass> = emptyMap()
     ): JournalPerformanceSummary {
         val openTrades = trades.filter { it.status == JournalTradeStatus.OPEN }
         val closedTrades = trades.filter { it.status == JournalTradeStatus.CLOSED && it.exitPrice != null }
 
-        val wins = closedTrades.count { (it.exitPrice ?: 0L) > it.entryPrice }
+        fun pnlFor(trade: TradeJournalRecord, price: Long): Long {
+            val fee = feeClassByInsCode[trade.insCode]
+            return if (fee != null) {
+                TseCommissionCalculator.netPnlRial(trade.shares, trade.entryPrice, price, fee)
+            } else {
+                (price - trade.entryPrice) * trade.shares
+            }
+        }
+
+        val wins = closedTrades.count { pnlFor(it, it.exitPrice ?: 0L) > 0L }
         val winRate = if (closedTrades.isNotEmpty()) (wins.toDouble() / closedTrades.size) * 100.0 else 0.0
 
         var realizedPnl = 0L
         val equityPoints = mutableListOf(initialCapitalRial.toDouble())
         var runningEquity = initialCapitalRial.toDouble()
         closedTrades.sortedBy { it.closedAtMillis ?: it.openedAtMillis }.forEach { trade ->
-            val pnl = ((trade.exitPrice ?: trade.entryPrice) - trade.entryPrice) * trade.shares
+            val pnl = pnlFor(trade, trade.exitPrice ?: trade.entryPrice)
             realizedPnl += pnl
             runningEquity += pnl.toDouble()
             equityPoints.add(runningEquity.coerceAtLeast(0.0))
@@ -172,7 +386,7 @@ object PositionSizingCalculator {
 
         val unrealizedPnl = openTrades.sumOf { trade ->
             val mark = livePrices[trade.insCode] ?: trade.entryPrice
-            (mark - trade.entryPrice) * trade.shares
+            pnlFor(trade, mark)
         }
 
         return JournalPerformanceSummary(
@@ -190,6 +404,28 @@ object PositionSizingCalculator {
 }
 
 object OptionsAndEtfAnalyzer {
+
+    fun classifyEtfCategory(stock: StockSnapshot): com.example.model.EtfCategory {
+        val label = "${stock.symbol} ${stock.name}"
+        return when {
+            label.contains("طلا") || label.contains("سکه") || label.contains("عیار") ||
+                label.contains("کهربا") || label.contains("گوهر") || label.contains("زر") ||
+                label.contains("مثقال") || label.contains("آتش") || label.contains("لیان") ->
+                com.example.model.EtfCategory.GOLD
+
+            label.contains("اهرم") || label.contains("توان") || label.contains("جهش") ||
+                label.contains("شتاب") || label.contains("موج") || label.contains("بیدار") ->
+                com.example.model.EtfCategory.LEVERAGED
+
+            label.contains("درآمد ثابت") || label.contains("ثابت") || label.contains("کمند") ||
+                label.contains("امین") || label.contains("کیان") || label.contains("یاقوت") ||
+                label.contains("اعتماد") || label.contains("کارا") || label.contains("افرا") ||
+                label.contains("ماهور") || label.contains("لبخند") ->
+                com.example.model.EtfCategory.FIXED_INCOME
+
+            else -> com.example.model.EtfCategory.EQUITY
+        }
+    }
 
     fun computeEtfBubblePct(marketPrice: Long, cancelNav: Long): Double? {
         if (marketPrice <= 0L || cancelNav <= 0L) return null

@@ -37,8 +37,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.domain.OptionsAndEtfAnalyzer
 import com.example.model.CustomScreenerStrategy
+import com.example.model.EtfCategory
+import com.example.model.MarketBoard
 import com.example.model.OptionKind
+import com.example.model.ScreenerBacktestResult
 import com.example.model.ScreenerCondition
 import com.example.model.SignalType
 import com.example.model.StockSnapshot
@@ -60,6 +64,9 @@ fun SignalsScreen(
     customScreeners: List<CustomScreenerStrategy> = emptyList(),
     selectedScreenerId: Long = -1L,
     screenerMatchedStocks: List<StockSnapshot> = emptyList(),
+    screenerBacktestResult: ScreenerBacktestResult? = null,
+    isRunningScreenerBacktest: Boolean = false,
+    onRunScreenerBacktest: () -> Unit = {},
     watchlistCodes: Set<String> = emptySet(),
     onFilterSelect: (SignalFilter) -> Unit,
     onSelectScreener: (Long) -> Unit = {},
@@ -87,15 +94,25 @@ fun SignalsScreen(
             }
         }
         is MarketUiState.Ready -> {
-            var activeMode by rememberSaveable { mutableIntStateOf(0) } // 0=Signals, 1=CustomScreener, 2=Options&Block
+            var activeMode by rememberSaveable { mutableIntStateOf(0) } // 0=Signals, 1=CustomScreener, 2=Options&Block, 3=ETF NAV
             var optionKindFilter by remember { mutableStateOf<OptionKind?>(null) }
+            var selectedEtfCategory by remember { mutableStateOf(EtfCategory.ALL) }
 
-            val modeTitles = listOf("سیگنال سهام", "فیلترساز اختصاصی", "آپشن و بلوکی")
+            val modeTitles = listOf("سیگنال سهام", "فیلترساز اختصاصی", "آپشن و بلوکی", "حباب صندوق‌ها (ETF)")
             val filteredOptions = remember(marketState.optionsSummary, optionKindFilter) {
                 if (optionKindFilter == null) marketState.optionsSummary.contracts
                 else marketState.optionsSummary.contracts.filter { it.kind == optionKindFilter }
             }
             val stockByIns = remember(marketState.stocks) { marketState.stocks.associateBy { it.insCode } }
+            val allEtfs = remember(marketState.stocks) {
+                marketState.stocks
+                    .filter { it.board == MarketBoard.ETF || it.etfCancelNav != null || it.name.contains("صندوق") }
+                    .sortedBy { it.etfNavBubblePct ?: 999.0 }
+            }
+            val filteredEtfs = remember(allEtfs, selectedEtfCategory) {
+                if (selectedEtfCategory == EtfCategory.ALL) allEtfs
+                else allEtfs.filter { OptionsAndEtfAnalyzer.classifyEtfCategory(it) == selectedEtfCategory }
+            }
 
             LazyColumn(
                 modifier = modifier.fillMaxSize(),
@@ -168,7 +185,11 @@ fun SignalsScreen(
                                 }
                             }
                         } else {
-                            items(signals, key = { it.insCode }) { stock ->
+                            items(
+                                items = signals,
+                                key = { it.insCode },
+                                contentType = { "signal_card" }
+                            ) { stock ->
                                 SignalScreenerCard(stock = stock, onClick = { onOpenSymbol(stock) })
                             }
                         }
@@ -180,6 +201,9 @@ fun SignalsScreen(
                                 strategies = customScreeners,
                                 selectedStrategyId = selectedScreenerId,
                                 matchedCount = screenerMatchedStocks.size,
+                                backtestResult = screenerBacktestResult,
+                                isRunningBacktest = isRunningScreenerBacktest,
+                                onRunBacktest = onRunScreenerBacktest,
                                 onSelectStrategy = onSelectScreener,
                                 onSaveStrategy = onSaveScreener,
                                 onDeleteStrategy = onDeleteScreener
@@ -202,7 +226,11 @@ fun SignalsScreen(
                                 }
                             }
                         } else {
-                            items(screenerMatchedStocks, key = { it.insCode }) { stock ->
+                            items(
+                                items = screenerMatchedStocks,
+                                key = { it.insCode },
+                                contentType = { "ticker_card" }
+                            ) { stock ->
                                 StockTickerCard(
                                     stock = stock,
                                     isWatchlisted = stock.insCode in watchlistCodes,
@@ -213,8 +241,8 @@ fun SignalsScreen(
                         }
                     }
 
-                    else -> {
-                        item {
+                    2 -> {
+                        item(contentType = "options_header") {
                             OptionsSentimentHeaderCard(
                                 summary = marketState.optionsSummary,
                                 selectedKind = optionKindFilter,
@@ -223,12 +251,16 @@ fun SignalsScreen(
                         }
 
                         if (filteredOptions.isNotEmpty()) {
-                            items(filteredOptions.take(25), key = { it.insCode }) { contract ->
+                            items(
+                                items = filteredOptions.take(25),
+                                key = { it.insCode },
+                                contentType = { "option_card" }
+                            ) { contract ->
                                 OptionContractCard(contract = contract)
                             }
                         }
 
-                        item {
+                        item(contentType = "block_header") {
                             Text(
                                 text = "رصد معاملات عمده، بلوکی و تیکت‌های کلان (${marketState.blockTrades.size})",
                                 style = MaterialTheme.typography.titleMedium,
@@ -237,7 +269,7 @@ fun SignalsScreen(
                         }
 
                         if (marketState.blockTrades.isEmpty()) {
-                            item {
+                            item(contentType = "block_empty") {
                                 Text(
                                     text = "در حال حاضر معامله بلوکی یا تک‌تیکت سنگینی ثبت نشده است.",
                                     style = MaterialTheme.typography.bodySmall,
@@ -245,11 +277,46 @@ fun SignalsScreen(
                                 )
                             }
                         } else {
-                            items(marketState.blockTrades, key = { "${it.insCode}_${it.tag}" }) { block ->
+                            items(
+                                items = marketState.blockTrades,
+                                key = { "${it.insCode}_${it.tag}" },
+                                contentType = { "block_card" }
+                            ) { block ->
                                 val linkedStock = stockByIns[block.insCode]
                                 BlockTradeCard(
                                     item = block,
                                     onClick = linkedStock?.let { s -> { onOpenSymbol(s) } }
+                                )
+                            }
+                        }
+                    }
+
+                    else -> {
+                        item(contentType = "etf_bubble_header") {
+                            EtfBubbleHeaderCard(
+                                etfStocks = allEtfs,
+                                selectedCategory = selectedEtfCategory,
+                                onSelectCategory = { selectedEtfCategory = it }
+                            )
+                        }
+                        if (filteredEtfs.isEmpty()) {
+                            item(contentType = "etf_bubble_empty") {
+                                Text(
+                                    text = "صندوق قابل معامله‌ای در این دسته یافت نشد.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else {
+                            items(
+                                items = filteredEtfs,
+                                key = { it.insCode },
+                                contentType = { "etf_bubble_card" }
+                            ) { etf ->
+                                EtfBubbleScannerCard(
+                                    stock = etf,
+                                    category = OptionsAndEtfAnalyzer.classifyEtfCategory(etf),
+                                    onClick = { onOpenSymbol(etf) }
                                 )
                             }
                         }

@@ -37,7 +37,10 @@ object SignalAndRadarEngine {
         flow: ClientTypeFlow,
         sparkline: List<Double>,
         avgVolume30: Long = 0L,
-        previousOrderBook: List<OrderBookLevel> = emptyList()
+        previousOrderBook: List<OrderBookLevel> = emptyList(),
+        marketMedianValueRial: Double = 20_000_000_000.0,
+        multiDayFlow: MultiDayFlowSummary? = null,
+        nowMillis: Long = System.currentTimeMillis()
     ): StockSnapshot {
         val lastPct = if (raw.yesterdayPrice > 0) ((raw.lastPrice - raw.yesterdayPrice).toDouble() / raw.yesterdayPrice) * 100.0 else 0.0
         val closingPct = if (raw.yesterdayPrice > 0) ((raw.closingPrice - raw.yesterdayPrice).toDouble() / raw.yesterdayPrice) * 100.0 else 0.0
@@ -47,6 +50,13 @@ object SignalAndRadarEngine {
         val buyerPower = flow.buyerPowerRatio
         val netMoneyMillionTomans = flow.netIndividualMoneyRial / 10_000_000.0
         val buyerPerCapitaMT = flow.buyerPerCapitaRial / 10_000_000.0
+        val isEarlyNoise = MarketClock.isEarlySessionNoiseWindow(nowMillis)
+
+        // Dynamic normalization relative to each symbol's 30-day expected turnover & market median turnover
+        val avg30ValueRial = if (avgVolume30 > 0L && raw.closingPrice > 0L) avgVolume30.toDouble() * raw.closingPrice else 0.0
+        val expectedTurnoverRial = maxOf(avg30ValueRial, marketMedianValueRial * 0.4, 5_000_000_000.0)
+        val normalizedNetFlowPct = (flow.netIndividualMoneyRial.toDouble() / expectedTurnoverRial) * 100.0
+        val normalizedPerCapitaThresholdMT = ((expectedTurnoverRial / 10_000_000.0) * 0.02).coerceIn(30.0, 120.0)
 
         val bidVal = raw.orderBook.sumOf { it.bidVolume.toDouble() * it.bidPrice }
         val askVal = raw.orderBook.sumOf { it.askVolume.toDouble() * it.askPrice }
@@ -61,7 +71,7 @@ object SignalAndRadarEngine {
 
         val isCodeToCodeBullish = flow.institutionalSellSharePct >= 28.0 &&
             buyerPower >= 1.85 &&
-            buyerPerCapitaMT >= 55.0
+            buyerPerCapitaMT >= normalizedPerCapitaThresholdMT
 
         val prevBidVal = previousOrderBook.sumOf { it.bidVolume.toDouble() * it.bidPrice }
         val prevAskVal = previousOrderBook.sumOf { it.askVolume.toDouble() * it.askPrice }
@@ -76,73 +86,87 @@ object SignalAndRadarEngine {
         if (isBuyQueue) microTags.add("قفل در صف خرید")
         if (isSellQueue) microTags.add("صف فروش")
         if (isLowLiquidity) microTags.add("نقدشوندگی پایین")
+        if (isEarlyNoise) microTags.add("احتیاط نوسان ابتدای بازار")
 
         val reasons = mutableListOf<String>()
+        val noiseScale = if (isEarlyNoise) 0.6 else 1.0
 
-        // Pillar 1: Smart Money (0..100)
-        var smartMoneyScore = 50
+        // Pillar 1: Smart Money (0..100) with dynamic turnover normalization + multi-day persistence
+        var smartMoneyDelta = 0.0
         when {
             buyerPower >= 2.2 -> {
-                smartMoneyScore += 26
+                smartMoneyDelta += 26.0 * noiseScale
                 reasons.add("قدرت خریدار حقیقی بسیار بالا (${String.format("%.2f", buyerPower)})")
             }
             buyerPower >= 1.45 -> {
-                smartMoneyScore += 15
+                smartMoneyDelta += 15.0 * noiseScale
                 reasons.add("برتری خریداران حقیقی (${String.format("%.2f", buyerPower)})")
             }
             buyerPower <= 0.65 -> {
-                smartMoneyScore -= 26
+                smartMoneyDelta -= 26.0 * noiseScale
                 reasons.add("فشار فروشنده حقیقی (${String.format("%.2f", buyerPower)})")
             }
             buyerPower <= 0.85 -> {
-                smartMoneyScore -= 13
+                smartMoneyDelta -= 13.0 * noiseScale
                 reasons.add("ضعف سرانه خرید (${String.format("%.2f", buyerPower)})")
             }
         }
-        if (netMoneyMillionTomans > 1_000.0) {
-            smartMoneyScore += 14
-            reasons.add("ورود پول هوشمند (${formatTomansShort(netMoneyMillionTomans)})")
-        } else if (netMoneyMillionTomans < -1_000.0) {
-            smartMoneyScore -= 14
+        if (normalizedNetFlowPct >= 8.0 || netMoneyMillionTomans > 1_000.0) {
+            smartMoneyDelta += 14.0 * noiseScale
+            reasons.add("ورود پول هوشمند نسبی (${formatTomansShort(netMoneyMillionTomans)})")
+        } else if (normalizedNetFlowPct <= -8.0 || netMoneyMillionTomans < -1_000.0) {
+            smartMoneyDelta -= 14.0 * noiseScale
             reasons.add("خروج پول حقیقی (${formatTomansShort(netMoneyMillionTomans)})")
         }
-        if (buyerPerCapitaMT >= 60.0) {
-            smartMoneyScore += 8
+        if (buyerPerCapitaMT >= normalizedPerCapitaThresholdMT) {
+            smartMoneyDelta += 8.0 * noiseScale
             reasons.add("سرانه خرید سنگین (${String.format("%.0f", buyerPerCapitaMT)} م.ت)")
         }
         if (isCodeToCodeBullish) {
-            smartMoneyScore += 10
+            smartMoneyDelta += 10.0 * noiseScale
             reasons.add("نشانه کدبه‌کد حمایتی (عرضه حقوقی به سرانه حقیقی بالا)")
         }
-        smartMoneyScore = smartMoneyScore.coerceIn(5, 98)
+        if (multiDayFlow != null) {
+            when {
+                multiDayFlow.consecutiveInflowDays >= 3 && multiDayFlow.avgBuyerPower3D >= 1.25 -> {
+                    smartMoneyDelta += 9.0
+                    reasons.add("تداوم ${multiDayFlow.consecutiveInflowDays} روزه ورود پول هوشمند")
+                }
+                multiDayFlow.netMoney5DRial < 0L && multiDayFlow.avgBuyerPower5D <= 0.82 -> {
+                    smartMoneyDelta -= 8.0
+                    reasons.add("روند چندروزه خروج نقدینگی حقیقی")
+                }
+            }
+        }
+        val smartMoneyScore = (50 + smartMoneyDelta.roundToInt()).coerceIn(5, 98)
 
         // Pillar 2: Buy Volume Surge & Liquidity Filter (0..100)
-        var volumeScore = 50
+        var volumeDelta = 0.0
         val volRefLabel = if (avgVolume30 > 0L) "میانگین۳۰" else "مبنا"
         if (effectiveVolRatio >= 2.2 && buyerPower >= 1.3) {
-            volumeScore += 28
+            volumeDelta += 28.0 * noiseScale
             reasons.add("جهش حجم خرید (${String.format("%.1f", effectiveVolRatio)}x $volRefLabel) با حمایت تقاضا")
         } else if (effectiveVolRatio >= 1.5 && buyerPower >= 1.2) {
-            volumeScore += 14
+            volumeDelta += 14.0 * noiseScale
         } else if (effectiveVolRatio >= 2.0 && buyerPower < 0.8) {
-            volumeScore -= 26
+            volumeDelta -= 26.0 * noiseScale
             reasons.add("حجم مشکوک در سمت فروش (${String.format("%.1f", effectiveVolRatio)}x $volRefLabel)")
         }
         if (bidAskRatio >= 1.7) {
-            volumeScore += 14
+            volumeDelta += 14.0 * noiseScale
             reasons.add("برتری تقاضا در عمق بازار (${String.format("%.1f", bidAskRatio)}x)")
         } else if (bidAskRatio <= 0.55) {
-            volumeScore -= 14
+            volumeDelta -= 14.0 * noiseScale
         }
         if (isQueueBreakDetected) {
-            volumeScore += 12
+            volumeDelta += 12.0 * noiseScale
             reasons.add("جمع‌آوری عرضه و صف‌شکنی لحظه‌ای در تابلو")
         }
         if (isLowLiquidity) {
-            volumeScore -= 12
+            volumeDelta -= 12.0
             reasons.add("ارزش معاملات پایین (ریسک نقدشوندگی)")
         }
-        volumeScore = volumeScore.coerceIn(5, 98)
+        val volumeScore = (50 + volumeDelta.roundToInt()).coerceIn(5, 98)
 
         // Pillar 3: Intraday Technical Price Structure (0..100)
         var techScore = 50
@@ -159,6 +183,9 @@ object SignalAndRadarEngine {
         else if (intradayPos <= 0.25 && lastPct < 0) techScore -= 12
         if (isBuyQueue) {
             reasons.add("نماد در صف خرید قفل است (نیازمند بررسی صف پیش از ورود)")
+        }
+        if (isEarlyNoise) {
+            reasons.add("تعدیل نویز ابتدای بازار (پیش‌گشایش و ۱۵ دقیقه آغازین)")
         }
         techScore = techScore.coerceIn(5, 98)
 
@@ -215,7 +242,7 @@ object SignalAndRadarEngine {
             pumpScore += 26
             pumpTriggers.add("افزایش مشکوک حجم خرید (${String.format("%.1f", effectiveVolRatio)}x $volRefLabel) پیش از قفل صف")
         }
-        if (netMoneyMillionTomans > 600.0) {
+        if (normalizedNetFlowPct >= 6.0 || netMoneyMillionTomans > 600.0) {
             pumpScore += 18
             pumpTriggers.add("تزریق پول هوشمند (+${formatTomansShort(netMoneyMillionTomans)})")
         }
@@ -235,8 +262,15 @@ object SignalAndRadarEngine {
             pumpScore += 14
             pumpTriggers.add("جمع‌آوری ناگهانی صف فروش و تغییر آرایش عمق")
         }
+        if (multiDayFlow != null && multiDayFlow.consecutiveInflowDays >= 3) {
+            pumpScore += 8
+            pumpTriggers.add("ورود متوالی ${multiDayFlow.consecutiveInflowDays} روزه پول هوشمند")
+        }
         if (isLowLiquidity) {
             pumpScore = (pumpScore - 16).coerceAtLeast(0)
+        }
+        if (isEarlyNoise) {
+            pumpScore = (pumpScore * 0.72).roundToInt()
         }
 
         // Pre-Dump Radar (Distribution & Whale Exit BEFORE crash)
@@ -250,7 +284,7 @@ object SignalAndRadarEngine {
             dumpScore += 28
             dumpTriggers.add("حجم سنگین توزیع زیر قیمت پایانی")
         }
-        if (netMoneyMillionTomans < -600.0) {
+        if (normalizedNetFlowPct <= -6.0 || netMoneyMillionTomans < -600.0) {
             dumpScore += 22
             dumpTriggers.add("خروج سنگین پول حقیقی (${formatTomansShort(netMoneyMillionTomans)})")
         }
@@ -261,6 +295,9 @@ object SignalAndRadarEngine {
         if (closingPct > 1.0 && lastPct < closingPct - 1.2) {
             dumpScore += 10
             dumpTriggers.add("الگوی تخلیه در سقف روزانه")
+        }
+        if (isEarlyNoise) {
+            dumpScore = (dumpScore * 0.75).roundToInt()
         }
 
         val finalSignal = SignalAssessment(

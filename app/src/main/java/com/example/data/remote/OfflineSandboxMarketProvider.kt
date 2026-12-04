@@ -60,7 +60,9 @@ object OfflineSandboxMarketProvider {
         SandboxSeed("28864540805361867", "IRO1BRKT0001", "برکت", "گروه دارویی برکت", "مواد و محصولات دارویی", MarketBoard.BOURSE, 9350L, -2.6, -1.1, 0.54, 2.8, Scenario.PRE_DUMP_DISTRIBUTION),
         SandboxSeed("66541925763022612", "IRO5MELT0001", "وملت", "بیمه ملت", "بیمه و صندوق بازنشستگی", MarketBoard.FARABOURSE, 4390L, 1.5, 0.7, 2.55, 2.7, Scenario.PRE_PUMP_ACCUMULATION),
         SandboxSeed("17914401175772326", "IRO1KGLD0001", "کگل", "معدنی و صنعتی گل گهر", "استخراج کانه‌های فلزی", MarketBoard.BOURSE, 7920L, 2.4, 1.8, 2.05, 1.7, Scenario.STRONG_BREAKOUT),
-        SandboxSeed("35366681030756042", "IRO1KCHM0001", "کچاد", "معدنی و صنعتی چادرملو", "استخراج کانه‌های فلزی", MarketBoard.BOURSE, 5610L, 0.9, 0.6, 1.38, 1.2, Scenario.BALANCED_RANGE)
+        SandboxSeed("35366681030756042", "IRO1KCHM0001", "کچاد", "معدنی و صنعتی چادرملو", "استخراج کانه‌های فلزی", MarketBoard.BOURSE, 5610L, 0.9, 0.6, 1.38, 1.2, Scenario.BALANCED_RANGE),
+        SandboxSeed("14079693677610396", "IRT1A1YM0001", "عیار", "صندوق طلای عیار مفید", "صندوق‌های سرمایه‌گذاری", MarketBoard.ETF, 118_500L, 1.6, 1.2, 1.82, 1.9, Scenario.STRONG_BREAKOUT),
+        SandboxSeed("32356488946354726", "IRT1KAMD0001", "کمند", "صندوق درآمد ثابت کمند", "صندوق‌های سرمایه‌گذاری", MarketBoard.ETF, 10_040L, 0.1, 0.1, 1.15, 1.1, Scenario.BALANCED_RANGE)
     )
 
     fun buildMarketOverview(): MarketOverview {
@@ -258,10 +260,49 @@ object OfflineSandboxMarketProvider {
         "51617145873056483" to EtfNavInfo(
             insCode = "51617145873056483",
             symbol = "اهرم",
-            cancelNav = 25_180L,
-            issueNav = 25_240L
+            cancelNav = 26_120L,
+            issueNav = 26_190L
+        ),
+        "14079693677610396" to EtfNavInfo(
+            insCode = "14079693677610396",
+            symbol = "عیار",
+            cancelNav = 117_200L,
+            issueNav = 117_500L
+        ),
+        "32356488946354726" to EtfNavInfo(
+            insCode = "32356488946354726",
+            symbol = "کمند",
+            cancelNav = 10_180L,
+            issueNav = 10_210L
         )
     )
+
+    fun buildSandboxIntradayFlowSeries(
+        insCode: String,
+        currentLast: Long,
+        currentBuyerPower: Double,
+        currentNetMoneyMT: Double
+    ): List<com.example.model.IntradayFlowPoint> {
+        val slots = listOf("09:05", "09:30", "10:00", "10:30", "11:00", "11:30", "12:00", "12:30")
+        val seedOffset = (insCode.hashCode() and 0x7) * 0.04
+        return slots.mapIndexed { idx, label ->
+            val progress = (idx + 1).toDouble() / slots.size
+            val bp = (1.0 + (currentBuyerPower - 1.0) * (0.4 + 0.6 * progress) + sin(idx * 0.7 + seedOffset) * 0.14)
+                .coerceAtLeast(0.35)
+            val net = currentNetMoneyMT * (0.15 + 0.85 * progress) + sin(idx * 0.9) * 180.0
+            val perBuy = (38.0 * bp).coerceAtLeast(12.0)
+            val perSell = 38.0
+            val price = (currentLast * (0.985 + 0.015 * progress)).roundToLong()
+            com.example.model.IntradayFlowPoint(
+                timeLabel = label,
+                buyerPowerRatio = bp,
+                netIndividualMoneyMT = net,
+                buyerPerCapitaMT = perBuy,
+                sellerPerCapitaMT = perSell,
+                lastPrice = price
+            )
+        }
+    }
 
     fun buildSandboxOptions(): List<OptionContractItem> = listOf(
         OptionContractItem("opt1", "ضهرم۳۰۱۵", "اهرم", OptionKind.CALL, 26_000L, 2_850L, "۱۴۰۴/۱۲/۲۵", 18_500_000L, 52_725_000_000L, 94_000L, 9.1),

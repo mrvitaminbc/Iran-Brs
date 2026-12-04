@@ -76,7 +76,8 @@ private enum class NewsFeedFilter(val titleFa: String) {
     SYMBOL_LINKED("مرتبط با نمادها"),
     BULLISH("محرک رشد"),
     BEARISH("هشدار و ریسک"),
-    CODAL_SUPERVISOR("کدال و ناظر")
+    CODAL_SUPERVISOR("کدال و ناظر"),
+    ASSEMBLY_CAPITAL("مجامع و افزایش سرمایه")
 }
 
 @Composable
@@ -128,6 +129,15 @@ fun NewsAndInsiderScreen(
                     NewsFeedFilter.BEARISH -> item.impact == NewsImpact.BEARISH_RISK
                     NewsFeedFilter.CODAL_SUPERVISOR ->
                         item.source == NewsSourceKind.CODAL || item.source == NewsSourceKind.SUPERVISOR
+                    NewsFeedFilter.ASSEMBLY_CAPITAL -> {
+                        val combinedText = "${item.title} ${item.summary}"
+                        combinedText.contains("مجمع") ||
+                            combinedText.contains("افزایش سرمایه") ||
+                            combinedText.contains("حق تقدم") ||
+                            combinedText.contains("تقسیم سود") ||
+                            combinedText.contains("توقف") ||
+                            combinedText.contains("بازگشایی")
+                    }
                 }
             }
 
@@ -256,11 +266,15 @@ fun NewsAndInsiderScreen(
                         }
 
                         if (filteredAnomalies.isEmpty()) {
-                            item {
+                            item(contentType = "empty_hint") {
                                 EmptySectionHint("در لحظه فعلی الگوی مشکوک پیش‌خبر با این فیلتر در تابلو ثبت نشده است.")
                             }
                         } else {
-                            items(filteredAnomalies, key = { it.insCode }) { anomaly ->
+                            items(
+                                items = filteredAnomalies,
+                                key = { it.insCode },
+                                contentType = { "anomaly_card" }
+                            ) { anomaly ->
                                 PreNewsAnomalyCard(
                                     anomaly = anomaly,
                                     onClick = {
@@ -270,7 +284,7 @@ fun NewsAndInsiderScreen(
                             }
                         }
                     } else {
-                        item {
+                        item(contentType = "news_filters") {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(NewsFeedFilter.entries) { filter ->
                                     FilterChip(
@@ -288,11 +302,15 @@ fun NewsAndInsiderScreen(
                         }
 
                         if (filteredNews.isEmpty()) {
-                            item {
+                            item(contentType = "empty_hint") {
                                 EmptySectionHint("خبری در این دسته دریافت نشد. دکمه بروزرسانی بالا را بزنید یا فیلتر را تغییر دهید.")
                             }
                         } else {
-                            items(filteredNews, key = { it.id }) { newsItem ->
+                            items(
+                                items = filteredNews,
+                                key = { it.id },
+                                contentType = { "news_card" }
+                            ) { newsItem ->
                                 val linkedStock = newsItem.matchedInsCode?.let { stockByCode[it] }
                                     ?: newsItem.matchedSymbol?.let { stockBySymbol[it] }
                                 MarketNewsCard(

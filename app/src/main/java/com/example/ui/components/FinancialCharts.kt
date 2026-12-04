@@ -54,6 +54,7 @@ import com.example.domain.ChartIndicatorOverlays
 import com.example.model.DailyCandle
 import com.example.model.DivergenceSignal
 import com.example.model.FibonacciLevelsResult
+import com.example.model.IntradayFlowPoint
 import com.example.model.OrderBookLevel
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.ElectricCyan
@@ -184,6 +185,8 @@ fun InteractiveCandlestickChart(
     divergences: List<com.example.model.DivergenceSignal> = emptyList(),
     visibleCount: Int = 60,
     windowEndOffsetFromLast: Int = 0,
+    selectedLocalIdx: Int? = null,
+    onSelectLocalIdx: ((Int) -> Unit)? = null,
     onZoomChange: ((Int) -> Unit)? = null,
     onPanChange: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -207,8 +210,14 @@ fun InteractiveCandlestickChart(
     }
     val offsetIdx = allCandlesStartInFull + localStart
 
-    var selectedLocalIdx by remember(displayCandles) {
+    var internalSelectedIdx by remember(displayCandles) {
         mutableIntStateOf((displayCandles.size - 1).coerceAtLeast(0))
+    }
+    val effectiveSelectedIdx = (selectedLocalIdx ?: internalSelectedIdx)
+        .coerceIn(0, (displayCandles.size - 1).coerceAtLeast(0))
+    val updateSelectedIdx: (Int) -> Unit = { idx ->
+        internalSelectedIdx = idx
+        onSelectLocalIdx?.invoke(idx)
     }
 
     Column(
@@ -219,7 +228,7 @@ fun InteractiveCandlestickChart(
             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
             .padding(12.dp)
     ) {
-        val active = displayCandles.getOrNull(selectedLocalIdx)
+        val active = displayCandles.getOrNull(effectiveSelectedIdx)
         if (active != null) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -294,7 +303,7 @@ fun InteractiveCandlestickChart(
                                 val idx = ((pos.x / size.width) * displayCandles.size)
                                     .roundToInt()
                                     .coerceIn(0, displayCandles.lastIndex)
-                                selectedLocalIdx = idx
+                                updateSelectedIdx(idx)
                             }
                         }
                     }
@@ -305,7 +314,7 @@ fun InteractiveCandlestickChart(
                                 val idx = ((change.position.x / size.width) * displayCandles.size)
                                     .roundToInt()
                                     .coerceIn(0, displayCandles.lastIndex)
-                                selectedLocalIdx = idx
+                                updateSelectedIdx(idx)
                             }
                         }
                     }
@@ -493,9 +502,9 @@ fun InteractiveCandlestickChart(
                 }
 
                 // Crosshair
-                if (selectedLocalIdx in displayCandles.indices) {
-                    val cx = selectedLocalIdx * slotW + slotW / 2f
-                    val cy = priceToY(displayCandles[selectedLocalIdx].close)
+                if (effectiveSelectedIdx in displayCandles.indices) {
+                    val cx = effectiveSelectedIdx * slotW + slotW / 2f
+                    val cy = priceToY(displayCandles[effectiveSelectedIdx].close)
                     drawLine(
                         color = crosshairColor,
                         start = Offset(cx, 0f),
@@ -556,35 +565,118 @@ fun RsiMacdSubChart(
     showMacd: Boolean,
     visibleCount: Int = 60,
     windowEndOffsetFromLast: Int = 0,
+    selectedLocalIdx: Int? = null,
+    onSelectLocalIdx: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val fin = LocalFinancialColors.current
     val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
     val bg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
 
-    Box(
+    val total = overlays.rsi14.size
+    val maxWindow = min(120, total)
+    val count = if (maxWindow >= 2) visibleCount.coerceIn(min(20, maxWindow), maxWindow) else 0
+    val maxPan = (maxWindow - count).coerceAtLeast(0)
+    val pan = windowEndOffsetFromLast.coerceIn(0, maxPan)
+    val endIdx = (total - pan).coerceIn(count, total)
+    val start = (endIdx - count).coerceAtLeast(0)
+
+    var internalLocalIdx by remember(count, start) {
+        mutableIntStateOf((count - 1).coerceAtLeast(0))
+    }
+    val activeLocalIdx = if (count > 0) {
+        (selectedLocalIdx ?: internalLocalIdx).coerceIn(0, count - 1)
+    } else 0
+    val activeGlobalIdx = start + activeLocalIdx
+
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(92.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(bg)
             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (!showMacd) {
+                val rsiVal = overlays.rsi14.getOrNull(activeGlobalIdx)
+                val rsiColor = when {
+                    rsiVal == null -> MaterialTheme.colorScheme.onSurfaceVariant
+                    rsiVal >= 70.0 -> fin.bearish
+                    rsiVal <= 30.0 -> fin.bullish
+                    else -> ElectricCyan
+                }
+                Text(
+                    text = "RSI(14)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = rsiVal?.let { TseFormatter.decimal(it, 1) } ?: "--",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = rsiColor
+                )
+            } else {
+                val macdV = overlays.macdLine.getOrNull(activeGlobalIdx)
+                val sigV = overlays.macdSignal.getOrNull(activeGlobalIdx)
+                val histV = overlays.macdHist.getOrNull(activeGlobalIdx)
+                Text(
+                    text = "MACD (12/26/9)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = if (macdV != null && sigV != null && histV != null) {
+                        "M:${TseFormatter.decimal(macdV, 1)} S:${TseFormatter.decimal(sigV, 1)} H:${TseFormatter.decimal(histV, 1)}"
+                    } else "--",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if ((histV ?: 0.0) >= 0.0) fin.bullish else fin.bearish
+                )
+            }
+        }
+
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val total = overlays.rsi14.size
-                if (total < 2) return@Canvas
-                val maxWindow = min(120, total)
-                val count = visibleCount.coerceIn(min(20, maxWindow), maxWindow)
-                val maxPan = (maxWindow - count).coerceAtLeast(0)
-                val pan = windowEndOffsetFromLast.coerceIn(0, maxPan)
-                val endIdx = (total - pan).coerceIn(count, total)
-                val start = (endIdx - count).coerceAtLeast(0)
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(74.dp)
+                    .pointerInput(count) {
+                        detectTapGestures { pos ->
+                            if (count > 0) {
+                                val idx = ((pos.x / size.width) * count)
+                                    .roundToInt()
+                                    .coerceIn(0, count - 1)
+                                internalLocalIdx = idx
+                                onSelectLocalIdx?.invoke(idx)
+                            }
+                        }
+                    }
+                    .pointerInput(count) {
+                        detectDragGestures { change, _ ->
+                            change.consume()
+                            if (count > 0) {
+                                val idx = ((change.position.x / size.width) * count)
+                                    .roundToInt()
+                                    .coerceIn(0, count - 1)
+                                internalLocalIdx = idx
+                                onSelectLocalIdx?.invoke(idx)
+                            }
+                        }
+                    }
+            ) {
+                if (total < 2 || count < 2) return@Canvas
                 val slotW = size.width / count.toFloat()
 
                 if (!showMacd) {
-                    // RSI 70 and 30 lines
                     val y70 = size.height * 0.30f
                     val y30 = size.height * 0.70f
                     drawLine(fin.bearish.copy(alpha = 0.45f), Offset(0f, y70), Offset(size.width, y70), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f)))
@@ -599,6 +691,21 @@ fun RsiMacdSubChart(
                         if (!started) { path.moveTo(x, y); started = true } else path.lineTo(x, y)
                     }
                     if (started) drawPath(path, color = ElectricCyan, style = Stroke(1.8.dp.toPx()))
+
+                    if (activeLocalIdx in 0 until count) {
+                        val cx = activeLocalIdx * slotW + slotW / 2f
+                        drawLine(
+                            color = ElectricCyan.copy(alpha = 0.65f),
+                            start = Offset(cx, 0f),
+                            end = Offset(cx, size.height),
+                            strokeWidth = 1.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f))
+                        )
+                        overlays.rsi14.getOrNull(activeGlobalIdx)?.let { r ->
+                            val cy = size.height - ((r.toFloat().coerceIn(0f, 100f) / 100f) * size.height)
+                            drawCircle(color = ElectricCyan, radius = 3.5.dp.toPx(), center = Offset(cx, cy))
+                        }
+                    }
                 } else {
                     val hists = (0 until count).mapNotNull { overlays.macdHist.getOrNull(start + it) }
                     val maxAbs = hists.maxOfOrNull { abs(it) }?.takeIf { it > 0.0 } ?: 1.0
@@ -634,6 +741,17 @@ fun RsiMacdSubChart(
                     }
                     if (sM) drawPath(macdPath, color = ElectricCyan, style = Stroke(1.4.dp.toPx()))
                     if (sS) drawPath(sigPath, color = AmberGold, style = Stroke(1.4.dp.toPx()))
+
+                    if (activeLocalIdx in 0 until count) {
+                        val cx = activeLocalIdx * slotW + slotW / 2f
+                        drawLine(
+                            color = ElectricCyan.copy(alpha = 0.65f),
+                            start = Offset(cx, 0f),
+                            end = Offset(cx, size.height),
+                            strokeWidth = 1.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f))
+                        )
+                    }
                 }
             }
         }
@@ -750,6 +868,137 @@ fun OrderBookDepthView(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun IntradaySmartMoneyChart(
+    points: List<IntradayFlowPoint>,
+    modifier: Modifier = Modifier
+) {
+    val fin = LocalFinancialColors.current
+    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+    val bg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "روند روزانه قدرت خریدار و ورود پول (۹:۰۰ تا ۱۲:۳۰)",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = ElectricCyan
+            )
+            if (points.isNotEmpty()) {
+                val latest = points.last()
+                Text(
+                    text = "قدرت ${TseFormatter.decimal(latest.buyerPowerRatio)}x | سرانه خرید ${TseFormatter.decimal(latest.buyerPerCapitaMT, 0)} م.ت",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 10.sp,
+                    color = if (latest.buyerPowerRatio >= 1.3) fin.bullish else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (points.size < 2) {
+            Text(
+                text = "نمودار روزانه هر ۵ دقیقه در طول ساعات معاملات ثبت و تکمیل می‌شود.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            return@Column
+        }
+
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(92.dp)
+            ) {
+                val minBp = min(0.5, points.minOf { it.buyerPowerRatio })
+                val maxBp = max(2.0, points.maxOf { it.buyerPowerRatio })
+                val bpSpan = (maxBp - minBp).takeIf { it > 0.0 } ?: 1.0
+
+                val maxAbsNet = points.maxOf { abs(it.netIndividualMoneyMT) }.coerceAtLeast(100.0)
+                val netZeroY = size.height / 2f
+
+                // Baseline for zero net flow
+                drawLine(
+                    color = gridColor,
+                    start = Offset(0f, netZeroY),
+                    end = Offset(size.width, netZeroY),
+                    strokeWidth = 1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
+                )
+
+                val stepX = size.width / (points.size - 1).coerceAtLeast(1)
+                val bpPath = Path()
+                val netPath = Path()
+
+                points.forEachIndexed { idx, pt ->
+                    val x = idx * stepX
+                    val bpNorm = ((pt.buyerPowerRatio - minBp) / bpSpan).toFloat().coerceIn(0f, 1f)
+                    val bpY = size.height - (bpNorm * (size.height - 16f)) - 8f
+
+                    val netNorm = (pt.netIndividualMoneyMT / maxAbsNet).toFloat().coerceIn(-1f, 1f)
+                    val netY = netZeroY - (netNorm * (size.height * 0.40f))
+
+                    if (idx == 0) {
+                        bpPath.moveTo(x, bpY)
+                        netPath.moveTo(x, netY)
+                    } else {
+                        bpPath.lineTo(x, bpY)
+                        netPath.lineTo(x, netY)
+                    }
+                }
+
+                val netStrokeColor = if (points.last().netIndividualMoneyMT >= 0.0) fin.bullish else fin.bearish
+                drawPath(netPath, color = netStrokeColor.copy(alpha = 0.85f), style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round))
+                drawPath(bpPath, color = ElectricCyan, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+
+                points.forEachIndexed { idx, pt ->
+                    val x = idx * stepX
+                    val bpNorm = ((pt.buyerPowerRatio - minBp) / bpSpan).toFloat().coerceIn(0f, 1f)
+                    val bpY = size.height - (bpNorm * (size.height - 16f)) - 8f
+                    drawCircle(color = ElectricCyan, radius = 2.5.dp.toPx(), center = Offset(x, bpY))
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "شروع: ${points.first().timeLabel}",
+                fontFamily = JetBrainsMonoFamily,
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "آبی: قدرت خریدار • سبز/قرمز: ورود خالص پول",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "آخرین: ${points.last().timeLabel}",
+                fontFamily = JetBrainsMonoFamily,
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

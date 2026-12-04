@@ -1,53 +1,73 @@
 package com.example.ui.viewmodel
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import android.content.Context
+import android.graphics.Bitmap
+import android.util.Log
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.AiAnalysisRepository
-import com.example.data.ai.PlaceholderAiAnalysisRepository
+import com.example.data.ai.FirebaseAiAnalysisRepository
+import com.example.data.firebase.UserProfileDoc
 import com.example.data.local.AlertRuleEntity
-import com.example.data.local.CustomScreenerRuleEntity
 import com.example.data.local.MarketCacheDatabase
-import com.example.data.local.TradeJournalEntity
 import com.example.data.local.UserPreferencesRepository
+import com.example.data.repository.UserDataRepository
+import com.example.data.remote.MarketNewsParser
 import com.example.data.repository.DataSourceMode
 import com.example.data.repository.MarketRepository
-import com.example.data.remote.MarketNewsParser
 import com.example.domain.MarketClock
 import com.example.domain.MarketSessionStatus
+import com.example.domain.OfflineBackupPayload
 import com.example.domain.OptionsAndEtfAnalyzer
+import com.example.domain.PortfolioBackupCodec
 import com.example.domain.PositionSizingCalculator
 import com.example.domain.ScreenerEngine
 import com.example.domain.SignalAndRadarEngine
+import com.example.domain.TseCommissionCalculator
+import com.example.model.AiChatTurn
 import com.example.model.BlockTradeItem
 import com.example.model.CustomScreenerStrategy
 import com.example.model.JournalPerformanceSummary
-import com.example.model.JournalTradeStatus
 import com.example.model.MacroTicker
 import com.example.model.MarketBoard
 import com.example.model.MarketNewsItem
 import com.example.model.MarketOverview
 import com.example.model.OptionsMarketSummary
+import com.example.model.PortfolioHolding
 import com.example.model.PreNewsAnomaly
+import com.example.model.ScreenerBacktestResult
 import com.example.model.ScreenerCondition
 import com.example.model.SectorRotationStat
 import com.example.model.SignalType
 import com.example.model.StockFullAnalysis
 import com.example.model.StockSnapshot
 import com.example.model.TradeJournalRecord
+import com.example.model.UserPortfolio
+import com.example.widget.MarketSummaryWidgetProvider
+import com.example.widget.WidgetSnapshotStore
 import com.example.worker.MarketAlertWorker
+import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 enum class MarketFilter(val titleFa: String) {
     ALL("همه نمادها"),
@@ -96,16 +116,25 @@ sealed interface DetailUiState {
 sealed interface AiPanelState {
     data object Idle : AiPanelState
     data object Loading : AiPanelState
+    data class Streaming(val text: String) : AiPanelState
     data class Ready(val text: String, val isSamplePlaceholder: Boolean) : AiPanelState
+    data class Error(val message: String) : AiPanelState
 }
 
-class MarketViewModel(application: Application) : AndroidViewModel(application) {
+private const val TAG = "MarketViewModel"
 
-    private val cacheDb = MarketCacheDatabase.getInstance(application.applicationContext)
+class MarketViewModel(
+    private val appContext: Context,
+    private val currentUserId: String,
+    private val userDisplayName: String?,
+    private val userRepository: UserDataRepository,
+    private val aiRepository: AiAnalysisRepository = FirebaseAiAnalysisRepository(),
+    val isLocalOnlyMode: Boolean = false
+) : ViewModel() {
+
+    private val cacheDb = MarketCacheDatabase.getInstance(appContext)
     private val cacheDao = cacheDb.marketCacheDao()
     private val repository = MarketRepository(cacheDao = cacheDao)
-    private val prefs = UserPreferencesRepository(application.applicationContext)
-    private val aiRepository: AiAnalysisRepository = PlaceholderAiAnalysisRepository()
 
     private val _marketState = MutableStateFlow<MarketUiState>(MarketUiState.Loading)
     val marketState: StateFlow<MarketUiState> = _marketState.asStateFlow()
@@ -124,6 +153,9 @@ class MarketViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _peerCompareAiState = MutableStateFlow<AiPanelState>(AiPanelState.Idle)
     val peerCompareAiState: StateFlow<AiPanelState> = _peerCompareAiState.asStateFlow()
+
+    private val _syncErrorMessage = MutableStateFlow<String?>(null)
+    val syncErrorMessage: StateFlow<String?> = _syncErrorMessage.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -149,82 +181,104 @@ class MarketViewModel(application: Application) : AndroidViewModel(application) 
     private val _remoteSearchResults = MutableStateFlow<List<StockSnapshot>>(emptyList())
     private var searchJob: Job? = null
 
-    val watchlistCodes: StateFlow<Set<String>> = prefs.watchlistCodes.stateIn(
+    private val _quickSearchQuery = MutableStateFlow("")
+    val quickSearchQuery: StateFlow<String> = _quickSearchQuery.asStateFlow()
+    private val _quickRemoteSearchResults = MutableStateFlow<List<StockSnapshot>>(emptyList())
+    private var quickSearchJob: Job? = null
+
+    private val _symbolChatHistory = MutableStateFlow<List<AiChatTurn>>(emptyList())
+    val symbolChatHistory: StateFlow<List<AiChatTurn>> = _symbolChatHistory.asStateFlow()
+
+    private val _activePortfolioId = MutableStateFlow<String?>(null)
+    val activePortfolioId: StateFlow<String?> = _activePortfolioId.asStateFlow()
+
+    private val _screenerBacktestResult = MutableStateFlow<ScreenerBacktestResult?>(null)
+    val screenerBacktestResult: StateFlow<ScreenerBacktestResult?> = _screenerBacktestResult.asStateFlow()
+
+    private val _isRunningScreenerBacktest = MutableStateFlow(false)
+    val isRunningScreenerBacktest: StateFlow<Boolean> = _isRunningScreenerBacktest.asStateFlow()
+
+    private val _backupStatusMessage = MutableStateFlow<String?>(null)
+    val backupStatusMessage: StateFlow<String?> = _backupStatusMessage.asStateFlow()
+
+    private var prefetchJob: Job? = null
+
+    private fun <T> Flow<T>.catchFirestoreErrors(fallback: T, label: String): Flow<T> =
+        catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            val rootError = firestoreError ?: error
+            Log.w(TAG, "Error observing $label", rootError)
+            if (!isLocalOnlyMode) {
+                val isOfflineOrUnreachable = firestoreError?.code == FirebaseFirestoreException.Code.UNAVAILABLE ||
+                    firestoreError?.code == FirebaseFirestoreException.Code.DEADLINE_EXCEEDED
+                _syncErrorMessage.value = if (isOfflineOrUnreachable) {
+                    "ارتباط با سرور گوگل/Firestore برقرار نیست (اینترنت ملی). داده‌ها روی دستگاه نگهداری می‌شوند و از بخش حساب می‌توانید حالت «بدون گوگل» را فعال کنید."
+                } else {
+                    rootError.localizedMessage ?: "خطا در همگام‌سازی ابری ($label)"
+                }
+            }
+            emit(fallback)
+        }
+
+    private val userProfileState: StateFlow<UserProfileDoc> = userRepository.observeUserProfile(currentUserId)
+        .catchFirestoreErrors(UserProfileDoc(id = currentUserId, userId = currentUserId), "userProfile")
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            UserProfileDoc(id = currentUserId, userId = currentUserId)
+        )
+
+    val portfolios: StateFlow<List<UserPortfolio>> = userRepository.observePortfolios(currentUserId)
+        .catchFirestoreErrors(emptyList(), "portfolios")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val watchlistCodes: StateFlow<Set<String>> = combine(
+        userProfileState,
+        portfolios,
+        _activePortfolioId
+    ) { profile, portfolioList, selectedId ->
+        val activePortfolio = selectedId?.let { id -> portfolioList.firstOrNull { it.id == id } }
+        activePortfolio?.watchlistCodes?.toSet() ?: profile.watchlistCodes.toSet()
+    }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
         UserPreferencesRepository.DEFAULT_WATCHLIST
     )
 
-    val refreshIntervalSeconds: StateFlow<Int> = prefs.refreshIntervalSeconds.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5_000),
-        30
-    )
+    val refreshIntervalSeconds: StateFlow<Int> = userProfileState
+        .map { it.refreshIntervalSeconds.toInt() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 30)
 
-    val darkThemeEnabled: StateFlow<Boolean> = prefs.darkThemeEnabled.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5_000),
-        true
-    )
+    val darkThemeEnabled: StateFlow<Boolean> = userProfileState
+        .map { it.darkThemeEnabled }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
-    val backgroundAlertsEnabled: StateFlow<Boolean> = prefs.backgroundAlertsEnabled.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5_000),
-        false
-    )
+    val backgroundAlertsEnabled: StateFlow<Boolean> = userProfileState
+        .map { it.backgroundAlertsEnabled }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
-    val portfolioCapitalRial: StateFlow<Long> = prefs.portfolioCapitalRial.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5_000),
-        1_000_000_000L
-    )
+    val portfolioCapitalRial: StateFlow<Long> = userProfileState
+        .map { it.portfolioCapitalRial }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1_000_000_000L)
 
-    val riskPerTradePct: StateFlow<Double> = prefs.riskPerTradePct.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5_000),
-        2.0
-    )
+    val riskPerTradePct: StateFlow<Double> = userProfileState
+        .map { it.riskPerTradePct }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 2.0)
 
-    val alertRules: StateFlow<List<AlertRuleEntity>> = cacheDao.observeAlertRules().stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5_000),
-        emptyList()
-    )
+    val alertRules: StateFlow<List<AlertRuleEntity>> = userRepository.observeAlertRules(currentUserId)
+        .catchFirestoreErrors(emptyList(), "alertRules")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val customScreeners: StateFlow<List<CustomScreenerStrategy>> = cacheDao.observeCustomScreeners()
-        .map { entities ->
-            val userDefined = entities.map { e ->
-                CustomScreenerStrategy(
-                    id = e.id,
-                    name = e.name,
-                    conditions = ScreenerEngine.deserializeConditions(e.conditionsJson),
-                    onlyCodeToCode = e.onlyCodeToCode,
-                    excludeLowLiquidity = e.excludeLowLiquidity
-                )
-            }
-            userDefined + ScreenerEngine.defaultPresets()
-        }
+    val customScreeners: StateFlow<List<CustomScreenerStrategy>> = userRepository.observeCustomScreeners(currentUserId)
+        .map { userDefined -> userDefined + ScreenerEngine.defaultPresets() }
+        .catchFirestoreErrors(ScreenerEngine.defaultPresets(), "customScreeners")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ScreenerEngine.defaultPresets())
 
-    val tradeJournal: StateFlow<List<TradeJournalRecord>> = cacheDao.observeTradeJournal()
-        .map { entities ->
-            entities.map { e ->
-                TradeJournalRecord(
-                    id = e.id,
-                    insCode = e.insCode,
-                    symbol = e.symbol,
-                    shares = e.shares,
-                    entryPrice = e.entryPrice,
-                    stopLossPrice = e.stopLossPrice,
-                    targetPrice = e.targetPrice,
-                    exitPrice = e.exitPrice,
-                    status = if (e.status == "CLOSED") JournalTradeStatus.CLOSED else JournalTradeStatus.OPEN,
-                    note = e.note,
-                    openedAtMillis = e.openedAtMillis,
-                    closedAtMillis = e.closedAtMillis
-                )
-            }
-        }
+    val tradeJournal: StateFlow<List<TradeJournalRecord>> = userRepository.observeTradeJournal(currentUserId)
+        .catchFirestoreErrors(emptyList(), "tradeJournal")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val journalSummary: StateFlow<JournalPerformanceSummary> = combine(
@@ -232,15 +286,16 @@ class MarketViewModel(application: Application) : AndroidViewModel(application) 
         _marketState,
         portfolioCapitalRial
     ) { trades, state, capital ->
-        val priceMap = if (state is MarketUiState.Ready) {
-            state.stocks.associate { it.insCode to it.lastPrice }
-        } else emptyMap()
-        PositionSizingCalculator.summarizeJournal(trades, priceMap, capital)
-    }.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5_000),
-        JournalPerformanceSummary(0, 0, 0.0, 0L, 0L, listOf(1_000_000_000.0, 1_000_000_000.0))
-    )
+        val stocks = (state as? MarketUiState.Ready)?.stocks.orEmpty()
+        val priceMap = stocks.associate { it.insCode to it.lastPrice }
+        val feeMap = stocks.associate { it.insCode to TseCommissionCalculator.classifyStock(it) }
+        PositionSizingCalculator.summarizeJournal(trades, priceMap, capital, feeMap)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            JournalPerformanceSummary(0, 0, 0.0, 0L, 0L, listOf(1_000_000_000.0, 1_000_000_000.0))
+        )
 
     val screenerMatchedStocks: StateFlow<List<StockSnapshot>> = combine(
         _marketState,
@@ -248,9 +303,33 @@ class MarketViewModel(application: Application) : AndroidViewModel(application) 
         _selectedScreenerId
     ) { state, strategies, selectedId ->
         if (state !is MarketUiState.Ready) return@combine emptyList()
-        val active = strategies.firstOrNull { it.id == selectedId } ?: strategies.firstOrNull() ?: return@combine emptyList()
+        val active = strategies.firstOrNull { it.id == selectedId }
+            ?: strategies.firstOrNull()
+            ?: return@combine emptyList()
         ScreenerEngine.filterStocks(state.stocks, active)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val quickSearchResults: StateFlow<List<StockSnapshot>> = combine(
+        _marketState,
+        _quickSearchQuery,
+        _quickRemoteSearchResults
+    ) { state, query, remoteHits ->
+        val q = query.trim()
+        val baseStocks = (state as? MarketUiState.Ready)?.stocks.orEmpty()
+        if (q.isEmpty()) {
+            baseStocks.take(15)
+        } else {
+            val existingIds = baseStocks.mapTo(HashSet()) { it.insCode }
+            val merged = baseStocks + remoteHits.filter { it.insCode !in existingIds }
+            merged.filter { stock ->
+                stock.symbol.contains(q, ignoreCase = true) ||
+                    stock.name.contains(q, ignoreCase = true) ||
+                    stock.sectorName.contains(q, ignoreCase = true)
+            }.take(25)
+        }
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val filteredStocks: StateFlow<List<StockSnapshot>> = combine(
         _marketState,
@@ -280,13 +359,15 @@ class MarketViewModel(application: Application) : AndroidViewModel(application) 
                 MarketFilter.BOURSE -> stock.board == MarketBoard.BOURSE
                 MarketFilter.FARABOURSE -> stock.board == MarketBoard.FARABOURSE
                 MarketFilter.ETF -> stock.board == MarketBoard.ETF
-                MarketFilter.SMART_MONEY -> stock.clientFlow.buyerPowerRatio >= 1.5 && stock.clientFlow.netIndividualMoneyRial > 0
+                MarketFilter.SMART_MONEY -> stock.clientFlow.buyerPowerRatio >= 1.5 &&
+                    stock.clientFlow.netIndividualMoneyRial > 0
                 MarketFilter.CODE_TO_CODE -> stock.isCodeToCodeBullish || stock.isQueueBreakDetected
                 MarketFilter.BUY_QUEUE -> stock.isBuyQueue
             }
             matchesQuery && matchesSector && matchesFilter
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val filteredSignals: StateFlow<List<StockSnapshot>> = combine(
         _marketState,
@@ -300,8 +381,10 @@ class MarketViewModel(application: Application) : AndroidViewModel(application) 
                     !stock.isLowLiquidity &&
                     (stock.signal.convictionGrade == "A+" || stock.signal.convictionGrade == "A")
                 SignalFilter.STRONG_BUY -> stock.signal.signalType == SignalType.STRONG_BUY
-                SignalFilter.BUY -> stock.signal.signalType == SignalType.BUY || stock.signal.signalType == SignalType.STRONG_BUY
-                SignalFilter.SELL -> stock.signal.signalType == SignalType.SELL || stock.signal.signalType == SignalType.STRONG_SELL
+                SignalFilter.BUY -> stock.signal.signalType == SignalType.BUY ||
+                    stock.signal.signalType == SignalType.STRONG_BUY
+                SignalFilter.SELL -> stock.signal.signalType == SignalType.SELL ||
+                    stock.signal.signalType == SignalType.STRONG_SELL
                 SignalFilter.STRONG_SELL -> stock.signal.signalType == SignalType.STRONG_SELL
             }
         }.sortedWith(
@@ -317,13 +400,48 @@ class MarketViewModel(application: Application) : AndroidViewModel(application) 
                 else it.signal.score
             }
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private var refreshLoopJob: Job? = null
 
     init {
-        refreshMarket(showLoadingOnEmpty = true)
+        if (!isLocalOnlyMode) {
+            viewModelScope.launch {
+                userRepository.ensureUserProfileInitialized(currentUserId, userDisplayName)
+                    .onFailure { err ->
+                        _syncErrorMessage.value = err.localizedMessage ?: "خطا در آماده‌سازی پروفایل ابری"
+                    }
+            }
+        }
+        viewModelScope.launch {
+            alertRules.collect { rules ->
+                rules.forEach { rule ->
+                    cacheDao.upsertAlertRule(rule)
+                }
+            }
+        }
+        viewModelScope.launch {
+            val cached = runCatching { repository.loadCachedMarketBundle() }.getOrNull()
+            if (cached != null && _marketState.value !is MarketUiState.Ready) {
+                _marketState.value = MarketUiState.Ready(
+                    overview = cached.overview,
+                    stocks = cached.stocks,
+                    sectors = cached.sectors,
+                    sourceMode = cached.sourceMode,
+                    lastRefreshedMillis = System.currentTimeMillis(),
+                    isDeltaUpdate = false
+                )
+                WidgetSnapshotStore.save(appContext, cached.overview, cached.stocks, watchlistCodes.value)
+                MarketSummaryWidgetProvider.requestUpdateAll(appContext)
+            }
+            refreshMarket(showLoadingOnEmpty = cached == null)
+        }
         startAutoRefreshLoop()
+    }
+
+    fun clearSyncError() {
+        _syncErrorMessage.value = null
     }
 
     private fun startAutoRefreshLoop() {
@@ -365,6 +483,16 @@ class MarketViewModel(application: Application) : AndroidViewModel(application) 
                     lastRefreshedMillis = System.currentTimeMillis(),
                     isDeltaUpdate = bundle.isDeltaUpdate
                 )
+                WidgetSnapshotStore.save(appContext, bundle.overview, bundle.stocks, watchlistCodes.value)
+                MarketSummaryWidgetProvider.requestUpdateAll(appContext)
+                if (!_useSandboxMode.value) {
+                    val targets = (watchlistCodes.value + bundle.stocks.take(4).map { it.insCode }).distinct()
+                    if (prefetchJob?.isActive != true) {
+                        prefetchJob = viewModelScope.launch {
+                            runCatching { repository.prefetchWatchlistCandles(targets) }
+                        }
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -434,6 +562,21 @@ class MarketViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun updateQuickSearchQuery(q: String) {
+        _quickSearchQuery.value = q
+        quickSearchJob?.cancel()
+        val trimmed = q.trim()
+        if (trimmed.length < 2 || _useSandboxMode.value) {
+            _quickRemoteSearchResults.value = emptyList()
+            return
+        }
+        quickSearchJob = viewModelScope.launch {
+            delay(350)
+            val hits = runCatching { repository.searchLiveSymbol(trimmed) }.getOrDefault(emptyList())
+            _quickRemoteSearchResults.value = hits
+        }
+    }
+
     fun selectMarketFilter(filter: MarketFilter) {
         _marketFilter.value = filter
     }
@@ -448,6 +591,34 @@ class MarketViewModel(application: Application) : AndroidViewModel(application) 
 
     fun selectCustomScreener(id: Long) {
         _selectedScreenerId.value = id
+        _screenerBacktestResult.value = null
+    }
+
+    fun runActiveScreenerBacktest() {
+        val state = _marketState.value as? MarketUiState.Ready ?: return
+        val active = customScreeners.value.firstOrNull { it.id == _selectedScreenerId.value }
+            ?: customScreeners.value.firstOrNull()
+            ?: return
+        viewModelScope.launch {
+            _isRunningScreenerBacktest.value = true
+            try {
+                val matched = ScreenerEngine.filterStocks(state.stocks, active)
+                val candidates = (if (matched.isNotEmpty()) matched else state.stocks).take(15)
+                val candlesMap = repository.loadCandlesForStocks(candidates, _useSandboxMode.value)
+                val result = ScreenerEngine.backtestStrategy(
+                    strategy = active,
+                    universeStocks = state.stocks,
+                    candlesByInsCode = candlesMap
+                )
+                _screenerBacktestResult.value = result
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _syncErrorMessage.value = e.localizedMessage ?: "خطا در اجرای بک‌تست فیلتر"
+            } finally {
+                _isRunningScreenerBacktest.value = false
+            }
+        }
     }
 
     fun saveCustomScreener(
@@ -457,31 +628,29 @@ class MarketViewModel(application: Application) : AndroidViewModel(application) 
     ) {
         if (name.isBlank() || conditions.isEmpty()) return
         viewModelScope.launch {
-            val id = cacheDao.upsertCustomScreener(
-                CustomScreenerRuleEntity(
-                    name = name.trim(),
-                    conditionsJson = ScreenerEngine.serializeConditions(conditions),
-                    onlyCodeToCode = onlyCodeToCode,
-                    excludeLowLiquidity = true
-                )
-            )
-            _selectedScreenerId.value = id
+            userRepository.addCustomScreener(currentUserId, name, conditions, onlyCodeToCode)
+                .onSuccess { newId -> _selectedScreenerId.value = newId }
+                .onFailure { err -> _syncErrorMessage.value = err.localizedMessage ?: "خطا در ذخیره فیلتر" }
         }
     }
 
     fun deleteCustomScreener(id: Long) {
         if (id <= 0L) return
         viewModelScope.launch {
-            cacheDao.deleteCustomScreener(id)
-            if (_selectedScreenerId.value == id) {
-                _selectedScreenerId.value = -1L
-            }
+            userRepository.deleteCustomScreener(currentUserId, id)
+                .onSuccess {
+                    if (_selectedScreenerId.value == id) {
+                        _selectedScreenerId.value = -1L
+                    }
+                }
+                .onFailure { err -> _syncErrorMessage.value = err.localizedMessage ?: "خطا در حذف فیلتر" }
         }
     }
 
     fun setPortfolioSettings(capitalRial: Long, riskPct: Double) {
         viewModelScope.launch {
-            prefs.setPortfolioSettings(capitalRial, riskPct)
+            userRepository.updatePortfolioSettings(currentUserId, capitalRial, riskPct)
+                .onFailure { err -> _syncErrorMessage.value = err.localizedMessage ?: "خطا در ذخیره تنظیمات سرمایه" }
         }
     }
 
@@ -495,98 +664,290 @@ class MarketViewModel(application: Application) : AndroidViewModel(application) 
     ) {
         if (shares <= 0L || entryPrice <= 0L) return
         viewModelScope.launch {
-            cacheDao.upsertTradeJournal(
-                TradeJournalEntity(
-                    insCode = snapshot.insCode,
-                    symbol = snapshot.symbol,
-                    shares = shares,
-                    entryPrice = entryPrice,
-                    stopLossPrice = stopLoss,
-                    targetPrice = targetPrice,
-                    status = "OPEN",
-                    note = note.trim(),
-                    openedAtMillis = System.currentTimeMillis()
-                )
-            )
+            userRepository.addTradeJournal(
+                userId = currentUserId,
+                insCode = snapshot.insCode,
+                symbol = snapshot.symbol,
+                shares = shares,
+                entryPrice = entryPrice,
+                stopLossPrice = stopLoss,
+                targetPrice = targetPrice,
+                note = note
+            ).onFailure { err ->
+                _syncErrorMessage.value = err.localizedMessage ?: "خطا در ثبت معامله در ژورنال"
+            }
         }
     }
 
     fun closeTradeJournal(id: Long, exitPrice: Long) {
         if (id <= 0L || exitPrice <= 0L) return
         viewModelScope.launch {
-            cacheDao.closeTradeJournalEntry(id, exitPrice, System.currentTimeMillis())
+            userRepository.closeTradeJournal(currentUserId, id, exitPrice)
+                .onFailure { err -> _syncErrorMessage.value = err.localizedMessage ?: "خطا در بستن معامله" }
         }
     }
 
     fun deleteTradeJournal(id: Long) {
         if (id <= 0L) return
         viewModelScope.launch {
-            cacheDao.deleteTradeJournalEntry(id)
+            userRepository.deleteTradeJournal(currentUserId, id)
+                .onFailure { err -> _syncErrorMessage.value = err.localizedMessage ?: "خطا در حذف معامله" }
         }
     }
 
     fun toggleWatchlist(insCode: String) {
         viewModelScope.launch {
-            prefs.toggleWatchlist(insCode)
+            val current = watchlistCodes.value
+            val updated = if (insCode in current) (current - insCode) else (current + insCode)
+            val activePortfolio = _activePortfolioId.value?.let { id ->
+                portfolios.value.firstOrNull { it.id == id }
+            }
+            val result = if (activePortfolio != null) {
+                userRepository.updatePortfolioWatchlist(currentUserId, activePortfolio.id, updated.toList())
+            } else {
+                userRepository.updateWatchlist(currentUserId, updated.toList())
+            }
+            result.onFailure { err ->
+                _syncErrorMessage.value = err.localizedMessage ?: "خطا در بروزرسانی دیده‌بان"
+            }
+            val ready = _marketState.value as? MarketUiState.Ready
+            if (ready != null) {
+                WidgetSnapshotStore.save(appContext, ready.overview, ready.stocks, updated)
+                MarketSummaryWidgetProvider.requestUpdateAll(appContext)
+            }
+        }
+    }
+
+    fun selectPortfolio(portfolioId: String?) {
+        _activePortfolioId.value = portfolioId
+    }
+
+    fun createPortfolio(name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            userRepository.createPortfolio(
+                userId = currentUserId,
+                name = name,
+                initialWatchlist = watchlistCodes.value.take(5)
+            ).onSuccess { newId ->
+                _activePortfolioId.value = newId
+            }.onFailure { err ->
+                _syncErrorMessage.value = err.localizedMessage ?: "خطا در ایجاد سبد/دیده‌بان جدید"
+            }
+        }
+    }
+
+    fun deletePortfolio(portfolioId: String) {
+        viewModelScope.launch {
+            if (_activePortfolioId.value == portfolioId) {
+                _activePortfolioId.value = null
+            }
+            userRepository.deletePortfolio(currentUserId, portfolioId)
+                .onFailure { err ->
+                    _syncErrorMessage.value = err.localizedMessage ?: "خطا در حذف سبد"
+                }
+        }
+    }
+
+    fun upsertPortfolioHolding(
+        portfolioId: String,
+        insCode: String,
+        symbol: String,
+        shares: Long,
+        avgPrice: Long
+    ) {
+        if (shares <= 0L || avgPrice <= 0L) return
+        val target = portfolios.value.firstOrNull { it.id == portfolioId } ?: return
+        val updated = target.holdings.filterNot { it.insCode == insCode } +
+            PortfolioHolding(insCode = insCode, symbol = symbol, shares = shares, avgPrice = avgPrice)
+        viewModelScope.launch {
+            userRepository.updatePortfolioHoldings(currentUserId, portfolioId, updated)
+                .onFailure { err ->
+                    _syncErrorMessage.value = err.localizedMessage ?: "خطا در ثبت دارایی سبد"
+                }
+        }
+    }
+
+    fun removePortfolioHolding(portfolioId: String, insCode: String) {
+        val target = portfolios.value.firstOrNull { it.id == portfolioId } ?: return
+        val updated = target.holdings.filterNot { it.insCode == insCode }
+        viewModelScope.launch {
+            userRepository.updatePortfolioHoldings(currentUserId, portfolioId, updated)
+                .onFailure { err ->
+                    _syncErrorMessage.value = err.localizedMessage ?: "خطا در حذف دارایی سبد"
+                }
         }
     }
 
     fun setRefreshInterval(seconds: Int) {
         viewModelScope.launch {
-            prefs.setRefreshInterval(seconds)
+            userRepository.updateRefreshInterval(currentUserId, seconds)
+                .onFailure { err -> _syncErrorMessage.value = err.localizedMessage ?: "خطا در ذخیره بازه بروزرسانی" }
         }
     }
 
     fun toggleTheme(dark: Boolean) {
         viewModelScope.launch {
-            prefs.setDarkTheme(dark)
+            userRepository.updateDarkTheme(currentUserId, dark)
+                .onFailure { err -> _syncErrorMessage.value = err.localizedMessage ?: "خطا در ذخیره پوسته" }
         }
     }
 
     fun setBackgroundAlertsEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            prefs.setBackgroundAlertsEnabled(enabled)
+            userRepository.updateBackgroundAlertsEnabled(currentUserId, enabled)
+                .onFailure { err -> _syncErrorMessage.value = err.localizedMessage ?: "خطا در تغییر وضعیت هشدارها" }
             if (enabled) {
-                // Ensure watchlist symbols have default alert rules when enabled
                 val readyStocks = (_marketState.value as? MarketUiState.Ready)?.stocks.orEmpty()
                 val stockMap = readyStocks.associateBy { it.insCode }
                 val existingCodes = alertRules.value.mapTo(HashSet()) { it.insCode }
                 watchlistCodes.value.forEach { code ->
                     if (code !in existingCodes) {
                         val sym = stockMap[code]?.symbol ?: code
-                        cacheDao.upsertAlertRule(AlertRuleEntity(insCode = code, symbol = sym))
+                        val rule = AlertRuleEntity(insCode = code, symbol = sym)
+                        cacheDao.upsertAlertRule(rule)
+                        userRepository.upsertAlertRule(currentUserId, rule)
                     }
                 }
-                MarketAlertWorker.schedule(getApplication())
+                MarketAlertWorker.schedule(appContext)
             } else {
-                MarketAlertWorker.cancel(getApplication())
+                MarketAlertWorker.cancel(appContext)
             }
         }
     }
 
-    fun upsertAlertRule(insCode: String, symbol: String, minPumpScore: Int = 65, minSignalScore: Int = 72) {
+    fun upsertAlertRule(
+        insCode: String,
+        symbol: String,
+        minPumpScore: Int = 65,
+        minSignalScore: Int = 72,
+        targetPriceAbove: Long = 0L,
+        targetPriceBelow: Long = 0L,
+        minVolumeRatio: Double = 0.0,
+        notifyOnBlockTrade: Boolean = false,
+        notifyOnQueueBreak: Boolean = true
+    ) {
         viewModelScope.launch {
-            cacheDao.upsertAlertRule(
-                AlertRuleEntity(
-                    insCode = insCode,
-                    symbol = symbol,
-                    minPumpScore = minPumpScore,
-                    minSignalScore = minSignalScore,
-                    notifyOnQueueBreak = true,
-                    enabled = true
-                )
+            val rule = AlertRuleEntity(
+                insCode = insCode,
+                symbol = symbol,
+                minPumpScore = minPumpScore,
+                minSignalScore = minSignalScore,
+                notifyOnQueueBreak = notifyOnQueueBreak,
+                enabled = true,
+                targetPriceAbove = targetPriceAbove.coerceAtLeast(0L),
+                targetPriceBelow = targetPriceBelow.coerceAtLeast(0L),
+                minVolumeRatio = minVolumeRatio.coerceIn(0.0, 1000.0),
+                notifyOnBlockTrade = notifyOnBlockTrade
             )
+            cacheDao.upsertAlertRule(rule)
+            userRepository.upsertAlertRule(currentUserId, rule)
+                .onFailure { err -> _syncErrorMessage.value = err.localizedMessage ?: "خطا در ثبت قانون هشدار" }
+        }
+    }
+
+    fun clearBackupStatusMessage() {
+        _backupStatusMessage.value = null
+    }
+
+    fun buildJournalCsv(): String {
+        val priceMap = (_marketState.value as? MarketUiState.Ready)?.stocks
+            ?.associate { it.insCode to it.lastPrice }.orEmpty()
+        return PortfolioBackupCodec.exportJournalCsv(tradeJournal.value, priceMap)
+    }
+
+    fun buildPortfoliosCsv(): String {
+        val priceMap = (_marketState.value as? MarketUiState.Ready)?.stocks
+            ?.associate { it.insCode to it.lastPrice }.orEmpty()
+        return PortfolioBackupCodec.exportPortfoliosCsv(portfolios.value, priceMap)
+    }
+
+    fun buildFullBackupJson(): String {
+        return PortfolioBackupCodec.exportFullBackupJson(
+            OfflineBackupPayload(
+                portfolioCapitalRial = portfolioCapitalRial.value,
+                riskPerTradePct = riskPerTradePct.value,
+                watchlistCodes = userProfileState.value.watchlistCodes,
+                portfolios = portfolios.value,
+                tradeJournal = tradeJournal.value,
+                customScreeners = customScreeners.value,
+                alertRules = alertRules.value
+            )
+        )
+    }
+
+    fun importFullBackupJson(rawJson: String) {
+        val parsed = PortfolioBackupCodec.parseFullBackupJson(rawJson)
+        if (parsed == null) {
+            _backupStatusMessage.value = "فرمت فایل پشتیبان معتبر نیست."
+            return
+        }
+        viewModelScope.launch {
+            try {
+                userRepository.updatePortfolioSettings(
+                    currentUserId,
+                    parsed.portfolioCapitalRial,
+                    parsed.riskPerTradePct
+                )
+                if (parsed.watchlistCodes.isNotEmpty()) {
+                    userRepository.updateWatchlist(currentUserId, parsed.watchlistCodes)
+                }
+                val existingNames = portfolios.value.mapTo(HashSet()) { it.name }
+                parsed.portfolios.forEach { p ->
+                    if (p.name !in existingNames) {
+                        val createdId = userRepository.createPortfolio(
+                            currentUserId,
+                            p.name,
+                            p.watchlistCodes
+                        ).getOrNull()
+                        if (createdId != null && p.holdings.isNotEmpty()) {
+                            userRepository.updatePortfolioHoldings(currentUserId, createdId, p.holdings)
+                        }
+                    }
+                }
+                parsed.tradeJournal.forEach { t ->
+                    userRepository.addTradeJournal(
+                        userId = currentUserId,
+                        insCode = t.insCode,
+                        symbol = t.symbol,
+                        shares = t.shares,
+                        entryPrice = t.entryPrice,
+                        stopLossPrice = t.stopLossPrice,
+                        targetPrice = t.targetPrice,
+                        note = t.note
+                    )
+                }
+                val existingScreenerNames = customScreeners.value.mapTo(HashSet()) { it.name }
+                parsed.customScreeners.forEach { s ->
+                    if (s.name !in existingScreenerNames) {
+                        userRepository.addCustomScreener(currentUserId, s.name, s.conditions, s.onlyCodeToCode)
+                    }
+                }
+                parsed.alertRules.forEach { r ->
+                    cacheDao.upsertAlertRule(r)
+                    userRepository.upsertAlertRule(currentUserId, r)
+                }
+                _backupStatusMessage.value =
+                    "بازیابی کامل با موفقیت انجام شد (${parsed.portfolios.size} سبد، ${parsed.tradeJournal.size} معامله، ${parsed.alertRules.size} هشدار)."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _backupStatusMessage.value = e.localizedMessage ?: "خطا در بازیابی فایل پشتیبان"
+            }
         }
     }
 
     fun deleteAlertRule(insCode: String) {
         viewModelScope.launch {
             cacheDao.deleteAlertRule(insCode)
+            userRepository.deleteAlertRule(currentUserId, insCode)
+                .onFailure { err -> _syncErrorMessage.value = err.localizedMessage ?: "خطا در حذف قانون هشدار" }
         }
     }
 
     fun openSymbolDetail(snapshot: StockSnapshot) {
         _symbolAiState.value = AiPanelState.Idle
+        _symbolChatHistory.value = emptyList()
         _detailState.value = DetailUiState.Loading(snapshot)
         viewModelScope.launch {
             try {
@@ -606,44 +967,230 @@ class MarketViewModel(application: Application) : AndroidViewModel(application) 
     fun closeSymbolDetail() {
         _detailState.value = DetailUiState.Closed
         _symbolAiState.value = AiPanelState.Idle
+        _symbolChatHistory.value = emptyList()
+    }
+
+    fun clearSymbolChat() {
+        _symbolChatHistory.value = emptyList()
+        _symbolAiState.value = AiPanelState.Idle
+    }
+
+    private fun formatAiErrorMessage(error: Throwable, fallback: String): String {
+        val rootMessages = generateSequence(error) { it.cause }
+            .mapNotNull { it.message }
+            .joinToString(" | ")
+            .lowercase()
+        val isGoogleUnreachable = error is TimeoutCancellationException ||
+            error is UnknownHostException ||
+            error is ConnectException ||
+            error is SocketTimeoutException ||
+            error is RequestTimeoutException ||
+            "unable to resolve host" in rootMessages ||
+            "failed to connect" in rootMessages ||
+            "unknownhost" in rootMessages ||
+            "network" in rootMessages ||
+            "unavailable" in rootMessages ||
+            "deadline" in rootMessages ||
+            "app check" in rootMessages ||
+            "internet" in rootMessages
+        return if (isGoogleUnreachable) {
+            "اتصال به سرورهای هوش مصنوعی گوگل (Gemini) برقرار نشد (احتمالاً به دلیل اینترنت ملی یا محدودیت دسترسی به گوگل). تمام نمودارها، سیگنال‌ها، تابلوخوانی، بک‌تست و رادارهای بورس بدون نیاز به گوگل فعال هستند."
+        } else {
+            error.localizedMessage ?: fallback
+        }
     }
 
     fun requestMarketAiBriefing() {
         val state = _marketState.value as? MarketUiState.Ready ?: return
         viewModelScope.launch {
             _marketAiState.value = AiPanelState.Loading
-            val topSignals = state.stocks.sortedByDescending { it.signal.score }.take(5)
-            val pumps = state.stocks.filter { it.pumpScore >= 45 }.sortedByDescending { it.pumpScore }.take(5)
-            val dumps = state.stocks.filter { it.dumpScore >= 45 }.sortedByDescending { it.dumpScore }.take(5)
-            val result = aiRepository.generateMarketBriefing(state.overview, topSignals, pumps, dumps)
-            _marketAiState.value = AiPanelState.Ready(
-                text = result,
-                isSamplePlaceholder = !aiRepository.isLiveGeminiConnected
-            )
+            try {
+                val topSignals = state.stocks.sortedByDescending { it.signal.score }.take(5)
+                val pumps = state.stocks.filter { it.pumpScore >= 45 }.sortedByDescending { it.pumpScore }.take(5)
+                val dumps = state.stocks.filter { it.dumpScore >= 45 }.sortedByDescending { it.dumpScore }.take(5)
+                var latest = ""
+                aiRepository.streamMarketBriefing(state.overview, topSignals, pumps, dumps).collect { partial ->
+                    latest = partial
+                    _marketAiState.value = AiPanelState.Streaming(partial)
+                }
+                if (latest.isNotBlank()) {
+                    _marketAiState.value = AiPanelState.Ready(
+                        text = latest,
+                        isSamplePlaceholder = !aiRepository.isLiveGeminiConnected
+                    )
+                } else {
+                    _marketAiState.value = AiPanelState.Error("پاسخی از مدل هوش مصنوعی دریافت نشد.")
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Market AI briefing timed out", e)
+                _marketAiState.value = AiPanelState.Error(formatAiErrorMessage(e, "زمان پاسخ‌گویی هوش مصنوعی به پایان رسید."))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Market AI briefing failed", e)
+                _marketAiState.value = AiPanelState.Error(formatAiErrorMessage(e, "خطا در دریافت گزارش هوش مصنوعی"))
+            }
         }
     }
 
     fun requestSymbolAiAnalysis(question: String? = null) {
         val detail = _detailState.value as? DetailUiState.Ready ?: return
+        if (!question.isNullOrBlank()) {
+            sendSymbolChatMessage(question)
+            return
+        }
         viewModelScope.launch {
             _symbolAiState.value = AiPanelState.Loading
-            val result = aiRepository.analyzeSymbolWithAi(detail.analysis, question)
-            _symbolAiState.value = AiPanelState.Ready(
-                text = result,
-                isSamplePlaceholder = !aiRepository.isLiveGeminiConnected
-            )
+            try {
+                var latest = ""
+                aiRepository.streamSymbolAnalysis(detail.analysis, null).collect { partial ->
+                    latest = partial
+                    _symbolAiState.value = AiPanelState.Streaming(partial)
+                }
+                if (latest.isNotBlank()) {
+                    _symbolChatHistory.value = _symbolChatHistory.value + listOf(
+                        AiChatTurn(
+                            id = "u_${System.nanoTime()}",
+                            isUser = true,
+                            text = "تحلیل جامع و سطوح کلیدی نماد ${detail.analysis.snapshot.symbol}"
+                        ),
+                        AiChatTurn(
+                            id = "m_${System.nanoTime()}",
+                            isUser = false,
+                            text = latest
+                        )
+                    )
+                    _symbolAiState.value = AiPanelState.Ready(
+                        text = latest,
+                        isSamplePlaceholder = !aiRepository.isLiveGeminiConnected
+                    )
+                } else {
+                    _symbolAiState.value = AiPanelState.Error("پاسخی از مدل هوش مصنوعی دریافت نشد.")
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Symbol AI analysis timed out", e)
+                _symbolAiState.value = AiPanelState.Error(formatAiErrorMessage(e, "زمان پاسخ‌گویی هوش مصنوعی به پایان رسید."))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Symbol AI analysis failed", e)
+                _symbolAiState.value = AiPanelState.Error(formatAiErrorMessage(e, "خطا در تحلیل هوشمند نماد"))
+            }
+        }
+    }
+
+    fun sendSymbolChatMessage(message: String) {
+        val detail = _detailState.value as? DetailUiState.Ready ?: return
+        val trimmed = message.trim()
+        if (trimmed.isEmpty()) return
+        val priorHistory = _symbolChatHistory.value
+        _symbolChatHistory.value = priorHistory + AiChatTurn(
+            id = "u_${System.nanoTime()}",
+            isUser = true,
+            text = trimmed
+        )
+        viewModelScope.launch {
+            _symbolAiState.value = AiPanelState.Loading
+            try {
+                var latest = ""
+                aiRepository.streamSymbolChatReply(detail.analysis, priorHistory, trimmed).collect { partial ->
+                    latest = partial
+                    _symbolAiState.value = AiPanelState.Streaming(partial)
+                }
+                if (latest.isNotBlank()) {
+                    _symbolChatHistory.value = _symbolChatHistory.value + AiChatTurn(
+                        id = "m_${System.nanoTime()}",
+                        isUser = false,
+                        text = latest
+                    )
+                    _symbolAiState.value = AiPanelState.Ready(
+                        text = latest,
+                        isSamplePlaceholder = !aiRepository.isLiveGeminiConnected
+                    )
+                } else {
+                    _symbolAiState.value = AiPanelState.Error("پاسخی از مدل هوش مصنوعی دریافت نشد.")
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Symbol chat reply timed out", e)
+                _symbolAiState.value = AiPanelState.Error(formatAiErrorMessage(e, "زمان پاسخ‌گویی هوش مصنوعی به پایان رسید."))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Symbol chat reply failed", e)
+                _symbolAiState.value = AiPanelState.Error(formatAiErrorMessage(e, "خطا در گفتگو با هوش مصنوعی"))
+            }
+        }
+    }
+
+    fun analyzeChartImage(bitmap: Bitmap, question: String? = null) {
+        val detail = _detailState.value as? DetailUiState.Ready ?: return
+        val symbol = detail.analysis.snapshot.symbol
+        val userLabel = question?.trim()?.takeIf { it.isNotEmpty() } ?: "تحلیل تصویر نمودار نماد $symbol"
+        _symbolChatHistory.value = _symbolChatHistory.value + AiChatTurn(
+            id = "img_${System.nanoTime()}",
+            isUser = true,
+            text = userLabel,
+            hasImage = true
+        )
+        viewModelScope.launch {
+            _symbolAiState.value = AiPanelState.Loading
+            try {
+                var latest = ""
+                aiRepository.streamChartImageAnalysis(bitmap, symbol, question).collect { partial ->
+                    latest = partial
+                    _symbolAiState.value = AiPanelState.Streaming(partial)
+                }
+                if (latest.isNotBlank()) {
+                    _symbolChatHistory.value = _symbolChatHistory.value + AiChatTurn(
+                        id = "m_${System.nanoTime()}",
+                        isUser = false,
+                        text = latest
+                    )
+                    _symbolAiState.value = AiPanelState.Ready(
+                        text = latest,
+                        isSamplePlaceholder = !aiRepository.isLiveGeminiConnected
+                    )
+                } else {
+                    _symbolAiState.value = AiPanelState.Error("پاسخی برای تصویر چارت دریافت نشد.")
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Chart image AI analysis timed out", e)
+                _symbolAiState.value = AiPanelState.Error(formatAiErrorMessage(e, "زمان تحلیل تصویر چارت به پایان رسید."))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Chart image AI analysis failed", e)
+                _symbolAiState.value = AiPanelState.Error(formatAiErrorMessage(e, "خطا در تحلیل تصویر نمودار"))
+            }
         }
     }
 
     fun requestPeerComparisonAi(first: StockSnapshot, second: StockSnapshot) {
         viewModelScope.launch {
             _peerCompareAiState.value = AiPanelState.Loading
-            val result = aiRepository.compareSymbolsWithAi(first, second)
-            _peerCompareAiState.value = AiPanelState.Ready(
-                text = result,
-                isSamplePlaceholder = !aiRepository.isLiveGeminiConnected
-            )
+            try {
+                var latest = ""
+                aiRepository.streamPeerComparison(first, second).collect { partial ->
+                    latest = partial
+                    _peerCompareAiState.value = AiPanelState.Streaming(partial)
+                }
+                if (latest.isNotBlank()) {
+                    _peerCompareAiState.value = AiPanelState.Ready(
+                        text = latest,
+                        isSamplePlaceholder = !aiRepository.isLiveGeminiConnected
+                    )
+                } else {
+                    _peerCompareAiState.value = AiPanelState.Error("پاسخی از مدل هوش مصنوعی دریافت نشد.")
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Peer comparison AI timed out", e)
+                _peerCompareAiState.value = AiPanelState.Error(formatAiErrorMessage(e, "زمان پاسخ‌گویی هوش مصنوعی به پایان رسید."))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Peer comparison AI failed", e)
+                _peerCompareAiState.value = AiPanelState.Error(formatAiErrorMessage(e, "خطا در مقایسه هوشمند نمادها"))
+            }
         }
     }
 }
-

@@ -83,7 +83,11 @@ data class AlertRuleEntity(
     val minSignalScore: Int = 72,
     val notifyOnQueueBreak: Boolean = true,
     val enabled: Boolean = true,
-    val lastTriggeredMillis: Long = 0L
+    val lastTriggeredMillis: Long = 0L,
+    val targetPriceAbove: Long = 0L,
+    val targetPriceBelow: Long = 0L,
+    val minVolumeRatio: Double = 0.0,
+    val notifyOnBlockTrade: Boolean = false
 )
 
 @Entity(tableName = "custom_screener_rules")
@@ -110,6 +114,95 @@ data class TradeJournalEntity(
     val note: String = "",
     val openedAtMillis: Long = System.currentTimeMillis(),
     val closedAtMillis: Long? = null
+)
+
+@Entity(tableName = "cached_market_snapshot")
+data class CachedMarketSnapshotEntity(
+    @PrimaryKey val insCode: String,
+    val isin: String,
+    val symbol: String,
+    val name: String,
+    val sectorName: String,
+    val boardName: String,
+    val openPrice: Long,
+    val lastPrice: Long,
+    val closingPrice: Long,
+    val yesterdayPrice: Long,
+    val minPrice: Long,
+    val maxPrice: Long,
+    val tradeCount: Int,
+    val volume: Long,
+    val valueRial: Long,
+    val baseVolume: Long,
+    val eps: Double?,
+    val pe: Double?,
+    val sectorPe: Double?,
+    val totalShares: Long,
+    val avgVolume30: Long,
+    val minAllowedPrice: Long,
+    val maxAllowedPrice: Long,
+    val buyerPowerRatio: Double,
+    val netIndividualMoneyRial: Long,
+    val buyerPerCapitaRial: Double,
+    val sellerPerCapitaRial: Double,
+    val signalScore: Int,
+    val signalTypeName: String,
+    val convictionGrade: String,
+    val pumpScore: Int,
+    val dumpScore: Int,
+    val updatedAtMillis: Long
+)
+
+@Entity(tableName = "cached_market_overview")
+data class CachedMarketOverviewEntity(
+    @PrimaryKey val id: Int = 1,
+    val totalIndex: Double,
+    val totalIndexChange: Double,
+    val totalIndexChangePct: Double,
+    val equalWeightedIndex: Double,
+    val equalWeightedChange: Double,
+    val equalWeightedChangePct: Double,
+    val totalTrades: Long,
+    val totalVolume: Long,
+    val totalValueRial: Long,
+    val marketStateTitle: String,
+    val lastUpdateTime: String,
+    val lastDateLabel: String,
+    val advancersCount: Int,
+    val declinersCount: Int,
+    val netMarketIndividualFlowRial: Long,
+    val updatedAtMillis: Long
+)
+
+@Entity(tableName = "cached_flow_history", primaryKeys = ["insCode", "dateInt"])
+data class CachedFlowHistoryEntity(
+    val insCode: String,
+    val dateInt: Int,
+    val netIndividualMoneyRial: Long,
+    val buyerPowerRatio: Double,
+    val updatedAtMillis: Long
+)
+
+@Entity(tableName = "local_portfolios")
+data class LocalPortfolioEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val watchlistJson: String,
+    val holdingsJson: String,
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "cached_intraday_flow", primaryKeys = ["insCode", "dateInt", "timeInt"])
+data class CachedIntradayFlowEntity(
+    val insCode: String,
+    val dateInt: Int,
+    val timeInt: Int,
+    val timeLabel: String,
+    val buyerPowerRatio: Double,
+    val netIndividualMoneyRial: Long,
+    val buyerPerCapitaRial: Double,
+    val sellerPerCapitaRial: Double,
+    val lastPrice: Long
 )
 
 @Dao
@@ -162,6 +255,9 @@ interface MarketCacheDao {
     @Query("SELECT * FROM trade_journal ORDER BY openedAtMillis DESC")
     fun observeTradeJournal(): Flow<List<TradeJournalEntity>>
 
+    @Query("SELECT * FROM trade_journal WHERE status = 'OPEN' ORDER BY openedAtMillis DESC")
+    suspend fun getOpenTradeJournalEntries(): List<TradeJournalEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTradeJournal(entry: TradeJournalEntity): Long
 
@@ -170,6 +266,51 @@ interface MarketCacheDao {
 
     @Query("DELETE FROM trade_journal WHERE id = :id")
     suspend fun deleteTradeJournalEntry(id: Long)
+
+    @Query("SELECT * FROM cached_market_snapshot ORDER BY valueRial DESC")
+    suspend fun getCachedMarketSnapshots(): List<CachedMarketSnapshotEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMarketSnapshots(items: List<CachedMarketSnapshotEntity>)
+
+    @Query("DELETE FROM cached_market_snapshot")
+    suspend fun clearMarketSnapshots()
+
+    @Query("SELECT * FROM cached_market_overview WHERE id = 1 LIMIT 1")
+    suspend fun getCachedMarketOverview(): CachedMarketOverviewEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMarketOverview(overview: CachedMarketOverviewEntity)
+
+    @Query("SELECT * FROM cached_flow_history WHERE dateInt >= :minDateInt ORDER BY dateInt DESC")
+    suspend fun getRecentFlowHistory(minDateInt: Int): List<CachedFlowHistoryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertFlowHistory(entries: List<CachedFlowHistoryEntity>)
+
+    @Query("DELETE FROM cached_flow_history WHERE dateInt < :minDateInt")
+    suspend fun pruneOldFlowHistory(minDateInt: Int)
+
+    @Query("SELECT * FROM local_portfolios ORDER BY createdAtMillis ASC")
+    fun observeLocalPortfolios(): Flow<List<LocalPortfolioEntity>>
+
+    @Query("SELECT * FROM local_portfolios WHERE id = :id LIMIT 1")
+    suspend fun getLocalPortfolio(id: String): LocalPortfolioEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertLocalPortfolio(entity: LocalPortfolioEntity)
+
+    @Query("DELETE FROM local_portfolios WHERE id = :id")
+    suspend fun deleteLocalPortfolio(id: String)
+
+    @Query("SELECT * FROM cached_intraday_flow WHERE insCode = :insCode AND dateInt = :dateInt ORDER BY timeInt ASC")
+    suspend fun getIntradayFlowsForSymbol(insCode: String, dateInt: Int): List<CachedIntradayFlowEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertIntradayFlows(entries: List<CachedIntradayFlowEntity>)
+
+    @Query("DELETE FROM cached_intraday_flow WHERE dateInt < :minDateInt")
+    suspend fun pruneOldIntradayFlows(minDateInt: Int)
 }
 
 @Database(
@@ -178,9 +319,14 @@ interface MarketCacheDao {
         CachedCandleEntity::class,
         AlertRuleEntity::class,
         CustomScreenerRuleEntity::class,
-        TradeJournalEntity::class
+        TradeJournalEntity::class,
+        CachedMarketSnapshotEntity::class,
+        CachedMarketOverviewEntity::class,
+        CachedFlowHistoryEntity::class,
+        LocalPortfolioEntity::class,
+        CachedIntradayFlowEntity::class
     ],
-    version = 2,
+    version = 5,
     exportSchema = false
 )
 abstract class MarketCacheDatabase : RoomDatabase() {

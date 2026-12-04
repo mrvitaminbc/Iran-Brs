@@ -24,6 +24,8 @@ class UserPreferencesRepository(private val context: Context) {
         val BACKGROUND_ALERTS = booleanPreferencesKey("background_alerts_enabled")
         val PORTFOLIO_CAPITAL_RIAL = longPreferencesKey("portfolio_capital_rial")
         val RISK_PER_TRADE_PCT = doublePreferencesKey("risk_per_trade_pct")
+        val GUEST_MODE_ENABLED = booleanPreferencesKey("guest_mode_enabled")
+        val OFFLINE_GOOGLE_BYPASS = booleanPreferencesKey("offline_google_bypass_enabled")
     }
 
     val watchlistCodes: Flow<Set<String>> = context.dataStore.data.map { prefs ->
@@ -50,10 +52,25 @@ class UserPreferencesRepository(private val context: Context) {
         prefs[Keys.RISK_PER_TRADE_PCT] ?: 2.0
     }
 
+    val guestModeEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.GUEST_MODE_ENABLED] ?: false
+    }
+
+    val offlineGoogleBypassEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.OFFLINE_GOOGLE_BYPASS] ?: false
+    }
+
     suspend fun toggleWatchlist(insCode: String) {
         context.dataStore.edit { prefs ->
             val current = prefs[Keys.WATCHLIST] ?: DEFAULT_WATCHLIST
             prefs[Keys.WATCHLIST] = if (insCode in current) current - insCode else current + insCode
+        }
+    }
+
+    suspend fun setWatchlistCodes(codes: List<String>) {
+        val sanitized = codes.map { it.trim().take(40) }.filter { it.isNotEmpty() }.distinct().take(200).toSet()
+        context.dataStore.edit { prefs ->
+            prefs[Keys.WATCHLIST] = sanitized
         }
     }
 
@@ -79,6 +96,18 @@ class UserPreferencesRepository(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[Keys.PORTFOLIO_CAPITAL_RIAL] = capitalRial.coerceAtLeast(10_000_000L)
             prefs[Keys.RISK_PER_TRADE_PCT] = riskPct.coerceIn(0.25, 10.0)
+        }
+    }
+
+    suspend fun setGuestModeEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.GUEST_MODE_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setOfflineGoogleBypassEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.OFFLINE_GOOGLE_BYPASS] = enabled
         }
     }
 
