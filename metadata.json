@@ -1,0 +1,6 @@
+{
+  "name": "سیگنال بورس",
+  "description": "تحلیلگر هوشمند و لحظه‌ای بورس اوراق بهادار ایران با سیگنال‌دهی خرید و فروش و هشدار پامپ و دامپ",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

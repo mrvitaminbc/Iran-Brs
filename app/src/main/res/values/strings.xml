@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">سیگنال بورس</string>
+    <string name="nav_market">نبض بازار</string>
+    <string name="nav_signals">سیگنال‌ها</string>
+    <string name="nav_radar">اخبار و رانت‌یاب</string>
+    <string name="nav_ai_desk">دیده‌بان و هوش</string>
+    <string name="search_symbol_hint">جستجوی نماد یا نام شرکت (مثلاً فولاد، فملی، خودرو)...</string>
+    <string name="live_connected">متصل به بورس تهران (لحظه‌ای)</string>
+    <string name="sandbox_active">حالت آزمایشی آفلاین — داده‌های شبیه‌سازی‌شده برای بررسی ابزارها</string>
+    <string name="retry_live">اتصال مجدد به TSETMC</string>
+    <string name="enter_sandbox">بررسی ابزارها در حالت آفلاین</string>
+    <string name="ai_placeholder_notice">تحلیل هوش مصنوعی در حالت نمونه نمایش داده می‌شود — برای اتصال به Gemini رایگان، راه‌اندازی Firebase AI Logic لازم است.</string>
+</resources>
