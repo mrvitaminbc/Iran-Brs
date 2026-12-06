@@ -27,9 +27,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
@@ -37,6 +39,8 @@ import androidx.compose.material.icons.outlined.BookmarkAdded
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
@@ -88,6 +92,7 @@ import com.example.ui.components.ConfluenceGauge
 import com.example.ui.components.InteractiveCandlestickChart
 import com.example.ui.components.IntradaySmartMoneyChart
 import com.example.ui.components.OrderBookDepthView
+import com.example.ui.components.RelativeStrengthChart
 import com.example.ui.components.RsiMacdSubChart
 import com.example.ui.components.SignalBadge
 import com.example.ui.components.TseFormatter
@@ -96,6 +101,7 @@ import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
 import com.example.ui.viewmodel.AiPanelState
 import com.example.ui.viewmodel.DetailUiState
+import com.example.util.ChartSnapshotSharer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -117,7 +123,9 @@ fun SymbolDetailScreen(
     onAskSymbolAi: (String?) -> Unit,
     onSendChatMessage: (String) -> Unit = {},
     onAnalyzeChartImage: (Bitmap, String?) -> Unit = { _, _ -> },
-    onClearChat: () -> Unit = {}
+    onClearChat: () -> Unit = {},
+    pinnedCodes: Set<String> = emptySet(),
+    onTogglePin: (String) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
@@ -130,7 +138,9 @@ fun SymbolDetailScreen(
     if (snapshot == null) return
 
     val isWatchlisted = snapshot.insCode in watchlistCodes
+    val isPinned = snapshot.insCode in pinnedCodes
     val fin = LocalFinancialColors.current
+    val context = LocalContext.current
 
     Scaffold(
         topBar = {
@@ -157,6 +167,33 @@ fun SymbolDetailScreen(
                     }
                 },
                 actions = {
+                    if (detailState is DetailUiState.Ready) {
+                        IconButton(
+                            onClick = {
+                                ChartSnapshotSharer.shareSymbolAnalysisCard(context, detailState.analysis)
+                                    .onFailure {
+                                        Toast.makeText(context, "خطا در آماده‌سازی کارت تحلیل", Toast.LENGTH_SHORT).show()
+                                    }
+                            },
+                            modifier = Modifier.testTag("detail_share_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Share,
+                                contentDescription = "اشتراک‌گذاری تحلیل",
+                                tint = ElectricCyan
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { onTogglePin(snapshot.insCode) },
+                        modifier = Modifier.testTag("detail_pin_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                            contentDescription = if (isPinned) "برداشتن پین" else "پین سریع",
+                            tint = if (isPinned) ElectricCyan else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     IconButton(
                         onClick = { onToggleWatchlist(snapshot.insCode) },
                         modifier = Modifier.testTag("detail_watchlist_button")
@@ -315,6 +352,9 @@ private fun SymbolDetailBody(
     var showEma by remember { mutableStateOf(true) }
     var showBollinger by remember { mutableStateOf(true) }
     var showFibonacci by remember { mutableStateOf(true) }
+    var showIchimoku by remember { mutableStateOf(false) }
+    var showVolumeProfile by remember { mutableStateOf(true) }
+    var showTradePlan by remember { mutableStateOf(true) }
     var showMacdSub by remember { mutableStateOf(false) }
     var chartVisibleCount by remember(analysis.candles) { mutableIntStateOf(60.coerceAtMost(analysis.candles.size.coerceAtLeast(20))) }
     var chartPanOffset by remember(analysis.candles) { mutableIntStateOf(0) }
@@ -367,7 +407,7 @@ private fun SymbolDetailBody(
     val feeClass = remember(s.insCode, s.board, s.symbol, s.name) {
         TseCommissionCalculator.classifyStock(s)
     }
-    val sizingPlan = remember(portfolioCapitalRial, riskPerTradePct, sig.entryPrice, sig.stopLoss, sig.target1, sig.target2, feeClass) {
+    val sizingPlan = remember(portfolioCapitalRial, riskPerTradePct, sig.entryPrice, sig.stopLoss, sig.target1, sig.target2, feeClass, ind.atr14) {
         PositionSizingCalculator.calculatePlan(
             portfolioCapitalRial = portfolioCapitalRial,
             riskPct = riskPerTradePct,
@@ -375,7 +415,8 @@ private fun SymbolDetailBody(
             stopLossPrice = sig.stopLoss,
             target1Price = sig.target1,
             target2Price = sig.target2,
-            feeClass = feeClass
+            feeClass = feeClass,
+            atr14 = ind.atr14
         )
     }
 
@@ -480,6 +521,27 @@ private fun SymbolDetailBody(
                     }
                     item {
                         FilterChip(
+                            selected = showIchimoku,
+                            onClick = { showIchimoku = !showIchimoku },
+                            label = { Text("ایچیموکو", style = MaterialTheme.typography.labelMedium) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = showVolumeProfile,
+                            onClick = { showVolumeProfile = !showVolumeProfile },
+                            label = { Text("پروفایل حجم (POC)", style = MaterialTheme.typography.labelMedium) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = showTradePlan,
+                            onClick = { showTradePlan = !showTradePlan },
+                            label = { Text("خطوط معامله", style = MaterialTheme.typography.labelMedium) }
+                        )
+                    }
+                    item {
+                        FilterChip(
                             selected = !showMacdSub,
                             onClick = { showMacdSub = false },
                             label = { Text("RSI (14)", style = MaterialTheme.typography.labelMedium) }
@@ -515,7 +577,12 @@ private fun SymbolDetailBody(
                     selectedLocalIdx = chartSelectedLocalIdx,
                     onSelectLocalIdx = { chartSelectedLocalIdx = it },
                     onZoomChange = { chartVisibleCount = it },
-                    onPanChange = { chartPanOffset = it }
+                    onPanChange = { chartPanOffset = it },
+                    showIchimoku = showIchimoku,
+                    showVolumeProfile = showVolumeProfile,
+                    volumeProfile = analysis.volumeProfile,
+                    showTradePlan = showTradePlan,
+                    signal = sig
                 )
 
                 RsiMacdSubChart(
@@ -526,6 +593,10 @@ private fun SymbolDetailBody(
                     selectedLocalIdx = chartSelectedLocalIdx,
                     onSelectLocalIdx = { chartSelectedLocalIdx = it }
                 )
+
+                analysis.relativeStrength?.let { rs ->
+                    RelativeStrengthChart(rs = rs)
+                }
 
                 if (divergences.isNotEmpty()) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -569,17 +640,44 @@ private fun SymbolDetailBody(
                             sizeDp = 76.dp
                         )
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "برآیند سیگنال: ${sig.signalType.titleFa}",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = signalAccent
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "برآیند: ${sig.signalType.titleFa} (${sig.convictionGrade})",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = signalAccent
+                                )
+                                sig.historicalWinRatePct?.let { wr ->
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(ElectricCyan.copy(alpha = 0.14f))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "برد تاریخی ${TseFormatter.decimal(wr, 0)}٪",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = ElectricCyan
+                                        )
+                                    }
+                                }
+                            }
                             Text(
                                 text = "نسبت ریسک به ریوارد (R:R): ${TseFormatter.decimal(sig.riskRewardRatio, 2)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            sig.regimeAdjustedNote?.let { note ->
+                                Text(
+                                    text = note,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = fin.warning
+                                )
+                            }
                             if (s.lastUpdateDate.isNotBlank() || s.lastUpdateTime.isNotBlank()) {
                                 Text(
                                     text = "آخرین بروزرسانی TSETMC: ${s.lastUpdateDate} ${s.lastUpdateTime}",
@@ -587,6 +685,23 @@ private fun SymbolDetailBody(
                                     color = ElectricCyan
                                 )
                             }
+                        }
+                    }
+
+                    if (s.isFakeOrderBookSuspected) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(fin.bearishContainer)
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "هشدار عمق سفارش: دیوار خرید/فروش ناپایدار در لحظات اخیر محو شده (احتمال اردر فیک).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = fin.bearish,
+                                fontWeight = FontWeight.Medium
+                            )
                         }
                     }
 
@@ -640,6 +755,13 @@ private fun SymbolDetailBody(
                             DetailMetric("ارزش پله", TseFormatter.marketValueCompact(sizingPlan.positionValueRial), ElectricCyan)
                             DetailMetric("وزن پرتفوی", "${TseFormatter.decimal(sizingPlan.positionWeightPct, 1)}٪", fin.warning)
                             DetailMetric("سود خالص T1", TseFormatter.marketValueCompact(sizingPlan.expectedProfitT1Rial), fin.bullish)
+                        }
+                        if (sizingPlan.atrTrailingStopPrice > 0L) {
+                            Text(
+                                text = "حد ضرر متحرک (ATR Trailing): ${TseFormatter.price(sizingPlan.atrTrailingStopPrice)} ریال  •  خروج پله ۱ (۵۰٪): ${TseFormatter.price(sizingPlan.partialExitSharesT1)} سهم در T1  •  پله ۲ (تریلینگ): ${TseFormatter.price(sizingPlan.remainingSharesT2)} سهم تا T2",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ElectricCyan
+                            )
                         }
                         Text(
                             text = "${sizingPlan.feeLabelFa} • قیمت سر‌به‌سر فروش: ${TseFormatter.price(sizingPlan.breakEvenSellPrice)} ریال",
@@ -787,6 +909,53 @@ private fun SymbolDetailBody(
                             "ارزش بازار",
                             if (fund.marketCapRial > 0L) TseFormatter.marketValueCompact(fund.marketCapRial) else "--",
                             fin.warning
+                        )
+                    }
+
+                    // Macro Beta & Dividend / Codal Assembly summary
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(ElectricCyan.copy(alpha = 0.14f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "حساسیت کلان: ${s.macroBetaKind.titleFa}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ElectricCyan,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        analysis.dividendSummary?.estimatedDpsYieldPct?.let { yieldPct ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(fin.bullishContainer)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "بازده نقدی DPS ~${TseFormatter.decimal(yieldPct, 1)}٪",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = fin.bullish,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                    s.macroAlignmentNote?.let { note ->
+                        Text(text = note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    analysis.dividendSummary?.highlightLabelFa?.let { hl ->
+                        Text(
+                            text = hl,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (analysis.dividendSummary.hasHaltOrMaterialWarning) fin.warning else fin.bullish,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }

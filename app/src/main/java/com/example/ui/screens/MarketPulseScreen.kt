@@ -1,11 +1,15 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,13 +23,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.TableRows
+import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -35,7 +44,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,16 +69,34 @@ import com.example.model.MacroTicker
 import com.example.model.MarketOverview
 import com.example.model.SectorRotationStat
 import com.example.model.StockSnapshot
+import com.example.ui.components.ActiveFilterResetBanner
 import com.example.ui.components.ConnectionErrorCard
 import com.example.ui.components.DataSourceStatusBanner
+import com.example.ui.components.MarketDataGridHeader
+import com.example.ui.components.MarketDataGridRow
+import com.example.ui.components.MarketRegimeBannerCard
+import com.example.ui.components.MarketSortColumn
+import com.example.ui.components.MarketTreemapHeatmapCard
+import com.example.ui.components.PinnedQuickWatchlistBar
+import com.example.ui.components.ShimmerMarketLoadingView
 import com.example.ui.components.StockTickerCard
 import com.example.ui.components.TseFormatter
+import com.example.ui.components.pressBounceClickable
+import com.example.ui.components.responsiveCardGrid
+import com.example.ui.components.sortStocksForGrid
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
 import com.example.ui.viewmodel.MarketFilter
 import com.example.ui.viewmodel.MarketUiState
 
+private enum class MarketViewMode(val titleFa: String) {
+    CARDS("کارت‌ها"),
+    TREEMAP("نقشه حرارتی"),
+    TABLE("جدول حرفه‌ای")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MarketPulseScreen(
     marketState: MarketUiState,
@@ -83,42 +115,77 @@ fun MarketPulseScreen(
     onEnterSandbox: () -> Unit,
     onToggleWatchlist: (String) -> Unit,
     onOpenSymbol: (StockSnapshot) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenSettings: (() -> Unit)? = null,
+    pinnedCodes: Set<String> = emptySet(),
+    onTogglePin: (String) -> Unit = {}
 ) {
     when (marketState) {
         is MarketUiState.Loading -> {
-            Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CircularProgressIndicator(color = ElectricCyan)
-                    Text("در حال دریافت داده‌های لحظه‌ای بورس تهران...", style = MaterialTheme.typography.bodyMedium)
-                }
-            }
+            ShimmerMarketLoadingView(
+                statusLabel = "در حال دریافت داده‌های لحظه‌ای از همه تالارهای بورس تهران...",
+                modifier = modifier
+            )
         }
         is MarketUiState.Error -> {
             Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 ConnectionErrorCard(
                     errorMessage = marketState.message,
                     onRetryLive = onRetryLive,
-                    onEnterSandbox = onEnterSandbox
+                    onEnterSandbox = onEnterSandbox,
+                    onOpenSettings = onOpenSettings
                 )
             }
         }
         is MarketUiState.Ready -> {
-            LazyColumn(
-                modifier = modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            var viewMode by remember { mutableStateOf(MarketViewMode.CARDS) }
+            var sortColumn by remember { mutableStateOf(MarketSortColumn.SIGNAL_SCORE) }
+            var sortAscending by remember { mutableStateOf(false) }
+
+            val pinnedStocks = remember(marketState.stocks, pinnedCodes) {
+                marketState.stocks.filter { it.insCode in pinnedCodes }
+            }
+            val displayedStocks = remember(filteredStocks, viewMode, sortColumn, sortAscending) {
+                if (viewMode == MarketViewMode.TABLE) {
+                    sortStocksForGrid(filteredStocks, sortColumn, sortAscending)
+                } else {
+                    filteredStocks
+                }
+            }
+
+            PullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = onRefresh,
+                modifier = modifier.fillMaxSize()
             ) {
-                item(contentType = "status_banner") {
-                    val dateTimeStamp = listOf(marketState.overview.lastDateLabel, marketState.overview.lastUpdateTime)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" • ")
-                    DataSourceStatusBanner(
-                        sourceMode = marketState.sourceMode,
-                        lastTime = dateTimeStamp,
-                        isDeltaUpdate = marketState.isDeltaUpdate,
-                        sessionTitle = sessionStatus.tehranTimeLabel,
-                        onSwitchLive = onRetryLive
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val gridColumns = if (maxWidth >= 600.dp) 2 else 1
+
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        item(contentType = "status_banner") {
+                            val dateTimeStamp = listOf(marketState.overview.lastDateLabel, marketState.overview.lastUpdateTime)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" • ")
+                            DataSourceStatusBanner(
+                                sourceMode = marketState.sourceMode,
+                                lastTime = dateTimeStamp,
+                                isDeltaUpdate = marketState.isDeltaUpdate,
+                                sessionTitle = sessionStatus.tehranTimeLabel,
+                                connectionWarning = marketState.liveConnectionWarning,
+                                onSwitchLive = onRetryLive,
+                                onOpenSettings = onOpenSettings
+                            )
+                        }
+
+                item(contentType = "pinned_watch") {
+                    PinnedQuickWatchlistBar(
+                        pinnedStocks = pinnedStocks,
+                        onUnpin = onTogglePin,
+                        onOpenSymbol = onOpenSymbol
                     )
                 }
 
@@ -138,6 +205,12 @@ fun MarketPulseScreen(
                         isRefreshing = isRefreshing,
                         onRefresh = onRefresh
                     )
+                }
+
+                marketState.marketRegime?.let { regime ->
+                    item(contentType = "market_regime") {
+                        MarketRegimeBannerCard(regime = regime)
+                    }
                 }
 
                 if (marketState.sectors.isNotEmpty()) {
@@ -199,15 +272,66 @@ fun MarketPulseScreen(
                                 )
                             }
                         }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(MarketViewMode.entries) { mode ->
+                                val selected = mode == viewMode
+                                val modeIcon = when (mode) {
+                                    MarketViewMode.CARDS -> Icons.Outlined.ViewAgenda
+                                    MarketViewMode.TREEMAP -> Icons.Outlined.GridView
+                                    MarketViewMode.TABLE -> Icons.Outlined.TableRows
+                                }
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { viewMode = mode },
+                                    leadingIcon = {
+                                        Icon(modeIcon, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    },
+                                    label = { Text(mode.titleFa, style = MaterialTheme.typography.labelMedium) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = ElectricCyan.copy(alpha = 0.2f),
+                                        selectedLabelColor = ElectricCyan
+                                    ),
+                                    modifier = Modifier.testTag("view_mode_${mode.name.lowercase()}")
+                                )
+                            }
+                        }
+                        val hasActiveFilter = searchQuery.isNotBlank() ||
+                            activeFilter != MarketFilter.ALL ||
+                            selectedSector != null
+                        ActiveFilterResetBanner(
+                            visible = hasActiveFilter,
+                            summaryText = buildString {
+                                append("نمایش ${displayedStocks.size} نماد")
+                                if (activeFilter != MarketFilter.ALL) append(" • ${activeFilter.titleFa}")
+                                if (selectedSector != null) append(" • صنعت $selectedSector")
+                            },
+                            onReset = {
+                                onSearchChange("")
+                                onFilterSelect(MarketFilter.ALL)
+                                onSectorSelect(null)
+                            }
+                        )
                         Text(
-                            text = "نمادهای پایش‌شده: ${filteredStocks.size} نماد",
+                            text = "پایش زنده: ${displayedStocks.size} نماد (از کل ${marketState.stocks.size} نماد در همه تالارها)",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
-                if (filteredStocks.isEmpty()) {
+                if (viewMode == MarketViewMode.TREEMAP) {
+                    item(contentType = "treemap_heatmap") {
+                        MarketTreemapHeatmapCard(
+                            sectors = marketState.sectors,
+                            stocks = displayedStocks,
+                            selectedSector = selectedSector,
+                            onSelectSector = onSectorSelect,
+                            onOpenSymbol = onOpenSymbol
+                        )
+                    }
+                }
+
+                if (displayedStocks.isEmpty()) {
                     item {
                         Box(
                             modifier = Modifier
@@ -222,19 +346,54 @@ fun MarketPulseScreen(
                             )
                         }
                     }
-                } else {
+                } else if (viewMode == MarketViewMode.TABLE) {
+                    item(contentType = "grid_header") {
+                        MarketDataGridHeader(
+                            sortColumn = sortColumn,
+                            sortAscending = sortAscending,
+                            onSelectSort = { col ->
+                                if (sortColumn == col) {
+                                    sortAscending = !sortAscending
+                                } else {
+                                    sortColumn = col
+                                    sortAscending = (col == MarketSortColumn.SYMBOL || col == MarketSortColumn.PE_RATIO)
+                                }
+                            }
+                        )
+                    }
                     items(
-                        items = filteredStocks,
+                        items = displayedStocks,
                         key = { it.insCode },
-                        contentType = { "ticker_card" }
+                        contentType = { "grid_row" }
                     ) { stock ->
+                        MarketDataGridRow(
+                            stock = stock,
+                            isWatchlisted = stock.insCode in watchlistCodes,
+                            isPinned = stock.insCode in pinnedCodes,
+                            onToggleWatchlist = { onToggleWatchlist(stock.insCode) },
+                            onTogglePin = { onTogglePin(stock.insCode) },
+                            onClick = { onOpenSymbol(stock) }
+                        )
+                    }
+                } else {
+                    responsiveCardGrid(
+                        itemsList = displayedStocks,
+                        columns = gridColumns,
+                        keySelector = { it.insCode },
+                        contentTypeTag = "ticker_card"
+                    ) { stock, cardMod ->
                         StockTickerCard(
                             stock = stock,
                             isWatchlisted = stock.insCode in watchlistCodes,
                             onToggleWatchlist = { onToggleWatchlist(stock.insCode) },
-                            onClick = { onOpenSymbol(stock) }
+                            onClick = { onOpenSymbol(stock) },
+                            modifier = cardMod,
+                            isPinned = stock.insCode in pinnedCodes,
+                            onTogglePin = { onTogglePin(stock.insCode) }
                         )
                     }
+                }
+            }
                 }
             }
         }
@@ -253,11 +412,19 @@ private fun MarketHeroOverviewCard(
     val totalCount = (overview.advancersCount + overview.declinersCount).coerceAtLeast(1)
     val breadthRatio = overview.advancersCount.toFloat() / totalCount.toFloat()
 
+    val heroBorderBrush = Brush.linearGradient(
+        colors = listOf(
+            fin.cyanAccent.copy(alpha = 0.70f),
+            fin.indigoAccent.copy(alpha = 0.55f),
+            fin.violetAccent.copy(alpha = 0.65f)
+        )
+    )
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .border(1.dp, fin.border, RoundedCornerShape(20.dp))
+            .border(1.2.dp, heroBorderBrush, RoundedCornerShape(20.dp))
     ) {
         Image(
             painter = painterResource(id = R.drawable.img_market_hero),
@@ -270,10 +437,11 @@ private fun MarketHeroOverviewCard(
             modifier = Modifier
                 .matchParentSize()
                 .background(
-                    Brush.verticalGradient(
+                    Brush.linearGradient(
                         colors = listOf(
-                            Color(0xD8090D16),
-                            Color(0xEC090D16)
+                            Color(0xD6081229),
+                            Color(0xEA121F44),
+                            Color(0xE80A233A)
                         )
                     )
                 )
@@ -294,17 +462,20 @@ private fun MarketHeroOverviewCard(
                     Text(
                         text = overview.marketStateTitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = ElectricCyan
+                        color = fin.cyanAccent
                     )
                 }
                 IconButton(
                     onClick = onRefresh,
-                    modifier = Modifier.testTag("refresh_market_button")
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(fin.cyanAccent.copy(alpha = 0.14f))
+                        .testTag("refresh_market_button")
                 ) {
                     if (isRefreshing) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = ElectricCyan, strokeWidth = 2.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = fin.cyanAccent, strokeWidth = 2.dp)
                     } else {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "بروزرسانی بازار", tint = ElectricCyan)
+                        Icon(Icons.Outlined.Refresh, contentDescription = "بروزرسانی بازار", tint = fin.cyanAccent)
                     }
                 }
             }
@@ -320,6 +491,7 @@ private fun MarketHeroOverviewCard(
                     value = if (overview.totalIndex > 0.0) TseFormatter.price(overview.totalIndex) else "--",
                     changePct = if (overview.totalIndex > 0.0) TseFormatter.percent(overview.totalIndexChangePct) else "--",
                     isUp = totalUp,
+                    accentColor = fin.cyanAccent,
                     modifier = Modifier.weight(1f)
                 )
                 IndexTile(
@@ -327,6 +499,7 @@ private fun MarketHeroOverviewCard(
                     value = if (overview.equalWeightedIndex > 0.0) TseFormatter.price(overview.equalWeightedIndex) else "--",
                     changePct = if (overview.equalWeightedIndex > 0.0) TseFormatter.percent(overview.equalWeightedChangePct) else "--",
                     isUp = eqUp,
+                    accentColor = fin.violetAccent,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -379,19 +552,38 @@ private fun IndexTile(
     value: String,
     changePct: String,
     isUp: Boolean,
+    accentColor: Color,
     modifier: Modifier = Modifier
 ) {
     val fin = LocalFinancialColors.current
     val accent = if (isUp) fin.bullish else fin.bearish
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0x55172136))
-            .border(1.dp, Color(0x4438BDF8), RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        accentColor.copy(alpha = 0.22f),
+                        Color(0x7710192E)
+                    )
+                )
+            )
+            .border(1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
             .padding(10.dp)
     ) {
-        Text(text = title, style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
-        Spacer(modifier = Modifier.height(2.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(accentColor)
+            )
+            Text(text = title, style = MaterialTheme.typography.bodySmall, color = Color(0xFFCBD5E1))
+        }
+        Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = value,
             fontFamily = JetBrainsMonoFamily,
@@ -417,10 +609,17 @@ private fun MarketSessionStrip(sessionStatus: MarketSessionStatus) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, fin.border, RoundedCornerShape(10.dp))
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                Brush.horizontalGradient(
+                    colors = listOf(
+                        tint.copy(alpha = 0.16f),
+                        MaterialTheme.colorScheme.surface
+                    )
+                )
+            )
+            .border(1.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -428,6 +627,7 @@ private fun MarketSessionStrip(sessionStatus: MarketSessionStatus) {
         Text(
             text = sessionStatus.phase.titleFa,
             style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
             color = tint,
             modifier = Modifier.weight(1f)
         )
@@ -462,11 +662,12 @@ private fun SectorRotationSection(
                 Text(
                     text = "حذف فیلتر صنعت",
                     style = MaterialTheme.typography.labelMedium,
-                    color = ElectricCyan,
+                    color = fin.cyanAccent,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
+                        .background(fin.cyanAccent.copy(alpha = 0.12f))
                         .clickable { onSelectSector(null) }
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
                 )
             }
         }
@@ -478,15 +679,28 @@ private fun SectorRotationSection(
                 val netMT = sector.netSmartMoneyRial / 10_000_000.0
                 Column(
                     modifier = Modifier
-                        .width(148.dp)
+                        .width(150.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (isSelected) accent.copy(alpha = 0.2f) else accent.copy(alpha = 0.08f))
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    accent.copy(alpha = if (isSelected) 0.28f else 0.16f),
+                                    fin.indigoAccent.copy(alpha = if (isSelected) 0.16f else 0.06f)
+                                )
+                            )
+                        )
                         .border(
                             width = if (isSelected) 1.5.dp else 1.dp,
-                            color = if (isSelected) ElectricCyan else accent.copy(alpha = 0.4f),
+                            brush = Brush.linearGradient(
+                                colors = if (isSelected) {
+                                    listOf(fin.cyanAccent, fin.violetAccent)
+                                } else {
+                                    listOf(accent.copy(alpha = 0.48f), fin.indigoAccent.copy(alpha = 0.28f))
+                                }
+                            ),
                             shape = RoundedCornerShape(14.dp)
                         )
-                        .clickable { onSelectSector(sector.sectorName) }
+                        .pressBounceClickable { onSelectSector(if (isSelected) null else sector.sectorName) }
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
@@ -495,13 +709,20 @@ private fun SectorRotationSection(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "#${sector.rank}",
-                            fontFamily = JetBrainsMonoFamily,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = ElectricCyan
-                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(fin.cyanAccent.copy(alpha = 0.16f))
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = "#${sector.rank}",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = fin.cyanAccent
+                            )
+                        }
                         Text(
                             text = TseFormatter.percent(sector.avgChangePct),
                             fontFamily = JetBrainsMonoFamily,
@@ -548,13 +769,31 @@ private fun MacroMarketsStrip(tickers: List<MacroTicker>) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(tickers, key = { it.id }) { ticker ->
                 val isUp = ticker.changePct >= 0
-                val accent = if (isUp) fin.bullish else fin.bearish
+                val changeAccent = if (isUp) fin.bullish else fin.bearish
+                val catAccent = when {
+                    ticker.id.contains("geram", ignoreCase = true) ||
+                        ticker.id.contains("ons", ignoreCase = true) ||
+                        ticker.id.contains("gold", ignoreCase = true) ||
+                        ticker.id.contains("sekke", ignoreCase = true) -> fin.warning
+                    ticker.id.contains("dollar", ignoreCase = true) ||
+                        ticker.id.contains("usdt", ignoreCase = true) -> fin.cyanAccent
+                    ticker.id.contains("oil", ignoreCase = true) ||
+                        ticker.id.contains("brent", ignoreCase = true) -> fin.violetAccent
+                    else -> fin.mintAccent
+                }
                 Column(
                     modifier = Modifier
-                        .width(136.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+                        .width(140.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    catAccent.copy(alpha = 0.14f),
+                                    MaterialTheme.colorScheme.surface
+                                )
+                            )
+                        )
+                        .border(1.dp, catAccent.copy(alpha = 0.45f), RoundedCornerShape(13.dp))
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
@@ -574,7 +813,7 @@ private fun MacroMarketsStrip(tickers: List<MacroTicker>) {
                             fontFamily = JetBrainsMonoFamily,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = accent
+                            color = changeAccent
                         )
                     }
                     Text(
@@ -582,7 +821,7 @@ private fun MacroMarketsStrip(tickers: List<MacroTicker>) {
                         fontFamily = JetBrainsMonoFamily,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = ElectricCyan,
+                        color = catAccent,
                         maxLines = 1
                     )
                     Text(

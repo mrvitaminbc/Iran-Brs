@@ -226,6 +226,32 @@ class ExampleRobolectricTest {
 
         db.close()
     }
+
+    @Test
+    fun `pinned symbols persist with max 5 cap and chart snapshot sharer writes valid png to cache`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = UserPreferencesRepository(context)
+
+        val codes = listOf("1", "2", "3", "4", "5", "6")
+        codes.forEach { prefs.togglePinnedSymbol(it, maxPinned = 5) }
+        val pinned = prefs.pinnedCodes.first()
+        assertEquals(5, pinned.size)
+        assertTrue("6" in pinned)
+
+        prefs.togglePinnedSymbol("6", maxPinned = 5)
+        assertEquals(4, prefs.pinnedCodes.first().size)
+
+        val (rawItems, flows) = com.example.data.remote.OfflineSandboxMarketProvider.buildRawMarket()
+        val raw = rawItems.first()
+        val candles = com.example.data.remote.OfflineSandboxMarketProvider.buildHistoricalCandles(raw.insCode, raw.lastPrice)
+        val snap = com.example.domain.SignalAndRadarEngine.buildSnapshot(raw, flows[raw.insCode]!!, candles.takeLast(12).map { it.close })
+        val full = com.example.domain.SignalAndRadarEngine.evaluateFullAnalysis(snap, candles, isLiveDetailFetched = true)
+
+        val outFile = com.example.util.ChartSnapshotSharer.writeAnalysisPngToCache(context, full)
+        assertTrue(outFile.exists())
+        assertTrue(outFile.length() > 1_000L)
+        assertTrue(outFile.parentFile?.name == "shared_charts")
+    }
 }
 
 

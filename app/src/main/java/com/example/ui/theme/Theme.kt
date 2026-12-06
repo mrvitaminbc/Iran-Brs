@@ -20,7 +20,11 @@ data class FinancialColors(
     val warning: Color,
     val warningContainer: Color,
     val border: Color,
-    val cardElevated: Color
+    val cardElevated: Color,
+    val cyanAccent: Color = ElectricCyan,
+    val indigoAccent: Color = ElectricIndigo,
+    val violetAccent: Color = ElectricViolet,
+    val mintAccent: Color = MintTeal
 )
 
 val LocalFinancialColors = staticCompositionLocalOf {
@@ -32,23 +36,27 @@ val LocalFinancialColors = staticCompositionLocalOf {
         warning = AmberGold,
         warningContainer = AmberContainerDark,
         border = TerminalBorderDark,
-        cardElevated = TerminalSurfaceElevatedDark
+        cardElevated = TerminalSurfaceElevatedDark,
+        cyanAccent = ElectricCyan,
+        indigoAccent = ElectricIndigo,
+        violetAccent = ElectricViolet,
+        mintAccent = MintTeal
     )
 }
 
 private val DarkColorScheme = darkColorScheme(
     primary = ElectricCyan,
     onPrimary = TerminalBgDark,
-    primaryContainer = Color(0xFF0E2A47),
-    onPrimaryContainer = ElectricCyan,
-    secondary = BullishEmerald,
+    primaryContainer = Color(0xFF0E3052),
+    onPrimaryContainer = Color(0xFFBAE6FD),
+    secondary = MintTeal,
     onSecondary = TerminalBgDark,
     secondaryContainer = BullishContainerDark,
     onSecondaryContainer = BullishNeon,
-    tertiary = AmberGold,
-    onTertiary = TerminalBgDark,
-    tertiaryContainer = AmberContainerDark,
-    onTertiaryContainer = AmberGold,
+    tertiary = ElectricViolet,
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFF2E1650),
+    onTertiaryContainer = Color(0xFFE9D5FF),
     error = BearishCrimson,
     onError = Color.White,
     errorContainer = BearishContainerDark,
@@ -59,22 +67,28 @@ private val DarkColorScheme = darkColorScheme(
     onSurface = TextPrimaryDark,
     surfaceVariant = TerminalSurfaceElevatedDark,
     onSurfaceVariant = TextSecondaryDark,
-    outline = TerminalBorderDark
+    surfaceContainerLowest = TerminalBgDark,
+    surfaceContainerLow = Color(0xFF0B1222),
+    surfaceContainer = TerminalSurfaceDark,
+    surfaceContainerHigh = TerminalSurfaceHighDark,
+    surfaceContainerHighest = TerminalSurfaceHighestDark,
+    outline = TerminalBorderDark,
+    outlineVariant = Color(0xFF1D2C4D)
 )
 
 private val LightColorScheme = lightColorScheme(
     primary = Color(0xFF0284C7),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE0F2FE),
+    primaryContainer = Color(0xFFD9F1FF),
     onPrimaryContainer = Color(0xFF075985),
-    secondary = BullishEmerald,
+    secondary = Color(0xFF0D9488),
     onSecondary = Color.White,
     secondaryContainer = BullishContainerLight,
     onSecondaryContainer = Color(0xFF065F46),
-    tertiary = Color(0xFFD97706),
+    tertiary = Color(0xFF7C3AED),
     onTertiary = Color.White,
-    tertiaryContainer = AmberContainerLight,
-    onTertiaryContainer = Color(0xFF92400E),
+    tertiaryContainer = Color(0xFFEDE9FE),
+    onTertiaryContainer = Color(0xFF5B21B6),
     error = BearishCrimson,
     onError = Color.White,
     errorContainer = BearishContainerLight,
@@ -85,7 +99,13 @@ private val LightColorScheme = lightColorScheme(
     onSurface = TextPrimaryLight,
     surfaceVariant = TerminalSurfaceElevatedLight,
     onSurfaceVariant = TextSecondaryLight,
-    outline = TerminalBorderLight
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = TerminalSurfaceLowLight,
+    surfaceContainer = Color(0xFFF0F6FE),
+    surfaceContainerHigh = TerminalSurfaceElevatedLight,
+    surfaceContainerHighest = TerminalSurfaceHighLight,
+    outline = TerminalBorderLight,
+    outlineVariant = Color(0xFFDCE6F4)
 )
 
 val TerminalShapes = Shapes(
@@ -111,7 +131,11 @@ fun TseSignalTheme(
             warning = AmberGold,
             warningContainer = AmberContainerDark,
             border = TerminalBorderDark,
-            cardElevated = TerminalSurfaceElevatedDark
+            cardElevated = TerminalSurfaceElevatedDark,
+            cyanAccent = ElectricCyan,
+            indigoAccent = ElectricIndigo,
+            violetAccent = ElectricViolet,
+            mintAccent = MintTeal
         )
     } else {
         FinancialColors(
@@ -122,7 +146,11 @@ fun TseSignalTheme(
             warning = Color(0xFFD97706),
             warningContainer = AmberContainerLight,
             border = TerminalBorderLight,
-            cardElevated = TerminalSurfaceElevatedLight
+            cardElevated = TerminalSurfaceElevatedLight,
+            cyanAccent = Color(0xFF0284C7),
+            indigoAccent = Color(0xFF4F46E5),
+            violetAccent = Color(0xFF7C3AED),
+            mintAccent = Color(0xFF0D9488)
         )
     }
 

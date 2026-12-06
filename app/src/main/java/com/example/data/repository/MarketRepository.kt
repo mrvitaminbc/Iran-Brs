@@ -27,9 +27,11 @@ import com.example.model.MacroTicker
 import com.example.model.MarketBoard
 import com.example.model.MarketNewsItem
 import com.example.model.MarketOverview
+import com.example.model.MarketRegimeAssessment
 import com.example.model.MultiDayFlowSummary
 import com.example.model.NewsSourceKind
 import com.example.model.OptionContractItem
+import com.example.model.OptionKind
 import com.example.model.OptionsMarketSummary
 import com.example.model.OrderBookLevel
 import com.example.model.PreNewsAnomaly
@@ -45,11 +47,17 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import com.example.model.CustomApiConfig
+import com.example.model.CustomApiMode
+import com.example.model.CustomApiTestState
+import com.example.model.CustomApiUrlHelper
+import okhttp3.Request
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 
 enum class DataSourceMode {
     LIVE_TSETMC,
+    CUSTOM_API,
     OFFLINE_SANDBOX
 }
 
@@ -63,7 +71,8 @@ data class MarketFeedBundle(
     val optionsSummary: OptionsMarketSummary = OptionsAndEtfAnalyzer.summarizeOptions(emptyList()),
     val blockTrades: List<BlockTradeItem> = emptyList(),
     val sourceMode: DataSourceMode,
-    val isDeltaUpdate: Boolean = false
+    val isDeltaUpdate: Boolean = false,
+    val marketRegime: MarketRegimeAssessment? = null
 )
 
 private data class FlagshipMeta(
@@ -75,9 +84,16 @@ private data class FlagshipMeta(
 )
 
 class MarketRepository(
-    private val api: TsetmcApiService = TsetmcApiService.create(),
+    customApi: TsetmcApiService? = null,
     private val cacheDao: MarketCacheDao? = null
 ) {
+    @Volatile
+    private var activeCustomApiConfig: CustomApiConfig = CustomApiConfig()
+
+    private val api: TsetmcApiService = customApi ?: TsetmcApiService.create { activeCustomApiConfig }
+    private val directHttpClient by lazy { TsetmcApiService.createBaseHttpClient() }
+    private val tsetmcCdnSemaphore = Semaphore(3)
+
     private val cachedSparklines = HashMap<String, MutableList<Double>>()
     private val liveMarketCache = ConcurrentHashMap<String, RawMarketItem>()
     private val previousOrderBooks = ConcurrentHashMap<String, List<OrderBookLevel>>()
@@ -96,6 +112,136 @@ class MarketRepository(
     private var cachedOptions: List<OptionContractItem> = emptyList()
     @Volatile
     private var lastAuxFetchMillis: Long = 0L
+    @Volatile
+    private var latestMarketRegime: MarketRegimeAssessment? = null
+
+    fun updateCustomApiConfig(config: CustomApiConfig) {
+        if (config != activeCustomApiConfig) {
+            activeCustomApiConfig = config
+            liveMarketCache.clear()
+            lastWatchRefId = 0L
+            lastWatchHEven = 0
+            refreshCounter = 0
+        }
+    }
+
+    suspend fun testCustomApiConnection(config: CustomApiConfig): CustomApiTestState = withContext(Dispatchers.IO) {
+        val targetUrl = when (config.mode) {
+            CustomApiMode.OFFICIAL_TSETMC -> {
+                "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&paperTypes%5B0%5D=1&showTraded=false&withBestLimits=false&hEven=0&RefID=0"
+            }
+            CustomApiMode.TSETMC_PROXY_BASE -> {
+                if (!CustomApiUrlHelper.isValidHttpUrl(config.url)) {
+                    return@withContext CustomApiTestState.Failure(
+                        message = "آدرس پروکسی/آینه معتبر نیست. آدرس باید با http:// یا https:// شروع شود."
+                    )
+                }
+                val rewritten = CustomApiUrlHelper.buildProxyTargetUrl(
+                    "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&paperTypes%5B0%5D=1&showTraded=false&withBestLimits=false&hEven=0&RefID=0",
+                    config.url
+                ) ?: return@withContext CustomApiTestState.Failure(message = "ساختار آدرس پروکسی نامعتبر است.")
+                CustomApiUrlHelper.appendAuthQueryParam(rewritten, config)
+            }
+            CustomApiMode.DIRECT_JSON_FEED -> {
+                if (!CustomApiUrlHelper.isValidHttpUrl(config.url)) {
+                    return@withContext CustomApiTestState.Failure(
+                        message = "آدرس API معتبر نیست. لینک کامل HTTP/HTTPS را وارد کنید."
+                    )
+                }
+                CustomApiUrlHelper.appendAuthQueryParam(config.url.trim(), config)
+            }
+        }
+
+        val startNs = System.nanoTime()
+        val primaryOutcome = runCatching {
+            val reqBuilder = Request.Builder()
+                .url(targetUrl)
+                .header(
+                    "User-Agent",
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
+                )
+                .header("Accept", "application/json, text/plain, */*")
+                .header("Accept-Language", "fa-IR,fa;q=0.9,en;q=0.8")
+                .header("Cache-Control", "no-cache")
+            if (config.mode != CustomApiMode.OFFICIAL_TSETMC) {
+                CustomApiUrlHelper.buildAuthHeader(config)?.let { (k, v) ->
+                    reqBuilder.header(k, v)
+                }
+            } else {
+                reqBuilder
+                    .header("Referer", "https://tsetmc.com/")
+                    .header("Origin", "https://tsetmc.com")
+            }
+
+            directHttpClient.newCall(reqBuilder.build()).execute().use { response ->
+                val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val hint = when (response.code) {
+                        403 -> "دسترسی مسدود شد (HTTP 403). در صورت اتصال از خارج ایران از پروکسی/API شخصی استفاده کنید."
+                        429 -> "محدودیت نرخ درخواست (HTTP 429). چند ثانیه بعد مجدداً تست کنید."
+                        else -> "سرور کد خطای HTTP ${response.code} را برگرداند."
+                    }
+                    return@use CustomApiTestState.Failure(
+                        statusCode = response.code,
+                        latencyMs = elapsedMs,
+                        message = hint
+                    )
+                }
+                val parsed = runCatching { TsetmcJsonParser.parseFlexibleCustomMarketJson(body) }.getOrNull()
+                val items = parsed?.items.orEmpty()
+                if (items.isEmpty()) {
+                    return@use CustomApiTestState.Failure(
+                        statusCode = response.code,
+                        latencyMs = elapsedMs,
+                        message = "اتصال برقرار شد اما هیچ نماد معتبری در خروجی JSON شناسایی نشد. کلیدهایی مانند symbol/lVal18AFC و lastPrice/pDrCotVal را بررسی کنید."
+                    )
+                }
+                val sampleSymbols = items.take(5).map { it.symbol }
+                CustomApiTestState.Success(
+                    statusCode = response.code,
+                    latencyMs = elapsedMs,
+                    parsedSymbolsCount = items.size,
+                    sampleSymbols = sampleSymbols,
+                    message = "اتصال موفق! ${items.size} نماد در ${elapsedMs} میلی‌ثانیه دریافت و پارس شد."
+                )
+            }
+        }.getOrElse { err ->
+            val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+            CustomApiTestState.Failure(
+                statusCode = null,
+                latencyMs = elapsedMs,
+                message = "خطا در برقراری ارتباط: ${TsetmcApiService.describeThrowable(err)}"
+            )
+        }
+
+        if (primaryOutcome is CustomApiTestState.Failure && config.mode == CustomApiMode.OFFICIAL_TSETMC) {
+            val fallbackStart = System.nanoTime()
+            val mirrorOutcome = runCatching {
+                val mirrorReq = Request.Builder()
+                    .url("https://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0")
+                    .header("Referer", "https://old.tsetmc.com/")
+                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/133.0.0.0 Safari/537.36")
+                    .build()
+                directHttpClient.newCall(mirrorReq).execute().use { resp ->
+                    val elapsedMs = ((System.nanoTime() - fallbackStart) / 1_000_000L).coerceAtLeast(1L)
+                    if (!resp.isSuccessful) return@use null
+                    val body = resp.body?.string().orEmpty()
+                    val items = TsetmcJsonParser.parseMarketWatchInitText(body)
+                    if (items.isEmpty()) return@use null
+                    CustomApiTestState.Success(
+                        statusCode = resp.code,
+                        latencyMs = elapsedMs,
+                        parsedSymbolsCount = items.size,
+                        sampleSymbols = items.take(5).map { it.symbol },
+                        message = "اتصال موفق از سرور پشتیبان (old.tsetmc.com)! ${items.size} نماد در ${elapsedMs} میلی‌ثانیه دریافت شد."
+                    )
+                }
+            }.getOrNull()
+            if (mirrorOutcome != null) return@withContext mirrorOutcome
+        }
+        primaryOutcome
+    }
 
     private val flagshipRoster = listOf(
         FlagshipMeta("46348559193224090", "فولاد", "فولاد مبارکه اصفهان", "فلزات اساسی", MarketBoard.BOURSE),
@@ -180,28 +326,32 @@ class MarketRepository(
             )
         }
         val (sectorEnriched, sectorStats) = SignalAndRadarEngine.applySectorRotationEnrichment(snapshots)
+        val cachedOverviewObj = MarketOverview(
+            totalIndex = cachedOverview.totalIndex,
+            totalIndexChange = cachedOverview.totalIndexChange,
+            totalIndexChangePct = cachedOverview.totalIndexChangePct,
+            equalWeightedIndex = cachedOverview.equalWeightedIndex,
+            equalWeightedChange = cachedOverview.equalWeightedChange,
+            equalWeightedChangePct = cachedOverview.equalWeightedChangePct,
+            totalTrades = cachedOverview.totalTrades,
+            totalVolume = cachedOverview.totalVolume,
+            totalValueRial = cachedOverview.totalValueRial,
+            marketStateTitle = "${cachedOverview.marketStateTitle} (حافظه فوری)",
+            lastUpdateTime = cachedOverview.lastUpdateTime,
+            lastDateLabel = cachedOverview.lastDateLabel,
+            advancersCount = cachedOverview.advancersCount,
+            declinersCount = cachedOverview.declinersCount,
+            netMarketIndividualFlowRial = cachedOverview.netMarketIndividualFlowRial
+        )
+        val regime = SignalAndRadarEngine.evaluateMarketRegime(cachedOverviewObj, sectorEnriched)
+        latestMarketRegime = regime
         MarketFeedBundle(
-            overview = MarketOverview(
-                totalIndex = cachedOverview.totalIndex,
-                totalIndexChange = cachedOverview.totalIndexChange,
-                totalIndexChangePct = cachedOverview.totalIndexChangePct,
-                equalWeightedIndex = cachedOverview.equalWeightedIndex,
-                equalWeightedChange = cachedOverview.equalWeightedChange,
-                equalWeightedChangePct = cachedOverview.equalWeightedChangePct,
-                totalTrades = cachedOverview.totalTrades,
-                totalVolume = cachedOverview.totalVolume,
-                totalValueRial = cachedOverview.totalValueRial,
-                marketStateTitle = "${cachedOverview.marketStateTitle} (حافظه فوری)",
-                lastUpdateTime = cachedOverview.lastUpdateTime,
-                lastDateLabel = cachedOverview.lastDateLabel,
-                advancersCount = cachedOverview.advancersCount,
-                declinersCount = cachedOverview.declinersCount,
-                netMarketIndividualFlowRial = cachedOverview.netMarketIndividualFlowRial
-            ),
+            overview = cachedOverviewObj,
             stocks = sectorEnriched,
             sectors = sectorStats,
             sourceMode = DataSourceMode.LIVE_TSETMC,
-            isDeltaUpdate = false
+            isDeltaUpdate = false,
+            marketRegime = regime
         )
     }
 
@@ -343,25 +493,27 @@ class MarketRepository(
 
         val baseSnapshots = rawItems
             .asSequence()
-            .filter { it.lastPrice > 0L || it.closingPrice > 0L }
+            .filter { it.lastPrice > 0L || it.closingPrice > 0L || it.yesterdayPrice > 0L }
             .map { raw ->
+                val effectiveLast = if (raw.lastPrice > 0L) raw.lastPrice else raw.yesterdayPrice
+                val effectiveClosing = if (raw.closingPrice > 0L) raw.closingPrice else effectiveLast
                 val cached = cachedMap[raw.insCode]
-                val enrichedRaw = if (cached != null) {
-                    raw.copy(
-                        eps = raw.eps ?: cached.eps,
-                        sectorPe = raw.sectorPe ?: cached.sectorPe,
-                        totalShares = if (raw.totalShares > 0L) raw.totalShares else cached.totalShares,
-                        baseVolume = if (raw.baseVolume > 0L) raw.baseVolume else cached.baseVolume
-                    )
-                } else raw
+                val enrichedRaw = raw.copy(
+                    lastPrice = effectiveLast,
+                    closingPrice = effectiveClosing,
+                    eps = raw.eps ?: cached?.eps,
+                    sectorPe = raw.sectorPe ?: cached?.sectorPe,
+                    totalShares = if (raw.totalShares > 0L) raw.totalShares else cached?.totalShares ?: 0L,
+                    baseVolume = if (raw.baseVolume > 0L) raw.baseVolume else cached?.baseVolume ?: 0L
+                )
 
                 val flow = flows[raw.insCode] ?: ClientTypeFlow()
                 val multiDaySummary = recentFlowMap[raw.insCode]?.let { buildMultiDaySummaryFromHistory(it) }
                 val spark = updateSparkline(
                     raw.insCode,
                     raw.yesterdayPrice.toDouble(),
-                    raw.closingPrice.toDouble(),
-                    raw.lastPrice.toDouble()
+                    effectiveClosing.toDouble(),
+                    effectiveLast.toDouble()
                 )
                 val prevBook = previousOrderBooks[raw.insCode] ?: emptyList()
                 val snap = SignalAndRadarEngine.buildSnapshot(
@@ -386,31 +538,45 @@ class MarketRepository(
             throw IllegalStateException("نماد فعالی با قیمت معتبر از سرور بورس دریافت نشد (پاسخ سرور خالی بود).")
         }
 
-        val (sectorEnrichedStocks, sectorStats) = SignalAndRadarEngine.applySectorRotationEnrichment(baseSnapshots)
         val rawNews = fetchMarketRawNews(forceRefresh = refreshCounter == 1)
         val (etfNavs, macroTickers, optionContracts, wholesaleItems) = fetchAuxMarketStreams(forceRefresh = refreshCounter == 1)
 
+        // Ensure every live option contract is also represented as a searchable/clickable StockSnapshot
+        val baseInsSet = baseSnapshots.mapTo(HashSet()) { it.insCode }
+        val extraOptionSnapshots = optionContracts
+            .filter { it.insCode !in baseInsSet }
+            .map { opt ->
+                optionContractToSnapshot(opt, flows[opt.insCode] ?: ClientTypeFlow())
+            }
+        val combinedSnapshots = (baseSnapshots + extraOptionSnapshots).sortedByDescending { it.valueRial }
+
+        val (sectorEnrichedStocks, sectorStats) = SignalAndRadarEngine.applySectorRotationEnrichment(combinedSnapshots)
         val newsItems = MarketNewsParser.enrichAndMatchNews(rawNews, sectorEnrichedStocks)
         val newsEnrichedStocks = SignalAndRadarEngine.applyNewsAndConvictionEnrichment(sectorEnrichedStocks, newsItems)
-        val finalStocks = OptionsAndEtfAnalyzer.applyEtfNavEnrichment(newsEnrichedStocks, etfNavs)
-        val preNewsAnomalies = SignalAndRadarEngine.detectPreNewsAnomalies(finalStocks, newsItems)
-        val optionsSummary = OptionsAndEtfAnalyzer.summarizeOptions(optionContracts)
-        val blockTrades = ProMarketFeedParser.extractBlockTrades(rawItems, wholesaleItems)
+        val etfEnriched = OptionsAndEtfAnalyzer.applyEtfNavEnrichment(newsEnrichedStocks, etfNavs)
+        val macroEnriched = SignalAndRadarEngine.applyMacroBetaEnrichment(etfEnriched, macroTickers)
 
-        val advancers = finalStocks.count { it.lastChangePct > 0.0 }
-        val decliners = finalStocks.count { it.lastChangePct < 0.0 }
-        val netMarketFlow = finalStocks.sumOf { it.clientFlow.netIndividualMoneyRial }
+        val advancers = macroEnriched.count { it.lastChangePct > 0.0 }
+        val decliners = macroEnriched.count { it.lastChangePct < 0.0 }
+        val netMarketFlow = macroEnriched.sumOf { it.clientFlow.netIndividualMoneyRial }
 
         val enrichedOverview = overview.copy(
             advancersCount = advancers,
             declinersCount = decliners,
             netMarketIndividualFlowRial = netMarketFlow
         )
+        val marketRegime = SignalAndRadarEngine.evaluateMarketRegime(enrichedOverview, macroEnriched)
+        latestMarketRegime = marketRegime
+        val finalStocks = SignalAndRadarEngine.applyMarketRegimeAdjustment(macroEnriched, marketRegime)
+        val preNewsAnomalies = SignalAndRadarEngine.detectPreNewsAnomalies(finalStocks, newsItems)
+        val mergedOptionContracts = mergeOptionsFromStocks(optionContracts, finalStocks)
+        val optionsSummary = OptionsAndEtfAnalyzer.summarizeOptions(mergedOptionContracts)
+        val blockTrades = ProMarketFeedParser.extractBlockTrades(rawItems, wholesaleItems)
 
         // Persist static fundamentals, daily flow history, and latest snapshot cache for instant startup
         runCatching {
             if (cacheDao != null) {
-                val entities = rawItems.take(80).mapNotNull { item ->
+                val entities = rawItems.take(1800).mapNotNull { item ->
                     val existing = cachedMap[item.insCode]
                     if (existing != null && nowMillis - existing.updatedAtMillis < 3_600_000L && existing.eps != null) {
                         null
@@ -437,7 +603,7 @@ class MarketRepository(
                     cacheDao.upsertSymbolInfos(entities)
                 }
 
-                val topCachedSnapshots = finalStocks.take(120).map { s ->
+                val topCachedSnapshots = finalStocks.take(1800).map { s ->
                     CachedMarketSnapshotEntity(
                         insCode = s.insCode,
                         isin = s.isin,
@@ -496,7 +662,7 @@ class MarketRepository(
                         updatedAtMillis = nowMillis
                     )
                 )
-                val flowEntities = finalStocks.take(120).map { s ->
+                val flowEntities = finalStocks.take(400).map { s ->
                     CachedFlowHistoryEntity(
                         insCode = s.insCode,
                         dateInt = todayDateInt,
@@ -509,7 +675,7 @@ class MarketRepository(
                 cacheDao.pruneOldFlowHistory(todayDateInt - 14)
 
                 val (bucketInt, bucketLabel) = MarketClock.currentTehranIntradayBucket(nowMillis)
-                val intradayEntities = finalStocks.take(120).map { s ->
+                val intradayEntities = finalStocks.take(400).map { s ->
                     CachedIntradayFlowEntity(
                         insCode = s.insCode,
                         dateInt = todayDateInt,
@@ -536,8 +702,9 @@ class MarketRepository(
             macroTickers = macroTickers,
             optionsSummary = optionsSummary,
             blockTrades = blockTrades,
-            sourceMode = DataSourceMode.LIVE_TSETMC,
-            isDeltaUpdate = wasDelta
+            sourceMode = if (activeCustomApiConfig.isCustomActive) DataSourceMode.CUSTOM_API else DataSourceMode.LIVE_TSETMC,
+            isDeltaUpdate = wasDelta,
+            marketRegime = marketRegime
         )
     }
 
@@ -550,27 +717,45 @@ class MarketRepository(
 
     private suspend fun fetchAuxMarketStreams(forceRefresh: Boolean): AuxStreamResult = coroutineScope {
         val now = System.currentTimeMillis()
-        if (!forceRefresh && (now - lastAuxFetchMillis) < 90_000L && cachedMacroTickers.isNotEmpty()) {
+        if (!forceRefresh && (now - lastAuxFetchMillis) < 90_000L && cachedMacroTickers.isNotEmpty() && cachedOptions.isNotEmpty()) {
             return@coroutineScope AuxStreamResult(cachedEtfNavs, cachedMacroTickers, cachedOptions, emptyList())
         }
 
-        val etfDef = async {
-            runCatching { ProMarketFeedParser.parseEtfNavList(api.getFunds(0).string()) }.getOrDefault(emptyMap())
+        val etfDefs = listOf(0, 1, 2).map { fundType ->
+            async {
+                tsetmcCdnSemaphore.withPermit {
+                    runCatching { ProMarketFeedParser.parseEtfNavList(api.getFunds(fundType).string()) }
+                        .getOrDefault(emptyMap())
+                }
+            }
         }
-        val optDef = async {
-            runCatching { ProMarketFeedParser.parseOptionsMarketWatch(api.getOptionMarketWatch(1).string()) }
-                .getOrDefault(emptyList())
+        val optFlowDefs = listOf(0, 1, 2, 4).map { flowId ->
+            async {
+                tsetmcCdnSemaphore.withPermit {
+                    runCatching { ProMarketFeedParser.parseOptionsMarketWatch(api.getOptionMarketWatch(flowId).string()) }
+                        .getOrDefault(emptyList())
+                }
+            }
         }
-        val optFaraDef = async {
-            runCatching { ProMarketFeedParser.parseOptionsMarketWatch(api.getOptionMarketWatch(2).string()) }
-                .getOrDefault(emptyList())
+        val optMarketWatchDef = async {
+            tsetmcCdnSemaphore.withPermit {
+                runCatching {
+                    val json = api.getMarketWatchUrl(
+                        "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&paperTypes%5B0%5D=8&showTraded=false&withBestLimits=false&hEven=0&RefID=0"
+                    ).string()
+                    ProMarketFeedParser.parseOptionsMarketWatch(json)
+                }.getOrDefault(emptyList())
+            }
         }
         val wholesaleDef = async {
-            runCatching {
-                TsetmcJsonParser.parseMarketWatch(
-                    api.getMarketWatchUrl("https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=4&industrialGroup=&showTraded=false&withBestLimits=false&hEven=0&RefID=0").string()
-                )
-            }.getOrDefault(emptyList())
+            tsetmcCdnSemaphore.withPermit {
+                runCatching {
+                    TsetmcJsonParser.parseMarketWatch(
+                        api.getMarketWatchUrl("https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=4&industrialGroup=&showTraded=false&withBestLimits=false&hEven=0&RefID=0").string(),
+                        defaultBoardFlow = 4
+                    )
+                }.getOrDefault(emptyList())
+            }
         }
         val tgjuDef = async {
             ProMarketFeedParser.fetchExternalJsonBlocking("https://call.tgju.org/ajax.json")
@@ -593,10 +778,13 @@ class MarketRepository(
                 ?.let { ProMarketFeedParser.parseYahooCommodityChart(it, "copper_com", "مس جهانی", "دلار/پوند") }
         }
 
-        val etfMap = etfDef.await()
+        val etfMap = LinkedHashMap<String, EtfNavInfo>()
+        etfDefs.awaitAll().forEach { etfMap.putAll(it) }
         if (etfMap.isNotEmpty()) cachedEtfNavs = etfMap
 
-        val mergedOptions = (optDef.await() + optFaraDef.await()).distinctBy { it.insCode }
+        val mergedOptions = (optFlowDefs.awaitAll().flatten() + optMarketWatchDef.await())
+            .distinctBy { it.insCode }
+            .sortedWith(compareByDescending<OptionContractItem> { it.valueRial }.thenByDescending { it.openInterest }.thenByDescending { it.volume })
         if (mergedOptions.isNotEmpty()) cachedOptions = mergedOptions
 
         val tgju = tgjuDef.await()
@@ -678,49 +866,62 @@ class MarketRepository(
         val wasDelta: Boolean
     )
 
+    private suspend fun fetchFromDirectCustomJsonFeed(config: CustomApiConfig): LiveFetchPayload {
+        if (!CustomApiUrlHelper.isValidHttpUrl(config.url)) {
+            throw IllegalStateException("آدرس API شخصی معتبر نیست. لطفاً در بخش تنظیمات لینک صحیح را وارد کنید.")
+        }
+        val requestUrl = CustomApiUrlHelper.appendAuthQueryParam(config.url.trim(), config)
+        val reqBuilder = Request.Builder()
+            .url(requestUrl)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Accept-Language", "fa-IR,fa;q=0.9,en;q=0.8")
+            .header("Cache-Control", "no-cache")
+        CustomApiUrlHelper.buildAuthHeader(config)?.let { (k, v) ->
+            reqBuilder.header(k, v)
+        }
+        val bodyStr = directHttpClient.newCall(reqBuilder.build()).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IllegalStateException("خطای API شخصی: کد HTTP ${response.code}")
+            }
+            response.body?.string().orEmpty()
+        }
+        val batch = runCatching { TsetmcJsonParser.parseFlexibleCustomMarketJson(bodyStr) }
+            .getOrElse { err ->
+                throw IllegalStateException("فرمت JSON دریافتی از API شخصی معتبر نیست: ${err.localizedMessage}")
+            }
+        val validItems = batch.items.filter { it.lastPrice > 0L || it.closingPrice > 0L || it.yesterdayPrice > 0L }
+        if (validItems.isEmpty()) {
+            throw IllegalStateException("هیچ نمادی با قیمت معتبر در خروجی API شخصی یافت نشد.")
+        }
+        liveMarketCache.clear()
+        validItems.forEach { liveMarketCache[it.insCode] = it }
+        val label = config.displayName.ifBlank { "API شخصی / عمومی" }
+        val overview = TsetmcJsonParser.buildOverviewFromCustomJson(bodyStr, validItems, label)
+        return LiveFetchPayload(
+            items = validItems,
+            flows = emptyMap(),
+            overview = overview,
+            wasDelta = false
+        )
+    }
+
     private suspend fun fetchLiveFromTsetmcCdn(
         cachedInfoMap: Map<String, CachedSymbolInfoEntity>
     ): LiveFetchPayload = coroutineScope {
+        val currentCustomCfg = activeCustomApiConfig
+        if (currentCustomCfg.mode == CustomApiMode.DIRECT_JSON_FEED) {
+            return@coroutineScope fetchFromDirectCustomJsonFeed(currentCustomCfg)
+        }
+
         refreshCounter++
-        val canUseDelta = liveMarketCache.size >= 30 && lastWatchHEven > 0 && (refreshCounter % 5 != 0)
+        val canUseDelta = liveMarketCache.size >= 300 && lastWatchHEven > 0 && (refreshCounter % 5 != 0)
         val reqHEven = if (canUseDelta) lastWatchHEven else 0
         val reqRefId = if (canUseDelta) lastWatchRefId else 0L
 
-        val watchAllDef = async {
-            runCatching {
-                api.getMarketWatchUrl(
-                    "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&paperTypes%5B0%5D=1&paperTypes%5B1%5D=2&paperTypes%5B2%5D=3&paperTypes%5B3%5D=4&paperTypes%5B4%5D=5&paperTypes%5B5%5D=6&paperTypes%5B6%5D=7&paperTypes%5B7%5D=8&paperTypes%5B8%5D=9&showTraded=false&withBestLimits=true&hEven=$reqHEven&RefID=$reqRefId"
-                ).string()
-            }
-        }
-        val watchBourseDef = async {
-            if (canUseDelta) Result.success("")
-            else runCatching {
-                api.getMarketWatchUrl(
-                    "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=1&industrialGroup=&showTraded=false&withBestLimits=true&hEven=0&RefID=0"
-                ).string()
-            }
-        }
-        val watchFaraDef = async {
-            if (canUseDelta) Result.success("")
-            else runCatching {
-                api.getMarketWatchUrl(
-                    "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=2&industrialGroup=&showTraded=false&withBestLimits=true&hEven=0&RefID=0"
-                ).string()
-            }
-        }
-        val flowDeferred = async {
-            runCatching { api.getClientTypeAll().string() }
-        }
-        val bourseOvDeferred = async {
-            runCatching { api.getMarketOverview(1).string() }
-        }
-        val faraOvDeferred = async {
-            runCatching { api.getMarketOverview(2).string() }
-        }
-        val indexesDeferred = async {
-            runCatching { api.getSelectedIndexes().string() }
-        }
+        // Canonical valid TSETMC paperTypes: 1=Equity, 2=Rights, 3=Sukuk/Debt, 4=ETF, 6=Commodity/Energy, 8=Options
+        val validPaperTypes = listOf(1, 2, 3, 4, 6, 8)
+            .mapIndexed { idx, pType -> "paperTypes%5B$idx%5D=$pType" }
+            .joinToString("&")
 
         val mergedMap = LinkedHashMap<String, RawMarketItem>()
         if (canUseDelta) {
@@ -729,7 +930,7 @@ class MarketRepository(
 
         fun ingest(items: List<RawMarketItem>, overwrite: Boolean = false) {
             items.forEach { item ->
-                if (item.lastPrice > 0L || item.closingPrice > 0L) {
+                if (item.lastPrice > 0L || item.closingPrice > 0L || item.yesterdayPrice > 0L) {
                     if (overwrite) {
                         mergedMap[item.insCode] = item
                     } else {
@@ -739,50 +940,138 @@ class MarketRepository(
             }
         }
 
+        var lastDiagnosticError: String? = null
         var deltaApplied = false
-        listOf(watchAllDef.await(), watchBourseDef.await(), watchFaraDef.await()).forEach { res ->
-            val rawStr = res.getOrNull().orEmpty()
-            if (rawStr.isNotBlank()) {
-                runCatching { TsetmcJsonParser.parseMarketWatchWithMeta(rawStr) }.getOrNull()?.let { batch ->
-                    if (batch.items.isNotEmpty()) {
-                        ingest(batch.items, overwrite = canUseDelta)
-                        if (canUseDelta) deltaApplied = true
-                        if (batch.refId > 0L) lastWatchRefId = batch.refId
-                        if (batch.maxHEven > 0) lastWatchHEven = batch.maxHEven
+
+        suspend fun fetchWatchUrlSafely(url: String, defaultFlow: Int = 0, overwriteOnDelta: Boolean = false): Boolean {
+            return tsetmcCdnSemaphore.withPermit {
+                val res = runCatching { api.getMarketWatchUrl(url).string() }
+                res.onFailure { err ->
+                    lastDiagnosticError = TsetmcApiService.describeThrowable(err)
+                }
+                val rawStr = res.getOrNull().orEmpty()
+                if (rawStr.isBlank()) return@withPermit false
+                val batch = runCatching {
+                    TsetmcJsonParser.parseMarketWatchWithMeta(rawStr, defaultBoardFlow = defaultFlow)
+                }.getOrNull() ?: return@withPermit false
+                if (batch.items.isEmpty()) return@withPermit false
+                ingest(batch.items, overwrite = overwriteOnDelta)
+                if (overwriteOnDelta) deltaApplied = true
+                if (batch.refId > 0L) lastWatchRefId = batch.refId
+                if (batch.maxHEven > 0) lastWatchHEven = batch.maxHEven
+                true
+            }
+        }
+
+        // Start auxiliary client flow & overview calls throttled in background
+        val flowDeferred = async {
+            tsetmcCdnSemaphore.withPermit { runCatching { api.getClientTypeAll().string() } }
+        }
+        val bourseOvDeferred = async {
+            tsetmcCdnSemaphore.withPermit { runCatching { api.getMarketOverview(1).string() } }
+        }
+        val faraOvDeferred = async {
+            tsetmcCdnSemaphore.withPermit { runCatching { api.getMarketOverview(2).string() } }
+        }
+        val indexesDeferred = async {
+            tsetmcCdnSemaphore.withPermit { runCatching { api.getSelectedIndexes().string() } }
+        }
+
+        // Stage 1: Primary full GetMarketWatch (or incremental delta)
+        fetchWatchUrlSafely(
+            url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&$validPaperTypes&showTraded=false&withBestLimits=true&hEven=$reqHEven&RefID=$reqRefId",
+            defaultFlow = 0,
+            overwriteOnDelta = canUseDelta
+        )
+
+        // Stage 2: If Stage 1 returned partial/empty or delta wasn't enough, retry unfiltered GetMarketWatch (no paperTypes filter)
+        if (mergedMap.size < 400) {
+            fetchWatchUrlSafely(
+                url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&showTraded=false&withBestLimits=true&hEven=0&RefID=0",
+                defaultFlow = 0
+            )
+        }
+
+        // Stage 3: Lightweight GetMarketWatch without best limits (much smaller payload, avoids read timeouts)
+        if (mergedMap.size < 400) {
+            fetchWatchUrlSafely(
+                url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&showTraded=false&withBestLimits=false&hEven=0&RefID=0",
+                defaultFlow = 0
+            )
+        }
+
+        // Stage 4: Classic old.tsetmc.com MarketWatchInit mirror (only when using Official TSETMC)
+        if (mergedMap.size < 400 && currentCustomCfg.mode == CustomApiMode.OFFICIAL_TSETMC) {
+            runCatching {
+                val mirrorText = api.getMarketWatchUrl("https://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0").string()
+                val mirrorItems = TsetmcJsonParser.parseMarketWatchInitText(mirrorText)
+                if (mirrorItems.isNotEmpty()) ingest(mirrorItems)
+            }.onFailure { err ->
+                if (lastDiagnosticError == null) lastDiagnosticError = TsetmcApiService.describeThrowable(err)
+            }
+        }
+
+        // Stage 5: Board-by-board throttled GetMarketWatch for secondary halls if still below full roster
+        if (mergedMap.size < 400) {
+            listOf(1, 2, 4, 3).map { boardFlow ->
+                async {
+                    fetchWatchUrlSafely(
+                        url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=$boardFlow&industrialGroup=&showTraded=false&withBestLimits=false&hEven=0&RefID=0",
+                        defaultFlow = boardFlow
+                    )
+                }
+            }.awaitAll()
+        }
+
+        // Stage 6: GetMarketMap fallback throttled across halls
+        if (mergedMap.size < 400) {
+            listOf(0, 1, 2, 3, 4).map { marketId ->
+                async {
+                    tsetmcCdnSemaphore.withPermit {
+                        marketId to runCatching {
+                            api.getMarketMap(market = marketId, size = 3000).string()
+                        }.onFailure { err ->
+                            if (lastDiagnosticError == null) lastDiagnosticError = TsetmcApiService.describeThrowable(err)
+                        }.getOrNull()
                     }
                 }
-            }
-        }
-
-        if (mergedMap.size < 20) {
-            val topCalls = listOf(
-                async { runCatching { api.getTradeTop("PDrCotVal", 1, 60).string() } },
-                async { runCatching { api.getTradeTop("PDrCotVal", 2, 60).string() } },
-                async { runCatching { api.getTradeTop("QTotCap", 1, 60).string() } },
-                async { runCatching { api.getTradeTop("QTotCap", 2, 60).string() } },
-                async { runCatching { api.getTradeTop("QTotTran", 1, 60).string() } },
-                async { runCatching { api.getTradeTop("MostVisited", 1, 60).string() } }
-            )
-            topCalls.awaitAll().forEach { res ->
-                res.getOrNull()?.let { json ->
-                    runCatching { TsetmcJsonParser.parseTradeTop(json) }.getOrNull()?.let { ingest(it) }
+            }.awaitAll().forEach { (marketId, json) ->
+                if (!json.isNullOrBlank()) {
+                    runCatching { TsetmcJsonParser.parseMarketMap(json, defaultBoardFlow = marketId) }.getOrNull()?.let { ingest(it) }
                 }
             }
         }
 
-        if (mergedMap.size < 20) {
-            runCatching { api.getMarketMap().string() }.getOrNull()?.let { json ->
-                runCatching { TsetmcJsonParser.parseMarketMap(json) }.getOrNull()?.let { ingest(it) }
+        // Stage 7: High-cap TradeTop fallback (throttled)
+        if (mergedMap.size < 400) {
+            val topSpecs = listOf(
+                "PDrCotVal" to 0,
+                "QTotCap" to 0,
+                "QTotTran" to 0,
+                "PDrCotVal" to 1,
+                "PDrCotVal" to 2
+            )
+            topSpecs.map { (kind, flow) ->
+                async {
+                    tsetmcCdnSemaphore.withPermit {
+                        flow to runCatching { api.getTradeTop(kind, flow, 2000).string() }.getOrNull()
+                    }
+                }
+            }.awaitAll().forEach { (flow, json) ->
+                if (!json.isNullOrBlank()) {
+                    runCatching { TsetmcJsonParser.parseTradeTop(json, defaultBoardFlow = flow) }.getOrNull()?.let { ingest(it) }
+                }
             }
         }
 
+        // Stage 8: Final flagship roster rescue (throttled to 2 concurrent)
         if (mergedMap.size < 15) {
-            val semaphore = Semaphore(4)
+            val flagshipSemaphore = Semaphore(2)
             flagshipRoster
                 .filter { it.insCode !in mergedMap }
                 .map { meta ->
                     async {
-                        semaphore.withPermit {
+                        flagshipSemaphore.withPermit {
                             fetchSingleLiveRawItem(
                                 insCode = meta.insCode,
                                 fallbackMeta = meta,
@@ -795,7 +1084,8 @@ class MarketRepository(
         }
 
         if (mergedMap.isEmpty()) {
-            throw IllegalStateException("دریافت داده نمادها از سرور cdn.tsetmc.com ناموفق بود.")
+            val reason = lastDiagnosticError ?: "پاسخی از آینه‌های TSETMC دریافت نشد"
+            throw IllegalStateException("اتصال به بورس برقرار نشد: $reason")
         }
 
         liveMarketCache.clear()
@@ -805,13 +1095,26 @@ class MarketRepository(
             runCatching { TsetmcJsonParser.parseClientTypeAll(it) }.getOrDefault(emptyMap())
         } ?: emptyMap()
 
-        val overview = TsetmcJsonParser.parseMarketOverview(
+        val rawOverview = TsetmcJsonParser.parseMarketOverview(
             bourseJson = bourseOvDeferred.await().getOrNull(),
             farabourseJson = faraOvDeferred.await().getOrNull(),
             indexesJson = indexesDeferred.await().getOrNull()
         )
+        val mergedItems = mergedMap.values.toList()
+        val fallbackTrades = if (rawOverview.totalTrades > 0L) rawOverview.totalTrades else mergedItems.sumOf { it.tradeCount.toLong() }
+        val fallbackVol = if (rawOverview.totalVolume > 0L) rawOverview.totalVolume else mergedItems.sumOf { it.volume }
+        val fallbackVal = if (rawOverview.totalValueRial > 0L) rawOverview.totalValueRial else mergedItems.sumOf { it.valueRial }
+        val fallbackTime = if (rawOverview.lastUpdateTime != "--:--") rawOverview.lastUpdateTime
+        else mergedItems.firstOrNull { it.lastUpdateTime.isNotBlank() }?.lastUpdateTime ?: "--:--"
 
-        LiveFetchPayload(mergedMap.values.toList(), flows, overview, deltaApplied)
+        val overview = rawOverview.copy(
+            totalTrades = fallbackTrades,
+            totalVolume = fallbackVol,
+            totalValueRial = fallbackVal,
+            lastUpdateTime = fallbackTime
+        )
+
+        LiveFetchPayload(mergedItems, flows, overview, deltaApplied)
     }
 
     suspend fun searchLiveSymbol(query: String): List<StockSnapshot> = withContext(Dispatchers.IO) {
@@ -990,6 +1293,7 @@ class MarketRepository(
     ): StockFullAnalysis = withContext(Dispatchers.IO) {
         if (useSandbox) {
             val candles = OfflineSandboxMarketProvider.buildHistoricalCandles(snapshot.insCode, snapshot.lastPrice)
+            val sandboxBenchmark = buildSandboxBenchmarkCandles()
             val sandboxIntraday = OfflineSandboxMarketProvider.buildSandboxIntradayFlowSeries(
                 insCode = snapshot.insCode,
                 currentLast = snapshot.lastPrice,
@@ -1003,14 +1307,16 @@ class MarketRepository(
                 multiDayFlow = null,
                 codalNotices = listOf(
                     CodalNotice(
-                        title = "گزارش فعالیت ماهانه منتهی به دوره جاری (نمونه آفلاین)",
+                        title = "آگهی دعوت به مجمع عمومی عادی سالیانه و پیشنهاد تقسیم سود نقدی ۸۵۰ ریال (نمونه آفلاین)",
                         publishDateTime = "۱۴۰۳/۰۹/۱۲",
                         category = "کدال (آفلاین)",
                         isHighImpact = true,
                         url = "https://codal.ir",
-                        isAssemblyOrCapitalEvent = false
+                        isAssemblyOrCapitalEvent = true
                     )
-                )
+                ),
+                benchmarkCandles = sandboxBenchmark,
+                marketRegime = latestMarketRegime
             ).copy(intradayFlowSeries = sandboxIntraday)
         }
 
@@ -1224,6 +1530,7 @@ class MarketRepository(
                 )
             }
 
+            val benchmarkCandles = buildLiveBenchmarkCandles(snapshot.insCode)
             val liveHistoryAvailable = candles.size >= 15
             SignalAndRadarEngine.evaluateFullAnalysis(
                 snapshot = updatedSnapshot,
@@ -1231,9 +1538,66 @@ class MarketRepository(
                 isLiveDetailFetched = liveHistoryAvailable,
                 multiDayFlow = multiDayFlow,
                 codalNotices = notices,
-                shareChanges = shareChanges
+                shareChanges = shareChanges,
+                benchmarkCandles = benchmarkCandles,
+                marketRegime = latestMarketRegime
             ).copy(intradayFlowSeries = intradayPoints)
         }
+    }
+
+    private suspend fun buildLiveBenchmarkCandles(excludeInsCode: String): List<DailyCandle> {
+        val dao = cacheDao ?: return emptyList()
+        val refIds = flagshipRoster.take(5).map { it.insCode }.filter { it != excludeInsCode }
+        val seriesList = refIds.mapNotNull { id ->
+            runCatching { dao.getCandlesForSymbol(id).map { it.toDomain() } }.getOrNull()
+                ?.takeIf { it.size >= 20 }
+        }
+        return averageCandlesByDate(seriesList)
+    }
+
+    private fun buildSandboxBenchmarkCandles(): List<DailyCandle> {
+        val refs = listOf(
+            OfflineSandboxMarketProvider.buildHistoricalCandles("46348559193224090", 6_500L),
+            OfflineSandboxMarketProvider.buildHistoricalCandles("35425587644337450", 8_600L),
+            OfflineSandboxMarketProvider.buildHistoricalCandles("7745894403636165", 7_200L)
+        )
+        return averageCandlesByDate(refs)
+    }
+
+    private fun averageCandlesByDate(seriesList: List<List<DailyCandle>>): List<DailyCandle> {
+        if (seriesList.isEmpty()) return emptyList()
+        if (seriesList.size == 1) return seriesList.first()
+        val normalizedSeries = seriesList.map { list ->
+            val base = list.firstOrNull()?.close?.takeIf { it > 0.0 } ?: 1.0
+            list.map { c -> c.dateInt to (c.close / base) * 1000.0 }
+        }
+        val byDate = LinkedHashMap<Int, MutableList<Double>>()
+        val labelByDate = HashMap<Int, String>()
+        seriesList.forEachIndexed { sIdx, list ->
+            val norm = normalizedSeries[sIdx]
+            list.forEachIndexed { idx, c ->
+                labelByDate.putIfAbsent(c.dateInt, c.dateLabel)
+                byDate.getOrPut(c.dateInt) { mutableListOf() }.add(norm[idx].second)
+            }
+        }
+        return byDate.entries
+            .sortedBy { it.key }
+            .filter { it.value.isNotEmpty() }
+            .map { (d, vals) ->
+                val avg = vals.average()
+                DailyCandle(
+                    dateInt = d,
+                    dateLabel = labelByDate[d].orEmpty(),
+                    open = avg,
+                    high = avg,
+                    low = avg,
+                    close = avg,
+                    last = avg,
+                    volume = 1_000_000L,
+                    value = 1_000_000_000L,
+                    tradeCount = 100
+                )
+            }
     }
 
     private fun loadSandboxFeed(): MarketFeedBundle {
@@ -1259,22 +1623,100 @@ class MarketRepository(
             enrichedStocks
         )
         val newsStocks = SignalAndRadarEngine.applyNewsAndConvictionEnrichment(enrichedStocks, sandboxNews)
-        val finalStocks = OptionsAndEtfAnalyzer.applyEtfNavEnrichment(
+        val etfStocks = OptionsAndEtfAnalyzer.applyEtfNavEnrichment(
             newsStocks,
             OfflineSandboxMarketProvider.buildSandboxEtfNavs()
         )
+        val sandboxMacro = OfflineSandboxMarketProvider.buildSandboxMacroTickers()
+        val macroStocks = SignalAndRadarEngine.applyMacroBetaEnrichment(etfStocks, sandboxMacro)
+        val overview = OfflineSandboxMarketProvider.buildMarketOverview()
+        val regime = SignalAndRadarEngine.evaluateMarketRegime(overview, macroStocks)
+        latestMarketRegime = regime
+        val finalStocks = SignalAndRadarEngine.applyMarketRegimeAdjustment(macroStocks, regime)
+        val sandboxOptions = OfflineSandboxMarketProvider.buildSandboxOptions()
+        val optionSnaps = sandboxOptions
+            .filter { opt -> finalStocks.none { it.insCode == opt.insCode } }
+            .map { opt -> optionContractToSnapshot(opt, ClientTypeFlow()) }
+        val combinedStocks = (finalStocks + optionSnaps)
         val anomalies = SignalAndRadarEngine.detectPreNewsAnomalies(finalStocks, sandboxNews)
-        val optionsSummary = OptionsAndEtfAnalyzer.summarizeOptions(OfflineSandboxMarketProvider.buildSandboxOptions())
+        val optionsSummary = OptionsAndEtfAnalyzer.summarizeOptions(sandboxOptions)
         return MarketFeedBundle(
-            overview = OfflineSandboxMarketProvider.buildMarketOverview(),
-            stocks = finalStocks,
+            overview = overview,
+            stocks = combinedStocks,
             sectors = sectorStats,
             news = sandboxNews,
             preNewsAnomalies = anomalies,
-            macroTickers = OfflineSandboxMarketProvider.buildSandboxMacroTickers(),
+            macroTickers = sandboxMacro,
             optionsSummary = optionsSummary,
             blockTrades = OfflineSandboxMarketProvider.buildSandboxBlockTrades(),
-            sourceMode = DataSourceMode.OFFLINE_SANDBOX
+            sourceMode = DataSourceMode.OFFLINE_SANDBOX,
+            marketRegime = regime
+        )
+    }
+
+    private fun mergeOptionsFromStocks(
+        apiContracts: List<OptionContractItem>,
+        stocks: List<StockSnapshot>
+    ): List<OptionContractItem> {
+        val byCode = LinkedHashMap<String, OptionContractItem>()
+        apiContracts.forEach { byCode[it.insCode] = it }
+        stocks.filter { it.board == MarketBoard.OPTIONS }.forEach { s ->
+            if (s.insCode !in byCode) {
+                val isCall = s.symbol.startsWith("ض")
+                val premium = if (s.lastPrice > 0L) s.lastPrice else s.yesterdayPrice
+                byCode[s.insCode] = OptionContractItem(
+                    insCode = s.insCode,
+                    symbol = s.symbol,
+                    underlyingSymbol = ProMarketFeedParser.inferUnderlyingFromOption(s.symbol),
+                    kind = if (isCall) OptionKind.CALL else OptionKind.PUT,
+                    strikePrice = 0L,
+                    premiumPrice = premium,
+                    expiryDate = s.lastUpdateDate.ifBlank { "فعال" },
+                    volume = s.volume,
+                    valueRial = s.valueRial,
+                    openInterest = 0L,
+                    impliedLeverage = 3.5
+                )
+            }
+        }
+        return byCode.values
+            .sortedWith(compareByDescending<OptionContractItem> { it.valueRial }.thenByDescending { it.openInterest }.thenByDescending { it.volume })
+    }
+
+    private fun optionContractToSnapshot(
+        opt: OptionContractItem,
+        flow: ClientTypeFlow
+    ): StockSnapshot {
+        val price = if (opt.premiumPrice > 0L) opt.premiumPrice else 100L
+        val kindFa = if (opt.kind == com.example.model.OptionKind.CALL) "اختیار خرید" else "اختیار فروش"
+        val raw = RawMarketItem(
+            insCode = opt.insCode,
+            isin = "",
+            symbol = opt.symbol,
+            name = "$kindFa ${opt.underlyingSymbol} اعمال ${opt.strikePrice}",
+            sectorName = "اختیار معامله (آپشن)",
+            board = MarketBoard.OPTIONS,
+            openPrice = price,
+            lastPrice = price,
+            closingPrice = price,
+            yesterdayPrice = price,
+            minPrice = price,
+            maxPrice = price,
+            tradeCount = if (opt.volume > 0L) 20 else 0,
+            volume = opt.volume,
+            valueRial = opt.valueRial,
+            baseVolume = 100_000L,
+            eps = null,
+            pe = null,
+            minAllowedPrice = (price * 0.5).toLong().coerceAtLeast(1L),
+            maxAllowedPrice = (price * 1.5).toLong().coerceAtLeast(price + 1L),
+            orderBook = emptyList(),
+            lastUpdateDate = opt.expiryDate
+        )
+        return SignalAndRadarEngine.buildSnapshot(
+            raw = raw,
+            flow = flow,
+            sparkline = listOf(price.toDouble(), price.toDouble())
         )
     }
 

@@ -310,7 +310,8 @@ object PositionSizingCalculator {
         stopLossPrice: Long,
         target1Price: Long,
         target2Price: Long,
-        feeClass: com.example.model.TseAssetFeeClass = com.example.model.TseAssetFeeClass.EQUITY
+        feeClass: com.example.model.TseAssetFeeClass = com.example.model.TseAssetFeeClass.EQUITY,
+        atr14: Double = 0.0
     ): PositionSizingPlan {
         val safeCapital = portfolioCapitalRial.coerceAtLeast(10_000_000L)
         val safeRiskPct = riskPct.coerceIn(0.25, 10.0)
@@ -338,6 +339,16 @@ object PositionSizingCalculator {
         ).coerceAtLeast(0L)
         val breakEven = TseCommissionCalculator.breakEvenSellPrice(safeEntry, feeClass)
 
+        val effectiveAtr = if (atr14 > 0.0) atr14 else (rawRiskPerShare.toDouble() / 1.5)
+        val atrTrailingStop = if (target1Price >= safeEntry) {
+            maxOf(stopLossPrice, (target1Price - 1.6 * effectiveAtr).roundToLong())
+                .coerceIn(stopLossPrice.coerceAtMost(safeEntry), target1Price.coerceAtLeast(safeEntry))
+        } else {
+            (safeEntry + 1.6 * effectiveAtr).roundToLong()
+        }
+        val partialT1 = recommendedShares / 2L
+        val remainingT2 = (recommendedShares - partialT1).coerceAtLeast(0L)
+
         return PositionSizingPlan(
             portfolioCapitalRial = safeCapital,
             riskPct = safeRiskPct,
@@ -349,7 +360,10 @@ object PositionSizingCalculator {
             expectedProfitT1Rial = profitT1,
             expectedProfitT2Rial = profitT2,
             breakEvenSellPrice = breakEven,
-            feeLabelFa = "${feeClass.titleFa} (${String.format("%.2f", feeClass.roundTripPct)}٪)"
+            feeLabelFa = "${feeClass.titleFa} (${String.format("%.2f", feeClass.roundTripPct)}٪)",
+            atrTrailingStopPrice = atrTrailingStop,
+            partialExitSharesT1 = partialT1,
+            remainingSharesT2 = remainingT2
         )
     }
 

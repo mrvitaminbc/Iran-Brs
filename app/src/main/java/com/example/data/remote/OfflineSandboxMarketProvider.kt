@@ -62,7 +62,9 @@ object OfflineSandboxMarketProvider {
         SandboxSeed("17914401175772326", "IRO1KGLD0001", "کگل", "معدنی و صنعتی گل گهر", "استخراج کانه‌های فلزی", MarketBoard.BOURSE, 7920L, 2.4, 1.8, 2.05, 1.7, Scenario.STRONG_BREAKOUT),
         SandboxSeed("35366681030756042", "IRO1KCHM0001", "کچاد", "معدنی و صنعتی چادرملو", "استخراج کانه‌های فلزی", MarketBoard.BOURSE, 5610L, 0.9, 0.6, 1.38, 1.2, Scenario.BALANCED_RANGE),
         SandboxSeed("14079693677610396", "IRT1A1YM0001", "عیار", "صندوق طلای عیار مفید", "صندوق‌های سرمایه‌گذاری", MarketBoard.ETF, 118_500L, 1.6, 1.2, 1.82, 1.9, Scenario.STRONG_BREAKOUT),
-        SandboxSeed("32356488946354726", "IRT1KAMD0001", "کمند", "صندوق درآمد ثابت کمند", "صندوق‌های سرمایه‌گذاری", MarketBoard.ETF, 10_040L, 0.1, 0.1, 1.15, 1.1, Scenario.BALANCED_RANGE)
+        SandboxSeed("32356488946354726", "IRT1KAMD0001", "کمند", "صندوق درآمد ثابت کمند", "صندوق‌های سرمایه‌گذاری", MarketBoard.ETF, 10_040L, 0.1, 0.1, 1.15, 1.1, Scenario.BALANCED_RANGE),
+        SandboxSeed("41928374651029384", "IRO7FAFZ0001", "فافزا", "صنایع شیمیایی و معدنی پایه", "بازار پایه فرابورس", MarketBoard.PAYEH, 4_250L, 2.1, 1.5, 1.92, 2.0, Scenario.STRONG_BREAKOUT),
+        SandboxSeed("51928374651029385", "IRK1SHMS0001", "شمش۱", "گواهی سپرده شمش نقره / طلا", "بورس کالا و انرژی", MarketBoard.COMMODITY_ENERGY, 74_500L, 1.1, 0.9, 1.68, 1.5, Scenario.BALANCED_RANGE)
     )
 
     fun buildMarketOverview(): MarketOverview {

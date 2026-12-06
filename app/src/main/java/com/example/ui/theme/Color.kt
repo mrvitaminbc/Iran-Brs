@@ -2,33 +2,40 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Obsidian Financial Terminal Palette (Dark)
-val TerminalBgDark = Color(0xFF090D16)
-val TerminalSurfaceDark = Color(0xFF101726)
-val TerminalSurfaceElevatedDark = Color(0xFF172136)
-val TerminalBorderDark = Color(0xFF24324D)
+// Vibrant Midnight-Obsidian Terminal Palette (Dark)
+val TerminalBgDark = Color(0xFF060A13)
+val TerminalSurfaceDark = Color(0xFF0E1629)
+val TerminalSurfaceElevatedDark = Color(0xFF17233D)
+val TerminalSurfaceHighDark = Color(0xFF1E2D4F)
+val TerminalSurfaceHighestDark = Color(0xFF263861)
+val TerminalBorderDark = Color(0xFF2A3D66)
 
-// Crisp Institutional Palette (Light)
-val TerminalBgLight = Color(0xFFF4F7FB)
+// Crisp Modern Fintech Palette (Light)
+val TerminalBgLight = Color(0xFFEEF4FC)
 val TerminalSurfaceLight = Color(0xFFFFFFFF)
-val TerminalSurfaceElevatedLight = Color(0xFFEBF0F7)
-val TerminalBorderLight = Color(0xFFD5DFED)
+val TerminalSurfaceLowLight = Color(0xFFF7FAFF)
+val TerminalSurfaceElevatedLight = Color(0xFFE5EEF9)
+val TerminalSurfaceHighLight = Color(0xFFDCE7F6)
+val TerminalBorderLight = Color(0xFFC5D5EA)
 
-// Semantic Brand & Financial Accents
-val ElectricCyan = Color(0xFF38BDF8)
-val ElectricIndigo = Color(0xFF6366F1)
+// Semantic Brand & Modern Vibrant Accents
+val ElectricCyan = Color(0xFF22D3EE)
+val ElectricIndigo = Color(0xFF818CF8)
+val ElectricViolet = Color(0xFFA855F7)
+val MintTeal = Color(0xFF2DD4BF)
+
 val BullishEmerald = Color(0xFF10B981)
-val BullishNeon = Color(0xFF00E676)
-val BullishContainerDark = Color(0xFF0B2E24)
+val BullishNeon = Color(0xFF34D399)
+val BullishContainerDark = Color(0xFF0A2F26)
 val BullishContainerLight = Color(0xFFD1FAE5)
 
 val BearishCrimson = Color(0xFFF43F5E)
-val BearishNeon = Color(0xFFFF4D6D)
-val BearishContainerDark = Color(0xFF33111E)
+val BearishNeon = Color(0xFFFB7185)
+val BearishContainerDark = Color(0xFF3A1222)
 val BearishContainerLight = Color(0xFFFFE4E6)
 
-val AmberGold = Color(0xFFF59E0B)
-val AmberContainerDark = Color(0xFF332409)
+val AmberGold = Color(0xFFFBBF24)
+val AmberContainerDark = Color(0xFF38250A)
 val AmberContainerLight = Color(0xFFFEF3C7)
 
 val TextPrimaryDark = Color(0xFFF1F5F9)

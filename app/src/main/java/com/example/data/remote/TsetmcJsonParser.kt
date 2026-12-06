@@ -118,42 +118,256 @@ object TsetmcJsonParser {
         )
     }
 
-    fun parseMarketWatchWithMeta(rawJson: String): MarketWatchBatchResult {
+    fun parseMarketWatchWithMeta(rawJson: String, defaultBoardFlow: Int = 0): MarketWatchBatchResult {
         val trimmed = rawJson.trim()
+        if (trimmed.isEmpty()) return MarketWatchBatchResult(emptyList(), 0L, 0)
+        // Support classic @/;/, MarketWatchInit payloads seamlessly if a mirror returns them
+        if (!trimmed.startsWith("{") && !trimmed.startsWith("[") && trimmed.contains("@") && trimmed.contains(";")) {
+            val classicItems = parseMarketWatchInitText(trimmed, defaultBoardFlow = defaultBoardFlow)
+            val maxH = classicItems.maxOfOrNull { parseTimeStrToInt(it.lastUpdateTime) } ?: 0
+            return MarketWatchBatchResult(classicItems, 0L, maxH)
+        }
         if (trimmed.startsWith("[")) {
-            val items = parseInstrumentList(JSONArray(trimmed))
+            val items = parseInstrumentList(JSONArray(trimmed), defaultBoardFlow = defaultBoardFlow)
             val maxH = items.maxOfOrNull { parseTimeStrToInt(it.lastUpdateTime) } ?: 0
             return MarketWatchBatchResult(items, 0L, maxH)
         }
         val root = JSONObject(trimmed)
         val array = root.optJSONArrayAny("marketwatch", "marketWatch", "data")
             ?: return MarketWatchBatchResult(emptyList(), 0L, 0)
-        val items = parseInstrumentList(array)
+        val items = parseInstrumentList(array, defaultBoardFlow = defaultBoardFlow)
         val refId = root.optLongAny("refid", "refId", "RefID")
         val maxH = items.maxOfOrNull { parseTimeStrToInt(it.lastUpdateTime) } ?: 0
         return MarketWatchBatchResult(items, refId, maxH)
     }
 
-    fun parseMarketWatch(rawJson: String): List<RawMarketItem> =
-        parseMarketWatchWithMeta(rawJson).items
+    /**
+     * Pure-Kotlin parser for classic TSETMC MarketWatchInit.aspx?h=0&r=0 payload:
+     * sections split by '@' -> [2] instruments separated by ';' and ',', [3] best limits.
+     */
+    fun parseMarketWatchInitText(rawText: String, defaultBoardFlow: Int = 0): List<RawMarketItem> {
+        val trimmed = rawText.trim()
+        if (trimmed.isEmpty() || !trimmed.contains("@")) return emptyList()
+        val sections = trimmed.split("@")
+        if (sections.size < 3) return emptyList()
 
-    fun parseTradeTop(rawJson: String): List<RawMarketItem> {
-        val trimmed = rawJson.trim()
-        if (trimmed.startsWith("[")) return parseInstrumentList(JSONArray(trimmed))
-        val root = JSONObject(trimmed)
-        val array = root.optJSONArrayAny("tradeTop", "closingPriceDaily", "data") ?: return emptyList()
-        return parseInstrumentList(array)
+        // Section [3]: best limits (insCode,number,zo,zd,pd,po,qd,qo)
+        val orderBookByIns = HashMap<String, MutableList<OrderBookLevel>>()
+        if (sections.size >= 4 && sections[3].isNotBlank()) {
+            sections[3].split(";").forEach { row ->
+                if (row.isBlank()) return@forEach
+                val cols = row.split(",")
+                if (cols.size < 8) return@forEach
+                val insCode = cols[0].trim()
+                val level = cols[1].trim().toIntOrNull() ?: return@forEach
+                if (insCode.isBlank() || level !in 1..5) return@forEach
+                val askCount = cols[2].trim().toDoubleOrNull()?.toInt() ?: 0
+                val bidCount = cols[3].trim().toDoubleOrNull()?.toInt() ?: 0
+                val bidPrice = cols[4].trim().toDoubleOrNull()?.toLong() ?: 0L
+                val askPrice = cols[5].trim().toDoubleOrNull()?.toLong() ?: 0L
+                val bidVolume = cols[6].trim().toDoubleOrNull()?.toLong() ?: 0L
+                val askVolume = cols[7].trim().toDoubleOrNull()?.toLong() ?: 0L
+                if (bidPrice > 0L || askPrice > 0L || bidVolume > 0L || askVolume > 0L) {
+                    orderBookByIns.getOrPut(insCode) { mutableListOf() }.add(
+                        OrderBookLevel(
+                            level = level,
+                            bidCount = bidCount,
+                            bidVolume = bidVolume,
+                            bidPrice = bidPrice,
+                            askPrice = askPrice,
+                            askVolume = askVolume,
+                            askCount = askCount
+                        )
+                    )
+                }
+            }
+        }
+
+        val items = mutableListOf<RawMarketItem>()
+        sections[2].split(";").forEach { row ->
+            if (row.isBlank()) return@forEach
+            val cols = row.split(",")
+            if (cols.size < 14) return@forEach
+            val insCode = cols[0].trim()
+            val isin = cols[1].trim()
+            val normSymbol = normalizePersian(cols[2])
+            val normName = normalizePersian(cols[3]).ifBlank { normSymbol }
+            if (insCode.isBlank() || normSymbol.isBlank()) return@forEach
+
+            val hEven = cols[4].trim().toIntOrNull() ?: 0
+            val rawOpen = cols[5].trim().toDoubleOrNull()?.toLong() ?: 0L
+            val rawClosing = cols[6].trim().toDoubleOrNull()?.toLong() ?: 0L
+            val rawLast = cols[7].trim().toDoubleOrNull()?.toLong() ?: 0L
+            val trades = cols[8].trim().toDoubleOrNull()?.toInt() ?: 0
+            val volume = cols[9].trim().toDoubleOrNull()?.toLong() ?: 0L
+            val value = cols[10].trim().toDoubleOrNull()?.toLong() ?: 0L
+            val rawMin = cols[11].trim().toDoubleOrNull()?.toLong() ?: 0L
+            val rawMax = cols[12].trim().toDoubleOrNull()?.toLong() ?: 0L
+            val rawYesterday = cols[13].trim().toDoubleOrNull()?.toLong() ?: 0L
+
+            val basePrice = when {
+                rawLast > 0L -> rawLast
+                rawClosing > 0L -> rawClosing
+                else -> rawYesterday
+            }
+            if (basePrice <= 0L) return@forEach
+
+            val resolvedLast = if (rawLast > 0L) rawLast else basePrice
+            val resolvedClosing = if (rawClosing > 0L) rawClosing else basePrice
+            val resolvedYesterday = if (rawYesterday > 0L) rawYesterday else resolvedClosing
+
+            val eps = cols.getOrNull(14)?.trim()?.toDoubleOrNull()
+            val baseVol = cols.getOrNull(15)?.trim()?.toDoubleOrNull()?.toLong() ?: 0L
+            val yVal = cols.getOrNull(17)?.trim().orEmpty()
+            val maxAllowed = cols.getOrNull(19)?.trim()?.toDoubleOrNull()?.toLong() ?: 0L
+            val minAllowed = cols.getOrNull(20)?.trim()?.toDoubleOrNull()?.toLong() ?: 0L
+            val totalShares = cols.getOrNull(21)?.trim()?.toDoubleOrNull()?.toLong() ?: 0L
+            val flow = cols.getOrNull(22)?.trim()?.toIntOrNull() ?: defaultBoardFlow
+
+            val board = inferBoard(isin, normSymbol, normName, flow, yVal)
+            val book = orderBookByIns[insCode]?.sortedBy { it.level }?.take(5).orEmpty()
+            val computedPe = if (eps != null && eps > 0.0 && resolvedClosing > 0L) {
+                resolvedClosing.toDouble() / eps
+            } else null
+
+            items.add(
+                RawMarketItem(
+                    insCode = insCode,
+                    isin = isin,
+                    symbol = normSymbol,
+                    name = normName,
+                    sectorName = inferSectorFromName(normName, board),
+                    board = board,
+                    openPrice = if (rawOpen > 0L) rawOpen else resolvedLast,
+                    lastPrice = resolvedLast,
+                    closingPrice = resolvedClosing,
+                    yesterdayPrice = resolvedYesterday,
+                    minPrice = if (rawMin > 0L) rawMin else resolvedLast,
+                    maxPrice = if (rawMax > 0L) rawMax else resolvedLast,
+                    tradeCount = trades,
+                    volume = volume,
+                    valueRial = value,
+                    baseVolume = baseVol,
+                    eps = eps,
+                    pe = computedPe,
+                    sectorPe = null,
+                    totalShares = totalShares,
+                    lastUpdateDate = "",
+                    lastUpdateTime = if (hEven > 0) formatTimeInt(hEven) else "",
+                    minAllowedPrice = minAllowed,
+                    maxAllowedPrice = maxAllowed,
+                    orderBook = book
+                )
+            )
+        }
+        return items
     }
 
-    fun parseMarketMap(rawJson: String): List<RawMarketItem> {
+    fun parseFlexibleCustomMarketJson(rawJson: String): MarketWatchBatchResult {
+        val trimmed = rawJson.trim()
+        if (trimmed.isEmpty()) return MarketWatchBatchResult(emptyList(), 0L, 0)
+        if (trimmed.startsWith("[")) {
+            val items = parseInstrumentList(JSONArray(trimmed), allowSyntheticInsCode = true)
+            val maxH = items.maxOfOrNull { parseTimeStrToInt(it.lastUpdateTime) } ?: 0
+            return MarketWatchBatchResult(items, 0L, maxH)
+        }
+        val root = JSONObject(trimmed)
+        val nestedDataObj = root.optJSONObject("data") ?: root.optJSONObject("result")
+        val array = root.optJSONArrayAny(
+            "marketwatch", "marketWatch", "data", "symbols", "items",
+            "result", "results", "stocks", "instruments", "records", "list"
+        ) ?: nestedDataObj?.optJSONArrayAny(
+            "marketwatch", "marketWatch", "symbols", "items",
+            "stocks", "instruments", "records", "list", "data"
+        ) ?: return MarketWatchBatchResult(emptyList(), 0L, 0)
+
+        val items = parseInstrumentList(array, allowSyntheticInsCode = true)
+        val refId = root.optLongAny("refid", "refId", "RefID")
+        val maxH = items.maxOfOrNull { parseTimeStrToInt(it.lastUpdateTime) } ?: 0
+        return MarketWatchBatchResult(items, refId, maxH)
+    }
+
+    fun buildOverviewFromCustomJson(
+        rawJson: String,
+        items: List<RawMarketItem>,
+        customLabel: String = "API شخصی"
+    ): MarketOverview {
+        val trimmed = rawJson.trim()
+        var totalIndex = 0.0
+        var totalChange = 0.0
+        var totalChangePct = 0.0
+        var equalIndex = 0.0
+        var equalChange = 0.0
+        var equalChangePct = 0.0
+        var trades = items.sumOf { it.tradeCount.toLong() }
+        var volume = items.sumOf { it.volume }
+        var value = items.sumOf { it.valueRial }
+
+        if (trimmed.startsWith("{")) {
+            runCatching {
+                val root = JSONObject(trimmed)
+                val ov = root.optJSONObject("overview")
+                    ?: root.optJSONObject("marketOverview")
+                    ?: root.optJSONObject("index")
+                if (ov != null) {
+                    totalIndex = ov.optDoubleAny("indexLastValue", "totalIndex", "index", "value")
+                    totalChange = ov.optDoubleAny("indexChange", "totalIndexChange", "change")
+                    totalChangePct = ov.optDoubleAny("indexChangePercent", "totalIndexChangePct", "changePct")
+                    equalIndex = ov.optDoubleAny("indexEqualWeightedLastValue", "equalWeightedIndex")
+                    equalChange = ov.optDoubleAny("indexEqualWeightedChange", "equalWeightedChange")
+                    equalChangePct = ov.optDoubleAny("equalWeightedChangePct")
+                    val ovTrades = ov.optLongAny("marketActivityZTotTran", "totalTrades", "zTotTran")
+                    val ovVol = ov.optLongAny("marketActivityQTotTran", "totalVolume", "qTotTran")
+                    val ovVal = ov.optLongAny("marketActivityQTotCap", "totalValueRial", "qTotCap")
+                    if (ovTrades > 0L) trades = ovTrades
+                    if (ovVol > 0L) volume = ovVol
+                    if (ovVal > 0L) value = ovVal
+                }
+            }
+        }
+
+        val advancers = items.count { it.yesterdayPrice > 0L && it.closingPrice > it.yesterdayPrice }
+        val decliners = items.count { it.yesterdayPrice > 0L && it.closingPrice < it.yesterdayPrice }
+        val latestTime = items.firstOrNull { it.lastUpdateTime.isNotBlank() }?.lastUpdateTime ?: "--:--"
+        val latestDate = items.firstOrNull { it.lastUpdateDate.isNotBlank() }?.lastUpdateDate ?: ""
+        return MarketOverview(
+            totalIndex = totalIndex,
+            totalIndexChange = totalChange,
+            totalIndexChangePct = totalChangePct,
+            equalWeightedIndex = equalIndex,
+            equalWeightedChange = equalChange,
+            equalWeightedChangePct = equalChangePct,
+            totalTrades = trades,
+            totalVolume = volume,
+            totalValueRial = value,
+            marketStateTitle = customLabel.ifBlank { "API شخصی" },
+            lastUpdateTime = latestTime,
+            lastDateLabel = latestDate,
+            advancersCount = advancers,
+            declinersCount = decliners
+        )
+    }
+
+    fun parseMarketWatch(rawJson: String, defaultBoardFlow: Int = 0): List<RawMarketItem> =
+        parseMarketWatchWithMeta(rawJson, defaultBoardFlow = defaultBoardFlow).items
+
+    fun parseTradeTop(rawJson: String, defaultBoardFlow: Int = 0): List<RawMarketItem> {
+        val trimmed = rawJson.trim()
+        if (trimmed.startsWith("[")) return parseInstrumentList(JSONArray(trimmed), defaultBoardFlow = defaultBoardFlow)
+        val root = JSONObject(trimmed)
+        val array = root.optJSONArrayAny("tradeTop", "closingPriceDaily", "data") ?: return emptyList()
+        return parseInstrumentList(array, defaultBoardFlow = defaultBoardFlow)
+    }
+
+    fun parseMarketMap(rawJson: String, defaultBoardFlow: Int = 0): List<RawMarketItem> {
         val trimmed = rawJson.trim()
         if (trimmed.startsWith("[")) {
-            return parseInstrumentList(JSONArray(trimmed))
+            return parseInstrumentList(JSONArray(trimmed), defaultBoardFlow = defaultBoardFlow)
         }
         val root = JSONObject(trimmed)
         val directArray = root.optJSONArrayAny("marketMap", "data")
         if (directArray != null) {
-            return parseInstrumentList(directArray)
+            return parseInstrumentList(directArray, defaultBoardFlow = defaultBoardFlow)
         }
         val groups = root.optJSONArray("groups") ?: return emptyList()
         val combined = mutableListOf<RawMarketItem>()
@@ -161,7 +375,7 @@ object TsetmcJsonParser {
             val grp = groups.optJSONObject(g) ?: continue
             val sectorTitle = grp.optStringAny("sectorTitle", "lSecVal", "title")
             val children = grp.optJSONArrayAny("marketMapItems", "instruments", "items") ?: continue
-            combined.addAll(parseInstrumentList(children, fallbackSector = sectorTitle))
+            combined.addAll(parseInstrumentList(children, fallbackSector = sectorTitle, defaultBoardFlow = defaultBoardFlow))
         }
         return combined
     }
@@ -186,59 +400,82 @@ object TsetmcJsonParser {
         return result
     }
 
-    private fun parseInstrumentList(array: JSONArray, fallbackSector: String = ""): List<RawMarketItem> {
+    private fun parseInstrumentList(
+        array: JSONArray,
+        fallbackSector: String = "",
+        defaultBoardFlow: Int = 0,
+        allowSyntheticInsCode: Boolean = false
+    ): List<RawMarketItem> {
         val list = mutableListOf<RawMarketItem>()
         for (i in 0 until array.length()) {
             val obj = array.optJSONObject(i) ?: continue
             val nestedInst = obj.optJSONObject("instrument")
 
-            val insCode = obj.optStringAny("insCode", "inscode")
-                .ifBlank { nestedInst?.optStringAny("insCode", "inscode").orEmpty() }
-            val rawSymbol = obj.optStringAny("lVal18AFC", "lva", "lVal18", "l18", "symbol", "ticker")
-                .ifBlank { nestedInst?.optStringAny("lVal18AFC", "lVal18", "l18", "lva").orEmpty() }
-                .ifBlank { obj.optStringAny("lVal30", "lvc", "name") }
+            val rawSymbol = obj.optStringAny("lVal18AFC", "lva", "lVal18", "l18", "symbol", "ticker", "sym")
+                .ifBlank { nestedInst?.optStringAny("lVal18AFC", "lVal18", "l18", "lva", "symbol").orEmpty() }
+                .ifBlank { obj.optStringAny("lVal30", "lvc", "name", "title") }
                 .trim()
-            if (insCode.isBlank() || rawSymbol.isBlank()) continue
-
             val isin = obj.optStringAny("isin", "cIsin", "instrumentID", "instrumentId")
                 .ifBlank { nestedInst?.optStringAny("cIsin", "instrumentID", "isin").orEmpty() }
-            val name = obj.optStringAny("lVal30", "lvc", "l30", "name")
+            var insCode = obj.optStringAny("insCode", "inscode", "id", "code", "tseId")
+                .ifBlank { nestedInst?.optStringAny("insCode", "inscode", "id").orEmpty() }
+            if (insCode.isBlank() && allowSyntheticInsCode && rawSymbol.isNotBlank()) {
+                insCode = isin.ifBlank { "custom_${kotlin.math.abs(rawSymbol.hashCode())}" }
+            }
+            if (insCode.isBlank() || rawSymbol.isBlank()) continue
+
+            val name = obj.optStringAny("lVal30", "lvc", "l30", "name", "companyName", "title", "fullName")
                 .ifBlank { nestedInst?.optStringAny("lVal30", "l30", "name").orEmpty() }
                 .trim()
                 .ifBlank { rawSymbol }
 
-            val closing = obj.optLongAny("pClosing", "pc", "priceClose")
-            val last = obj.optLongAny("pDrCotVal", "pl", "priceLast").let { if (it > 0) it else closing }
-            val resolvedClosing = if (closing > 0) closing else last
-            val pct = obj.optDoubleOrNull("percent", "priceChangePercent", "pChange")
-            val yesterday = obj.optLongAny("priceYesterday", "py").let {
-                when {
-                    it > 0 -> it
-                    pct != null && resolvedClosing > 0 -> (resolvedClosing / (1.0 + pct / 100.0)).toLong()
-                    else -> resolvedClosing
-                }
+            val rawClosing = obj.optLongAny("pClosing", "pc", "priceClose", "closingPrice", "close", "finalPrice")
+            val rawLast = obj.optLongAny("pDrCotVal", "pl", "priceLast", "lastPrice", "last", "price", "currentPrice")
+            val rawYesterday = obj.optLongAny("priceYesterday", "py", "yesterdayPrice", "prevClose", "previousClose")
+            val pct = obj.optDoubleOrNull("percent", "priceChangePercent", "pChange", "changePct", "changePercent")
+
+            val basePrice = when {
+                rawLast > 0L -> rawLast
+                rawClosing > 0L -> rawClosing
+                else -> rawYesterday
             }
-            val open = obj.optLongAny("priceFirst", "pf").let { if (it > 0) it else last }
-            val minP = obj.optLongAny("priceMin", "pmin").let { if (it > 0) it else last }
-            val maxP = obj.optLongAny("priceMax", "pmax").let { if (it > 0) it else last }
-            val trades = obj.optIntAny("zTotTran", "ztt", "tradeCount")
-            val vol = obj.optLongAny("qTotTran5J", "qTotTran", "qtj", "tradeVolume")
-            val value = obj.optLongAny("qTotCap", "vTotTran", "qtc", "tradeValue")
-            val baseVol = obj.optLongAny("baseVol", "bvol", "bv")
+            val last = basePrice
+            val resolvedClosing = when {
+                rawClosing > 0L -> rawClosing
+                else -> basePrice
+            }
+            val yesterday = when {
+                rawYesterday > 0L -> rawYesterday
+                pct != null && resolvedClosing > 0L -> (resolvedClosing / (1.0 + pct / 100.0)).toLong()
+                else -> resolvedClosing
+            }
+            val open = obj.optLongAny("priceFirst", "pf", "openPrice", "open").let { if (it > 0) it else last }
+            val minP = obj.optLongAny("priceMin", "pmin", "minPrice", "low").let { if (it > 0) it else last }
+            val maxP = obj.optLongAny("priceMax", "pmax", "maxPrice", "high").let { if (it > 0) it else last }
+            val trades = obj.optIntAny("zTotTran", "ztt", "tradeCount", "trades")
+            val vol = obj.optLongAny("qTotTran5J", "qTotTran", "qtj", "tradeVolume", "volume")
+            val value = obj.optLongAny("qTotCap", "vTotTran", "qtc", "tradeValue", "value", "valueRial")
+            val baseVol = obj.optLongAny("baseVol", "bvol", "bv", "baseVolume")
                 .let { if (it > 0) it else nestedInst?.optLongAny("baseVol", "bvol", "bv") ?: 0L }
             val eps = obj.optDoubleOrNull("eps", "estimatedEPS")
                 ?: nestedInst?.optDoubleOrNull("eps", "estimatedEPS")
-            val pe = obj.optDoubleOrNull("pe")
-            val sectorPe = obj.optDoubleOrNull("sectorPE")
-            val sector = obj.optStringAny("lSecVal", "sectorName", "cs")
+            val pe = obj.optDoubleOrNull("pe", "pE")
+            val sectorPe = obj.optDoubleOrNull("sectorPE", "sectorPe")
+            val sector = obj.optStringAny("lSecVal", "sectorName", "cs", "sector", "industry")
                 .ifBlank { fallbackSector }
             val dEven = obj.optIntAny("dEven")
             val hEven = obj.optIntAny("hEven")
-            val minAllowed = obj.optLongAny("pMinStatic", "psGelStaMin", "minAllowed")
-            val maxAllowed = obj.optLongAny("pMaxStatic", "psGelStaMax", "maxAllowed")
+            val minAllowed = obj.optLongAny("pMinStatic", "psGelStaMin", "minAllowed", "tmin", "minAllowedPrice")
+            val maxAllowed = obj.optLongAny("pMaxStatic", "psGelStaMax", "maxAllowed", "tmax", "maxAllowedPrice")
             val totalShares = obj.optLongAny("zTitad", "totalShares", "z")
             val bestLimits = parseInlineBestLimits(obj)
-            val board = inferBoard(isin, rawSymbol, name, obj.optIntAny("flow"))
+            val flow = obj.optIntAny("flow").let { if (it > 0) it else defaultBoardFlow }
+            val yVal = obj.optStringAny("yVal", "cGrValCot").ifBlank {
+                nestedInst?.optStringAny("yVal", "cGrValCot").orEmpty()
+            }
+            val normSymbol = normalizePersian(rawSymbol)
+            val normName = normalizePersian(name)
+            val board = inferBoard(isin, normSymbol, normName, flow, yVal)
 
             list.add(
                 RawMarketItem(
@@ -325,9 +562,10 @@ object TsetmcJsonParser {
         val minAllowed = thresholdObj?.optLongAny("psGelStaMin") ?: obj.optLongAny("psGelStaMin", "tmin")
         val maxAllowed = thresholdObj?.optLongAny("psGelStaMax") ?: obj.optLongAny("psGelStaMax", "tmax")
         val flow = obj.optIntAny("flow")
+        val yVal = obj.optStringAny("yVal", "cGrValCot")
         val resolvedSymbol = symbol.ifBlank { name }
         val resolvedName = name.ifBlank { symbol }
-        val board = inferBoard(isin, resolvedSymbol, resolvedName, flow)
+        val board = inferBoard(isin, resolvedSymbol, resolvedName, flow, yVal)
 
         return InstrumentDetailsDto(
             insCode = insCode,
@@ -464,57 +702,63 @@ object TsetmcJsonParser {
         var dateLabel = ""
 
         if (!bourseJson.isNullOrBlank()) {
-            val root = JSONObject(bourseJson)
-            val ov = root.optJSONObject("marketOverview") ?: root
-            totalIndex = ov.optDoubleAny("indexLastValue", "index")
-            totalChange = ov.optDoubleAny("indexChange")
-            totalChangePct = if (totalIndex > 0 && totalChange != 0.0) {
-                (totalChange / (totalIndex - totalChange)) * 100.0
-            } else {
-                ov.optDoubleAny("indexChangePercent")
+            runCatching {
+                val root = JSONObject(bourseJson.trim())
+                val ov = root.optJSONObject("marketOverview") ?: root
+                totalIndex = ov.optDoubleAny("indexLastValue", "index")
+                totalChange = ov.optDoubleAny("indexChange")
+                totalChangePct = if (totalIndex > 0 && totalChange != 0.0) {
+                    (totalChange / (totalIndex - totalChange)) * 100.0
+                } else {
+                    ov.optDoubleAny("indexChangePercent")
+                }
+                equalIndex = ov.optDoubleAny("indexEqualWeightedLastValue")
+                equalChange = ov.optDoubleAny("indexEqualWeightedChange")
+                if (equalIndex > 0 && equalChange != 0.0) {
+                    equalChangePct = (equalChange / (equalIndex - equalChange)) * 100.0
+                }
+                trades += ov.optLongAny("marketActivityZTotTran", "zTotTran")
+                volume += ov.optLongAny("marketActivityQTotTran", "qTotTran")
+                value += ov.optLongAny("marketActivityQTotCap", "qTotCap")
+                val state = ov.optStringAny("marketState", "marketStateTitle")
+                if (state.isNotBlank()) marketState = normalizePersian(state)
+                val hEven = ov.optIntAny("marketActivityHEven", "hEven")
+                if (hEven > 0) updateTime = formatTimeInt(hEven)
+                val dEven = ov.optIntAny("marketActivityDEven", "dEven")
+                if (dEven > 0) dateLabel = formatDateInt(dEven)
             }
-            equalIndex = ov.optDoubleAny("indexEqualWeightedLastValue")
-            equalChange = ov.optDoubleAny("indexEqualWeightedChange")
-            if (equalIndex > 0 && equalChange != 0.0) {
-                equalChangePct = (equalChange / (equalIndex - equalChange)) * 100.0
-            }
-            trades += ov.optLongAny("marketActivityZTotTran", "zTotTran")
-            volume += ov.optLongAny("marketActivityQTotTran", "qTotTran")
-            value += ov.optLongAny("marketActivityQTotCap", "qTotCap")
-            val state = ov.optStringAny("marketState", "marketStateTitle")
-            if (state.isNotBlank()) marketState = normalizePersian(state)
-            val hEven = ov.optIntAny("marketActivityHEven", "hEven")
-            if (hEven > 0) updateTime = formatTimeInt(hEven)
-            val dEven = ov.optIntAny("marketActivityDEven", "dEven")
-            if (dEven > 0) dateLabel = formatDateInt(dEven)
         }
 
         if (!farabourseJson.isNullOrBlank()) {
-            val root = JSONObject(farabourseJson)
-            val ov = root.optJSONObject("marketOverview") ?: root
-            trades += ov.optLongAny("marketActivityZTotTran", "zTotTran")
-            volume += ov.optLongAny("marketActivityQTotTran", "qTotTran")
-            value += ov.optLongAny("marketActivityQTotCap", "qTotCap")
+            runCatching {
+                val root = JSONObject(farabourseJson.trim())
+                val ov = root.optJSONObject("marketOverview") ?: root
+                trades += ov.optLongAny("marketActivityZTotTran", "zTotTran")
+                volume += ov.optLongAny("marketActivityQTotTran", "qTotTran")
+                value += ov.optLongAny("marketActivityQTotCap", "qTotCap")
+            }
         }
 
         if (!indexesJson.isNullOrBlank()) {
-            val root = JSONObject(indexesJson)
-            val arr = root.optJSONArrayAny("indexB1")
-            if (arr != null) {
-                for (i in 0 until arr.length()) {
-                    val idx = arr.optJSONObject(i) ?: continue
-                    val title = normalizePersian(idx.optStringAny("lVal30"))
-                    val valIdx = idx.optDoubleAny("xDrNivJIdx004")
-                    val chg = idx.optDoubleAny("indexChange")
-                    val pct = idx.optDoubleAny("xVarIdxJRfV")
-                    if (title.contains("شاخص کل") && !title.contains("هم وزن") && totalIndex == 0.0) {
-                        totalIndex = valIdx
-                        totalChange = chg
-                        totalChangePct = pct
-                    } else if (title.contains("هم وزن") && equalIndex == 0.0) {
-                        equalIndex = valIdx
-                        equalChange = chg
-                        equalChangePct = pct
+            runCatching {
+                val root = JSONObject(indexesJson.trim())
+                val arr = root.optJSONArrayAny("indexB1")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val idx = arr.optJSONObject(i) ?: continue
+                        val title = normalizePersian(idx.optStringAny("lVal30"))
+                        val valIdx = idx.optDoubleAny("xDrNivJIdx004")
+                        val chg = idx.optDoubleAny("indexChange")
+                        val pct = idx.optDoubleAny("xVarIdxJRfV")
+                        if (title.contains("شاخص کل") && !title.contains("هم وزن") && totalIndex == 0.0) {
+                            totalIndex = valIdx
+                            totalChange = chg
+                            totalChangePct = pct
+                        } else if (title.contains("هم وزن") && equalIndex == 0.0) {
+                            equalIndex = valIdx
+                            equalChange = chg
+                            equalChangePct = pct
+                        }
                     }
                 }
             }
@@ -536,18 +780,51 @@ object TsetmcJsonParser {
         )
     }
 
-    private fun inferBoard(isin: String, symbol: String, name: String, flow: Int): MarketBoard {
+    internal fun inferBoard(
+        isin: String,
+        symbol: String,
+        name: String,
+        flow: Int,
+        yVal: String = ""
+    ): MarketBoard {
+        val upperIsin = isin.uppercase()
+        val isOptionSymbol = (symbol.startsWith("ض") || symbol.startsWith("ط")) &&
+            symbol.length >= 4 && symbol.any { it.isDigit() }
         return when {
-            name.contains("صندوق") || isin.startsWith("IRT") -> MarketBoard.ETF
-            flow == 2 || isin.startsWith("IRO5") || isin.startsWith("IRO7") || isin.startsWith("IRZ") -> MarketBoard.FARABOURSE
-            flow == 1 || isin.startsWith("IRO1") || isin.startsWith("IRO3") -> MarketBoard.BOURSE
-            symbol.endsWith("ح") -> MarketBoard.OTHER
+            yVal in setOf("311", "312", "600", "601", "602", "605") ||
+                upperIsin.startsWith("IRO9") || upperIsin.startsWith("IROA") || upperIsin.startsWith("IROB") ||
+                isOptionSymbol || name.contains("اختیار خرید") || name.contains("اختیار فروش") ->
+                MarketBoard.OPTIONS
+
+            yVal in setOf("305", "380") || name.contains("صندوق") || upperIsin.startsWith("IRT") ->
+                MarketBoard.ETF
+
+            flow == 4 || yVal == "309" || upperIsin.startsWith("IRO7") || name.contains("بازار پایه") ->
+                MarketBoard.PAYEH
+
+            flow == 3 || flow == 7 || upperIsin.startsWith("IRK") || upperIsin.startsWith("IRBK") ||
+                upperIsin.startsWith("IRE") || name.contains("گواهی سپرده") ||
+                name.contains("سلف موازی") || name.contains("بورس کالا") || name.contains("بورس انرژی") ->
+                MarketBoard.COMMODITY_ENERGY
+
+            symbol.endsWith("ح") || yVal in setOf("306", "308", "321", "400", "401") || upperIsin.startsWith("IRR") ->
+                MarketBoard.OTHER
+
+            flow == 2 || yVal in setOf("303", "304") || upperIsin.startsWith("IRO5") || upperIsin.startsWith("IRZ") ->
+                MarketBoard.FARABOURSE
+
+            flow == 1 || yVal in setOf("300", "301") || upperIsin.startsWith("IRO1") || upperIsin.startsWith("IRO3") ->
+                MarketBoard.BOURSE
+
             else -> MarketBoard.BOURSE
         }
     }
 
     private fun inferSectorFromName(name: String, board: MarketBoard): String {
         return when {
+            board == MarketBoard.OPTIONS -> "اختیار معامله (آپشن)"
+            board == MarketBoard.COMMODITY_ENERGY -> "بورس کالا و انرژی"
+            board == MarketBoard.PAYEH -> "بازار پایه فرابورس"
             board == MarketBoard.ETF -> "صندوق‌های سرمایه‌گذاری"
             name.contains("فولاد") || name.contains("ذوب") || name.contains("مس") || name.contains("آلومینیوم") -> "فلزات اساسی"
             name.contains("خودرو") || name.contains("سایپا") || name.contains("بهمن") || name.contains("قطعات") -> "خودرو و ساخت قطعات"
@@ -764,40 +1041,42 @@ object TsetmcJsonParser {
         return ""
     }
 
+    private fun JSONObject.parseDoubleField(key: String): Double? {
+        if (!has(key) || isNull(key)) return null
+        val direct = optDouble(key, Double.NaN)
+        if (!direct.isNaN() && direct.isFinite()) return direct
+        val rawStr = optString(key, "").replace(",", "").trim()
+        return rawStr.toDoubleOrNull()?.takeIf { it.isFinite() }
+    }
+
     private fun JSONObject.optLongAny(vararg keys: String): Long {
         for (k in keys) {
-            if (has(k) && !isNull(k)) {
-                return optDouble(k, 0.0).toLong()
-            }
+            val v = parseDoubleField(k)
+            if (v != null) return v.toLong()
         }
         return 0L
     }
 
     private fun JSONObject.optIntAny(vararg keys: String): Int {
         for (k in keys) {
-            if (has(k) && !isNull(k)) {
-                return optDouble(k, 0.0).toInt()
-            }
+            val v = parseDoubleField(k)
+            if (v != null) return v.toInt()
         }
         return 0
     }
 
     private fun JSONObject.optDoubleAny(vararg keys: String): Double {
         for (k in keys) {
-            if (has(k) && !isNull(k)) {
-                val v = optDouble(k, Double.NaN)
-                if (!v.isNaN()) return v
-            }
+            val v = parseDoubleField(k)
+            if (v != null) return v
         }
         return 0.0
     }
 
     private fun JSONObject.optDoubleOrNull(vararg keys: String): Double? {
         for (k in keys) {
-            if (has(k) && !isNull(k)) {
-                val v = optDouble(k, Double.NaN)
-                if (!v.isNaN()) return v
-            }
+            val v = parseDoubleField(k)
+            if (v != null) return v
         }
         return null
     }

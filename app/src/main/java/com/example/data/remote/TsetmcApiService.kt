@@ -21,13 +21,13 @@ interface TsetmcApiService {
     suspend fun getTradeTop(
         @Path("kind") kind: String,
         @Path("flow") flow: Int,
-        @Path("top") top: Int = 60
+        @Path("top") top: Int = 2000
     ): ResponseBody
 
     @GET("api/ClosingPrice/GetMarketMap")
     suspend fun getMarketMap(
         @retrofit2.http.Query("market") market: Int = 0,
-        @retrofit2.http.Query("size") size: Int = 1360,
+        @retrofit2.http.Query("size") size: Int = 3000,
         @retrofit2.http.Query("sector") sector: Int = 0,
         @retrofit2.http.Query("typeSelected") typeSelected: Int = 1,
         @retrofit2.http.Query("hEven") hEven: Int = 0
@@ -93,26 +93,121 @@ interface TsetmcApiService {
     companion object {
         private const val CDN_BASE_URL = "https://cdn.tsetmc.com/"
 
-        fun create(): TsetmcApiService {
-            val client = OkHttpClient.Builder()
+        private fun isTransientHttpCode(code: Int): Boolean =
+            code == 429 || code == 500 || code == 502 || code == 503 || code == 504
+
+        fun describeThrowable(err: Throwable?): String {
+            if (err == null) return "خطای نامشخص شبکه"
+            if (err is retrofit2.HttpException) {
+                return when (err.code()) {
+                    403 -> "خطای دسترسی ۴۰۳ (ممکن است IP غیرایرانی یا فایروال TSETMC درخواست را مسدود کرده باشد)"
+                    429 -> "خطای ۴۲۹ (محدودیت نرخ درخواست CDN بورس)"
+                    502, 503, 504 -> "سرور بورس موقتاً در دسترس نیست (HTTP ${err.code()})"
+                    else -> "خطای سرور HTTP ${err.code()}"
+                }
+            }
+            val msg = err.localizedMessage.orEmpty()
+            return when {
+                err is java.net.SocketTimeoutException || msg.contains("timeout", ignoreCase = true) ->
+                    "اتمام زمان انتظار (Timeout) در پاسخگویی سرور بورس"
+                err is java.net.UnknownHostException ->
+                    "خطای DNS / عدم دسترسی به اینترنت یا دامنه TSETMC"
+                err is javax.net.ssl.SSLException ->
+                    "خطای امنیتی SSL در ارتباط با سرور بورس"
+                err is java.net.ConnectException ->
+                    "عدم امکان برقراری اتصال با سرور بورس"
+                msg.isNotBlank() -> msg
+                else -> err::class.java.simpleName
+            }
+        }
+
+        private fun buildConfiguredBuilder(
+            withCustomInterceptor: ((okhttp3.Interceptor.Chain) -> okhttp3.Response)? = null
+        ): OkHttpClient.Builder {
+            val builder = OkHttpClient.Builder()
+                .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
+                .retryOnConnectionFailure(true)
                 .connectTimeout(12, TimeUnit.SECONDS)
-                .readTimeout(20, TimeUnit.SECONDS)
-                .writeTimeout(12, TimeUnit.SECONDS)
-                .addInterceptor { chain ->
-                    val request = chain.request().newBuilder()
-                        .header(
-                            "User-Agent",
-                            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
-                        )
-                        .header("Accept", "application/json, text/plain, */*")
-                        .header("Accept-Language", "fa-IR,fa;q=0.9,en;q=0.8")
+                .readTimeout(25, TimeUnit.SECONDS)
+                .writeTimeout(15, TimeUnit.SECONDS)
+                .callTimeout(35, TimeUnit.SECONDS)
+
+            if (withCustomInterceptor != null) {
+                builder.addInterceptor(withCustomInterceptor)
+            }
+
+            builder.addInterceptor { chain ->
+                val request = chain.request()
+                val isIdempotentGet = request.method.equals("GET", ignoreCase = true)
+                var attempt = 0
+                var lastIo: java.io.IOException? = null
+                while (attempt <= 1) {
+                    try {
+                        val response = chain.proceed(request)
+                        if (isIdempotentGet && attempt == 0 && isTransientHttpCode(response.code)) {
+                            response.close()
+                            Thread.sleep(320L)
+                            attempt++
+                            continue
+                        }
+                        return@addInterceptor response
+                    } catch (io: java.io.IOException) {
+                        lastIo = io
+                        if (!isIdempotentGet || attempt >= 1) throw io
+                        Thread.sleep(320L)
+                        attempt++
+                    }
+                }
+                throw (lastIo ?: java.io.IOException("Network request failed"))
+            }
+            return builder
+        }
+
+        fun createBaseHttpClient(): OkHttpClient = buildConfiguredBuilder().build()
+
+        fun create(
+            configProvider: () -> com.example.model.CustomApiConfig = { com.example.model.CustomApiConfig() }
+        ): TsetmcApiService {
+            val client = buildConfiguredBuilder { chain ->
+                val originalReq = chain.request()
+                val cfg = configProvider()
+                val reqHost = originalReq.url.host.lowercase()
+                val isCdnTsetmcHost = reqHost == "cdn.tsetmc.com"
+                val isAnyTsetmcHost = reqHost.endsWith("tsetmc.com")
+
+                val reqBuilder = originalReq.newBuilder()
+                    .header(
+                        "User-Agent",
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
+                    )
+                    .header("Accept", "application/json, text/plain, */*")
+                    .header("Accept-Language", "fa-IR,fa;q=0.9,en;q=0.8")
+                    .header("Cache-Control", "no-cache")
+
+                if (isAnyTsetmcHost) {
+                    reqBuilder
                         .header("Referer", "https://tsetmc.com/")
                         .header("Origin", "https://tsetmc.com")
-                        .header("Cache-Control", "no-cache")
-                        .build()
-                    chain.proceed(request)
                 }
-                .build()
+
+                if (isCdnTsetmcHost &&
+                    cfg.mode == com.example.model.CustomApiMode.TSETMC_PROXY_BASE &&
+                    com.example.model.CustomApiUrlHelper.isValidHttpUrl(cfg.url)
+                ) {
+                    val rewritten = com.example.model.CustomApiUrlHelper.buildProxyTargetUrl(
+                        originalUrl = originalReq.url.toString(),
+                        proxyBaseUrl = cfg.url
+                    )
+                    if (rewritten != null) {
+                        val withQuery = com.example.model.CustomApiUrlHelper.appendAuthQueryParam(rewritten, cfg)
+                        reqBuilder.url(withQuery)
+                        com.example.model.CustomApiUrlHelper.buildAuthHeader(cfg)?.let { (k, v) ->
+                            reqBuilder.header(k, v)
+                        }
+                    }
+                }
+                chain.proceed(reqBuilder.build())
+            }.build()
 
             return Retrofit.Builder()
                 .baseUrl(CDN_BASE_URL)

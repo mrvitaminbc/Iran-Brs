@@ -1,10 +1,20 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,16 +23,28 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SecondaryScrollableTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -33,6 +55,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -46,16 +71,22 @@ import com.example.model.ScreenerBacktestResult
 import com.example.model.ScreenerCondition
 import com.example.model.SignalType
 import com.example.model.StockSnapshot
+import com.example.ui.components.ActiveFilterResetBanner
 import com.example.ui.components.ConfluenceGauge
 import com.example.ui.components.ConnectionErrorCard
+import com.example.ui.components.DataSourceStatusBanner
+import com.example.ui.components.ShimmerMarketLoadingView
 import com.example.ui.components.StockTickerCard
 import com.example.ui.components.TseFormatter
+import com.example.ui.components.pressBounceClickable
+import com.example.ui.components.responsiveCardGrid
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
 import com.example.ui.viewmodel.MarketUiState
 import com.example.ui.viewmodel.SignalFilter
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SignalsScreen(
     marketState: MarketUiState,
@@ -68,6 +99,8 @@ fun SignalsScreen(
     isRunningScreenerBacktest: Boolean = false,
     onRunScreenerBacktest: () -> Unit = {},
     watchlistCodes: Set<String> = emptySet(),
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     onFilterSelect: (SignalFilter) -> Unit,
     onSelectScreener: (Long) -> Unit = {},
     onSaveScreener: (String, List<ScreenerCondition>, Boolean) -> Unit = { _, _, _ -> },
@@ -76,34 +109,67 @@ fun SignalsScreen(
     onRetryLive: () -> Unit,
     onEnterSandbox: () -> Unit,
     onOpenSymbol: (StockSnapshot) -> Unit,
+    onOpenSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     when (marketState) {
         is MarketUiState.Loading -> {
-            Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = ElectricCyan)
-            }
+            ShimmerMarketLoadingView(
+                statusLabel = "در حال اسکن سیگنال‌ها، فیلترها و بازار اختیار...",
+                modifier = modifier
+            )
         }
         is MarketUiState.Error -> {
-            Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = modifier
+                    .fillMaxSize()
+                    .padding(16.dp),
+                contentAlignment = Alignment.Center
+            ) {
                 ConnectionErrorCard(
                     errorMessage = marketState.message,
                     onRetryLive = onRetryLive,
-                    onEnterSandbox = onEnterSandbox
+                    onEnterSandbox = onEnterSandbox,
+                    onOpenSettings = onOpenSettings
                 )
             }
         }
         is MarketUiState.Ready -> {
             var activeMode by rememberSaveable { mutableIntStateOf(0) } // 0=Signals, 1=CustomScreener, 2=Options&Block, 3=ETF NAV
             var optionKindFilter by remember { mutableStateOf<OptionKind?>(null) }
+            var optionSearchQuery by remember { mutableStateOf("") }
+            var selectedUnderlying by remember { mutableStateOf<String?>(null) }
             var selectedEtfCategory by remember { mutableStateOf(EtfCategory.ALL) }
 
-            val modeTitles = listOf("سیگنال سهام", "فیلترساز اختصاصی", "آپشن و بلوکی", "حباب صندوق‌ها (ETF)")
-            val filteredOptions = remember(marketState.optionsSummary, optionKindFilter) {
-                if (optionKindFilter == null) marketState.optionsSummary.contracts
-                else marketState.optionsSummary.contracts.filter { it.kind == optionKindFilter }
+            val modeTitles = listOf(
+                "سیگنال سهام",
+                "فیلترساز اختصاصی",
+                "آپشن و بلوکی",
+                "حباب صندوق‌ها (ETF)"
+            )
+            val availableUnderlyings = remember(marketState.optionsSummary) {
+                marketState.optionsSummary.contracts
+                    .groupBy { it.underlyingSymbol }
+                    .entries
+                    .filter { it.key.isNotBlank() && it.key != "پایه" }
+                    .sortedByDescending { entry -> entry.value.sumOf { it.valueRial } }
+                    .map { it.key }
+                    .take(20)
+            }
+            val filteredOptions = remember(marketState.optionsSummary, optionKindFilter, optionSearchQuery, selectedUnderlying) {
+                val q = optionSearchQuery.trim()
+                marketState.optionsSummary.contracts.filter { contract ->
+                    val kindOk = optionKindFilter == null || contract.kind == optionKindFilter
+                    val uaOk = selectedUnderlying == null || contract.underlyingSymbol == selectedUnderlying
+                    val queryOk = q.isEmpty() ||
+                        contract.symbol.contains(q, ignoreCase = true) ||
+                        contract.underlyingSymbol.contains(q, ignoreCase = true) ||
+                        contract.expiryDate.contains(q, ignoreCase = true)
+                    kindOk && uaOk && queryOk
+                }
             }
             val stockByIns = remember(marketState.stocks) { marketState.stocks.associateBy { it.insCode } }
+            val stockBySymbol = remember(marketState.stocks) { marketState.stocks.associateBy { it.symbol } }
             val allEtfs = remember(marketState.stocks) {
                 marketState.stocks
                     .filter { it.board == MarketBoard.ETF || it.etfCancelNav != null || it.name.contains("صندوق") }
@@ -114,210 +180,392 @@ fun SignalsScreen(
                 else allEtfs.filter { OptionsAndEtfAnalyzer.classifyEtfCategory(it) == selectedEtfCategory }
             }
 
-            LazyColumn(
-                modifier = modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            PullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = onRefresh,
+                modifier = modifier.fillMaxSize()
             ) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "اسکنر پیشرفته سیگنال، فیلتر و آپشن",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(modeTitles.size) { idx ->
-                                FilterChip(
-                                    selected = activeMode == idx,
-                                    onClick = { activeMode = idx },
-                                    label = { Text(modeTitles[idx], style = MaterialTheme.typography.labelMedium) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        selectedLabelColor = MaterialTheme.colorScheme.primary
-                                    ),
-                                    modifier = Modifier.testTag("signals_mode_$idx")
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val gridColumns = if (maxWidth >= 600.dp) 2 else 1
+
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (!marketState.liveConnectionWarning.isNullOrBlank()) {
+                            item(contentType = "connection_warning") {
+                                DataSourceStatusBanner(
+                                    sourceMode = marketState.sourceMode,
+                                    lastTime = marketState.overview.lastUpdateTime,
+                                    isDeltaUpdate = marketState.isDeltaUpdate,
+                                    connectionWarning = marketState.liveConnectionWarning,
+                                    onSwitchLive = onRetryLive,
+                                    onOpenSettings = onOpenSettings
                                 )
                             }
                         }
-                    }
-                }
 
-                when (activeMode) {
-                    0 -> {
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = "رتبه‌بندی اعتبار (A+ تا C) بر پایه پول هوشمند، جهش حجم، تکنیکال، بنیادی و تایید کدال/اخبار",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(SignalFilter.entries) { filter ->
-                                        FilterChip(
-                                            selected = filter == activeFilter,
-                                            onClick = { onFilterSelect(filter) },
-                                            label = { Text(filter.titleFa, style = MaterialTheme.typography.labelMedium) },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                selectedLabelColor = MaterialTheme.colorScheme.primary
+                        item(contentType = "signals_header") {
+                            val fin = LocalFinancialColors.current
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                colors = listOf(
+                                                    fin.cyanAccent.copy(alpha = 0.20f),
+                                                    fin.indigoAccent.copy(alpha = 0.16f),
+                                                    fin.violetAccent.copy(alpha = 0.18f)
+                                                )
+                                            )
+                                        )
+                                        .border(
+                                            width = 1.dp,
+                                            brush = Brush.linearGradient(
+                                                colors = listOf(
+                                                    fin.cyanAccent.copy(alpha = 0.60f),
+                                                    fin.violetAccent.copy(alpha = 0.50f)
+                                                )
                                             ),
-                                            modifier = Modifier.testTag("signal_filter_${filter.name.lowercase()}")
+                                            shape = RoundedCornerShape(18.dp)
+                                        )
+                                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(fin.cyanAccent.copy(alpha = 0.20f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Analytics,
+                                                contentDescription = null,
+                                                tint = fin.cyanAccent,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = "اسکنر پیشرفته سیگنال، فیلتر و آپشن",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = "پایش ترکیبی پول هوشمند، جهش حجم، تکنیکال و کدال • کشیدن به پایین برای بروزرسانی",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+
+                                SecondaryScrollableTabRow(
+                                    selectedTabIndex = activeMode,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    edgePadding = 8.dp,
+                                    divider = {},
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                ) {
+                                    modeTitles.forEachIndexed { idx, title ->
+                                        Tab(
+                                            selected = activeMode == idx,
+                                            onClick = { activeMode = idx },
+                                            text = {
+                                                Text(
+                                                    text = title,
+                                                    fontWeight = if (activeMode == idx) FontWeight.Bold else FontWeight.Medium,
+                                                    maxLines = 1
+                                                )
+                                            },
+                                            modifier = Modifier.testTag("signals_mode_$idx")
                                         )
                                     }
                                 }
                             }
                         }
 
-                        if (signals.isEmpty()) {
-                            item {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 40.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "در حال حاضر سیگنال فعالی در این دسته ثبت نشده است.",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                        when (activeMode) {
+                            0 -> {
+                                item(contentType = "signal_filter_row") {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = "رتبه‌بندی اعتبار (A+ تا C) بر پایه پول هوشمند، جهش حجم، تکنیکال، بنیادی و تایید کدال/اخبار",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            items(SignalFilter.entries) { filter ->
+                                                FilterChip(
+                                                    selected = filter == activeFilter,
+                                                    onClick = { onFilterSelect(filter) },
+                                                    label = { Text(filter.titleFa, style = MaterialTheme.typography.labelMedium) },
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                        selectedLabelColor = MaterialTheme.colorScheme.primary
+                                                    ),
+                                                    modifier = Modifier.testTag("signal_filter_${filter.name.lowercase()}")
+                                                )
+                                            }
+                                        }
+                                        ActiveFilterResetBanner(
+                                            visible = activeFilter != SignalFilter.ALL,
+                                            summaryText = "فیلتر فعال: ${activeFilter.titleFa} (${signals.size} نماد)",
+                                            onReset = { onFilterSelect(SignalFilter.ALL) }
+                                        )
+                                    }
+                                }
+
+                                if (signals.isEmpty()) {
+                                    item(contentType = "signal_empty") {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 40.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "در حال حاضر سیگنال فعالی در این دسته ثبت نشده است.",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    responsiveCardGrid(
+                                        itemsList = signals,
+                                        columns = gridColumns,
+                                        keySelector = { it.insCode },
+                                        contentTypeTag = "signal_card"
+                                    ) { stock, cardMod ->
+                                        SignalScreenerCard(
+                                            stock = stock,
+                                            onClick = { onOpenSymbol(stock) },
+                                            modifier = cardMod
+                                        )
+                                    }
                                 }
                             }
-                        } else {
-                            items(
-                                items = signals,
-                                key = { it.insCode },
-                                contentType = { "signal_card" }
-                            ) { stock ->
-                                SignalScreenerCard(stock = stock, onClick = { onOpenSymbol(stock) })
-                            }
-                        }
-                    }
 
-                    1 -> {
-                        item {
-                            CustomScreenerHeaderCard(
-                                strategies = customScreeners,
-                                selectedStrategyId = selectedScreenerId,
-                                matchedCount = screenerMatchedStocks.size,
-                                backtestResult = screenerBacktestResult,
-                                isRunningBacktest = isRunningScreenerBacktest,
-                                onRunBacktest = onRunScreenerBacktest,
-                                onSelectStrategy = onSelectScreener,
-                                onSaveStrategy = onSaveScreener,
-                                onDeleteStrategy = onDeleteScreener
-                            )
-                        }
-
-                        if (screenerMatchedStocks.isEmpty()) {
-                            item {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 32.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "هیچ نمادی با شروط این فیلتر هم‌خوانی نداشت.",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                            1 -> {
+                                item(contentType = "screener_header") {
+                                    CustomScreenerHeaderCard(
+                                        strategies = customScreeners,
+                                        selectedStrategyId = selectedScreenerId,
+                                        matchedCount = screenerMatchedStocks.size,
+                                        backtestResult = screenerBacktestResult,
+                                        isRunningBacktest = isRunningScreenerBacktest,
+                                        onRunBacktest = onRunScreenerBacktest,
+                                        onSelectStrategy = onSelectScreener,
+                                        onSaveStrategy = onSaveScreener,
+                                        onDeleteStrategy = onDeleteScreener
                                     )
                                 }
-                            }
-                        } else {
-                            items(
-                                items = screenerMatchedStocks,
-                                key = { it.insCode },
-                                contentType = { "ticker_card" }
-                            ) { stock ->
-                                StockTickerCard(
-                                    stock = stock,
-                                    isWatchlisted = stock.insCode in watchlistCodes,
-                                    onToggleWatchlist = { onToggleWatchlist(stock.insCode) },
-                                    onClick = { onOpenSymbol(stock) }
-                                )
-                            }
-                        }
-                    }
 
-                    2 -> {
-                        item(contentType = "options_header") {
-                            OptionsSentimentHeaderCard(
-                                summary = marketState.optionsSummary,
-                                selectedKind = optionKindFilter,
-                                onSelectKind = { optionKindFilter = it }
-                            )
-                        }
-
-                        if (filteredOptions.isNotEmpty()) {
-                            items(
-                                items = filteredOptions.take(25),
-                                key = { it.insCode },
-                                contentType = { "option_card" }
-                            ) { contract ->
-                                OptionContractCard(contract = contract)
+                                if (screenerMatchedStocks.isEmpty()) {
+                                    item(contentType = "screener_empty") {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 32.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "هیچ نمادی با شروط این فیلتر هم‌خوانی نداشت.",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    responsiveCardGrid(
+                                        itemsList = screenerMatchedStocks,
+                                        columns = gridColumns,
+                                        keySelector = { it.insCode },
+                                        contentTypeTag = "screener_ticker"
+                                    ) { stock, cardMod ->
+                                        StockTickerCard(
+                                            stock = stock,
+                                            isWatchlisted = stock.insCode in watchlistCodes,
+                                            onToggleWatchlist = { onToggleWatchlist(stock.insCode) },
+                                            onClick = { onOpenSymbol(stock) },
+                                            modifier = cardMod
+                                        )
+                                    }
+                                }
                             }
-                        }
 
-                        item(contentType = "block_header") {
-                            Text(
-                                text = "رصد معاملات عمده، بلوکی و تیکت‌های کلان (${marketState.blockTrades.size})",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                            2 -> {
+                                item(contentType = "options_header") {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OptionsSentimentHeaderCard(
+                                            summary = marketState.optionsSummary,
+                                            selectedKind = optionKindFilter,
+                                            onSelectKind = { optionKindFilter = it },
+                                            searchQuery = optionSearchQuery,
+                                            onSearchQueryChange = { optionSearchQuery = it },
+                                            availableUnderlyings = availableUnderlyings,
+                                            selectedUnderlying = selectedUnderlying,
+                                            onSelectUnderlying = { selectedUnderlying = it },
+                                            filteredCount = filteredOptions.size
+                                        )
+                                        ActiveFilterResetBanner(
+                                            visible = optionKindFilter != null || optionSearchQuery.isNotBlank() || selectedUnderlying != null,
+                                            summaryText = "فیلتر آپشن فعال (${filteredOptions.size} قرارداد)",
+                                            onReset = {
+                                                optionKindFilter = null
+                                                optionSearchQuery = ""
+                                                selectedUnderlying = null
+                                            }
+                                        )
+                                    }
+                                }
 
-                        if (marketState.blockTrades.isEmpty()) {
-                            item(contentType = "block_empty") {
-                                Text(
-                                    text = "در حال حاضر معامله بلوکی یا تک‌تیکت سنگینی ثبت نشده است.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        } else {
-                            items(
-                                items = marketState.blockTrades,
-                                key = { "${it.insCode}_${it.tag}" },
-                                contentType = { "block_card" }
-                            ) { block ->
-                                val linkedStock = stockByIns[block.insCode]
-                                BlockTradeCard(
-                                    item = block,
-                                    onClick = linkedStock?.let { s -> { onOpenSymbol(s) } }
-                                )
-                            }
-                        }
-                    }
+                                if (filteredOptions.isEmpty()) {
+                                    item(contentType = "options_empty") {
+                                        Text(
+                                            text = "قرارداد اختیاری با فیلتر انتخابی یافت نشد.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                } else {
+                                    responsiveCardGrid(
+                                        itemsList = filteredOptions,
+                                        columns = gridColumns,
+                                        keySelector = { it.insCode },
+                                        contentTypeTag = "option_card"
+                                    ) { contract, cardMod ->
+                                        val linkedOption = stockByIns[contract.insCode]
+                                            ?: StockSnapshot(
+                                                insCode = contract.insCode,
+                                                isin = "",
+                                                symbol = contract.symbol,
+                                                name = "${contract.kind.titleFa} ${contract.underlyingSymbol}",
+                                                sectorName = "اختیار معامله (آپشن)",
+                                                board = MarketBoard.OPTIONS,
+                                                openPrice = contract.premiumPrice,
+                                                lastPrice = contract.premiumPrice,
+                                                closingPrice = contract.premiumPrice,
+                                                yesterdayPrice = contract.premiumPrice,
+                                                minPrice = contract.premiumPrice,
+                                                maxPrice = contract.premiumPrice,
+                                                tradeCount = if (contract.volume > 0L) 15 else 0,
+                                                volume = contract.volume,
+                                                valueRial = contract.valueRial,
+                                                baseVolume = 100_000L,
+                                                eps = null,
+                                                pe = null,
+                                                minAllowedPrice = (contract.premiumPrice * 0.5).toLong().coerceAtLeast(1L),
+                                                maxAllowedPrice = (contract.premiumPrice * 1.5).toLong().coerceAtLeast(contract.premiumPrice + 1L),
+                                                orderBook = emptyList(),
+                                                clientFlow = com.example.model.ClientTypeFlow(),
+                                                sparkline = listOf(contract.premiumPrice.toDouble()),
+                                                signal = com.example.model.SignalAssessment(
+                                                    score = 50,
+                                                    signalType = SignalType.NEUTRAL,
+                                                    entryPrice = contract.premiumPrice,
+                                                    stopLoss = (contract.premiumPrice * 0.85).toLong(),
+                                                    target1 = (contract.premiumPrice * 1.25).toLong(),
+                                                    target2 = (contract.premiumPrice * 1.5).toLong(),
+                                                    riskRewardRatio = 2.0,
+                                                    reasons = listOf("قرارداد ${contract.kind.titleFa} روی ${contract.underlyingSymbol}")
+                                                ),
+                                                pumpScore = 0,
+                                                dumpScore = 0,
+                                                pumpTriggers = emptyList(),
+                                                dumpTriggers = emptyList()
+                                            )
+                                        val linkedUnderlying = stockBySymbol[contract.underlyingSymbol]
+                                        OptionContractCard(
+                                            contract = contract,
+                                            onClick = { onOpenSymbol(linkedOption) },
+                                            onOpenUnderlying = linkedUnderlying?.let { u -> { onOpenSymbol(u) } },
+                                            modifier = cardMod
+                                        )
+                                    }
+                                }
 
-                    else -> {
-                        item(contentType = "etf_bubble_header") {
-                            EtfBubbleHeaderCard(
-                                etfStocks = allEtfs,
-                                selectedCategory = selectedEtfCategory,
-                                onSelectCategory = { selectedEtfCategory = it }
-                            )
-                        }
-                        if (filteredEtfs.isEmpty()) {
-                            item(contentType = "etf_bubble_empty") {
-                                Text(
-                                    text = "صندوق قابل معامله‌ای در این دسته یافت نشد.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                item(contentType = "block_header") {
+                                    Text(
+                                        text = "رصد معاملات عمده، بلوکی و تیکت‌های کلان (${marketState.blockTrades.size})",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+
+                                if (marketState.blockTrades.isEmpty()) {
+                                    item(contentType = "block_empty") {
+                                        Text(
+                                            text = "در حال حاضر معامله بلوکی یا تک‌تیکت سنگینی ثبت نشده است.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                } else {
+                                    responsiveCardGrid(
+                                        itemsList = marketState.blockTrades,
+                                        columns = gridColumns,
+                                        keySelector = { "${it.insCode}_${it.tag}" },
+                                        contentTypeTag = "block_card"
+                                    ) { block, cardMod ->
+                                        val linkedStock = stockByIns[block.insCode]
+                                        BlockTradeCard(
+                                            item = block,
+                                            onClick = linkedStock?.let { s -> { onOpenSymbol(s) } },
+                                            modifier = cardMod
+                                        )
+                                    }
+                                }
                             }
-                        } else {
-                            items(
-                                items = filteredEtfs,
-                                key = { it.insCode },
-                                contentType = { "etf_bubble_card" }
-                            ) { etf ->
-                                EtfBubbleScannerCard(
-                                    stock = etf,
-                                    category = OptionsAndEtfAnalyzer.classifyEtfCategory(etf),
-                                    onClick = { onOpenSymbol(etf) }
-                                )
+
+                            else -> {
+                                item(contentType = "etf_bubble_header") {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        EtfBubbleHeaderCard(
+                                            etfStocks = allEtfs,
+                                            selectedCategory = selectedEtfCategory,
+                                            onSelectCategory = { selectedEtfCategory = it }
+                                        )
+                                        ActiveFilterResetBanner(
+                                            visible = selectedEtfCategory != EtfCategory.ALL,
+                                            summaryText = "دسته صندوق: ${selectedEtfCategory.titleFa} (${filteredEtfs.size} صندوق)",
+                                            onReset = { selectedEtfCategory = EtfCategory.ALL }
+                                        )
+                                    }
+                                }
+                                if (filteredEtfs.isEmpty()) {
+                                    item(contentType = "etf_bubble_empty") {
+                                        Text(
+                                            text = "صندوق قابل معامله‌ای در این دسته یافت نشد.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                } else {
+                                    responsiveCardGrid(
+                                        itemsList = filteredEtfs,
+                                        columns = gridColumns,
+                                        keySelector = { it.insCode },
+                                        contentTypeTag = "etf_bubble_card"
+                                    ) { etf, cardMod ->
+                                        EtfBubbleScannerCard(
+                                            stock = etf,
+                                            category = OptionsAndEtfAnalyzer.classifyEtfCategory(etf),
+                                            onClick = { onOpenSymbol(etf) },
+                                            modifier = cardMod
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -330,24 +578,52 @@ fun SignalsScreen(
 @Composable
 private fun SignalScreenerCard(
     stock: StockSnapshot,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val fin = LocalFinancialColors.current
     val sig = stock.signal
     val isBull = sig.signalType == SignalType.BUY || sig.signalType == SignalType.STRONG_BUY
     val accent = if (isBull) fin.bullish else fin.bearish
+    var isExpanded by remember(stock.insCode) { mutableStateOf(false) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "signal_expand_chevron"
+    )
 
-    Surface(
-        modifier = Modifier
+    ElevatedCard(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+        modifier = modifier
             .fillMaxWidth()
             .testTag("signal_card_${stock.symbol}")
             .clip(RoundedCornerShape(18.dp))
-            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(accent.copy(alpha = 0.62f), fin.cyanAccent.copy(alpha = 0.35f))
+                ),
+                shape = RoundedCornerShape(18.dp)
+            )
+            .pressBounceClickable(onClick = onClick)
+            .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(
+            modifier = Modifier
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            accent.copy(alpha = 0.09f),
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        )
+                    )
+                )
+                .padding(14.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -395,13 +671,31 @@ private fun SignalScreenerCard(
                                 )
                             }
                         }
-                        Text(
-                            text = "${TseFormatter.price(stock.lastPrice)} ریال (${TseFormatter.percent(stock.lastChangePct)})",
-                            fontFamily = JetBrainsMonoFamily,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (stock.lastChangePct >= 0) fin.bullish else fin.bearish
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "${TseFormatter.price(stock.lastPrice)} ریال (${TseFormatter.percent(stock.lastChangePct)})",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (stock.lastChangePct >= 0) fin.bullish else fin.bearish
+                            )
+                            IconButton(
+                                onClick = { isExpanded = !isExpanded },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(34.dp)
+                                    .testTag("signal_expand_${stock.symbol}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ExpandMore,
+                                    contentDescription = if (isExpanded) "بستن جزئیات سیگنال" else "نمایش جزئیات سیگنال",
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .rotate(chevronRotation),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                     Text(
                         text = stock.name,
@@ -439,15 +733,66 @@ private fun SignalScreenerCard(
                             text = "خبر/کدال: ${stock.latestNewsTitle}",
                             style = MaterialTheme.typography.labelSmall,
                             color = newsColor,
-                            maxLines = 1
+                            maxLines = if (isExpanded) 2 else 1
                         )
                     }
                     Spacer(modifier = Modifier.height(4.dp))
-                    sig.reasons.take(2).forEach { reason ->
+                    val shownReasons = if (isExpanded) sig.reasons else sig.reasons.take(2)
+                    shownReasons.forEach { reason ->
                         Text(
                             text = "• $reason",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = isExpanded) {
+                val topRow = stock.orderBook.firstOrNull()
+                Column(
+                    modifier = Modifier.padding(top = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        val buyLevel = if (topRow != null && topRow.bidPrice > 0L) {
+                            "${TseFormatter.price(topRow.bidPrice)} (${TseFormatter.volumeShort(topRow.bidVolume)})"
+                        } else "--"
+                        val sellLevel = if (topRow != null && topRow.askPrice > 0L) {
+                            "${TseFormatter.price(topRow.askPrice)} (${TseFormatter.volumeShort(topRow.askVolume)})"
+                        } else "--"
+                        Text(
+                            text = "بهترین خرید: $buyLevel",
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 11.sp,
+                            color = fin.bullish
+                        )
+                        Text(
+                            text = "بهترین فروش: $sellLevel",
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 11.sp,
+                            color = fin.bearish
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "پامپ: ${stock.pumpScore}٪ | دامپ: ${stock.dumpScore}٪",
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "ارزش معاملات: ${TseFormatter.marketValueCompact(stock.valueRial)}",
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 11.sp,
+                            color = ElectricCyan
                         )
                     }
                 }
@@ -458,8 +803,16 @@ private fun SignalScreenerCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.surfaceContainerHigh,
+                                fin.cyanAccent.copy(alpha = 0.10f)
+                            )
+                        )
+                    )
+                    .border(0.5.dp, fin.border.copy(alpha = 0.65f), RoundedCornerShape(11.dp))
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -474,7 +827,7 @@ private fun SignalScreenerCard(
 }
 
 @Composable
-private fun TradePlanMetric(label: String, value: String, color: androidx.compose.ui.graphics.Color) {
+private fun TradePlanMetric(label: String, value: String, color: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(text = label, style = MaterialTheme.typography.bodySmall, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(text = value, fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = color)

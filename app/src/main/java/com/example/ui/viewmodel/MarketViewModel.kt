@@ -26,12 +26,16 @@ import com.example.domain.SignalAndRadarEngine
 import com.example.domain.TseCommissionCalculator
 import com.example.model.AiChatTurn
 import com.example.model.BlockTradeItem
+import com.example.model.CustomApiConfig
+import com.example.model.CustomApiMode
+import com.example.model.CustomApiTestState
 import com.example.model.CustomScreenerStrategy
 import com.example.model.JournalPerformanceSummary
 import com.example.model.MacroTicker
 import com.example.model.MarketBoard
 import com.example.model.MarketNewsItem
 import com.example.model.MarketOverview
+import com.example.model.MarketRegimeAssessment
 import com.example.model.OptionsMarketSummary
 import com.example.model.PortfolioHolding
 import com.example.model.PreNewsAnomaly
@@ -60,6 +64,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -70,10 +75,14 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
 enum class MarketFilter(val titleFa: String) {
-    ALL("همه نمادها"),
-    BOURSE("بورس"),
+    ALL("همه تالارها"),
+    BOURSE("بورس تهران"),
     FARABOURSE("فرابورس"),
+    PAYEH("بازار پایه"),
     ETF("صندوق‌ها و NAV"),
+    OPTIONS("اختیار معامله (آپشن)"),
+    COMMODITY_ENERGY("کالا و انرژی"),
+    OTHER("سایر / حق تقدم"),
     SMART_MONEY("ورود پول هوشمند"),
     CODE_TO_CODE("کدبه‌کد / صف‌شکنی"),
     BUY_QUEUE("صف خرید")
@@ -101,7 +110,9 @@ sealed interface MarketUiState {
         val blockTrades: List<BlockTradeItem> = emptyList(),
         val sourceMode: DataSourceMode,
         val lastRefreshedMillis: Long,
-        val isDeltaUpdate: Boolean = false
+        val isDeltaUpdate: Boolean = false,
+        val marketRegime: MarketRegimeAssessment? = null,
+        val liveConnectionWarning: String? = null
     ) : MarketUiState
     data class Error(val message: String) : MarketUiState
 }
@@ -135,6 +146,10 @@ class MarketViewModel(
     private val cacheDb = MarketCacheDatabase.getInstance(appContext)
     private val cacheDao = cacheDb.marketCacheDao()
     private val repository = MarketRepository(cacheDao = cacheDao)
+    private val prefsRepo = UserPreferencesRepository(appContext)
+
+    val pinnedCodes: StateFlow<Set<String>> = prefsRepo.pinnedCodes
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     private val _marketState = MutableStateFlow<MarketUiState>(MarketUiState.Loading)
     val marketState: StateFlow<MarketUiState> = _marketState.asStateFlow()
@@ -200,6 +215,12 @@ class MarketViewModel(
 
     private val _backupStatusMessage = MutableStateFlow<String?>(null)
     val backupStatusMessage: StateFlow<String?> = _backupStatusMessage.asStateFlow()
+
+    val customApiConfig: StateFlow<CustomApiConfig> = prefsRepo.customApiConfig
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CustomApiConfig())
+
+    private val _customApiTestState = MutableStateFlow<CustomApiTestState>(CustomApiTestState.Idle)
+    val customApiTestState: StateFlow<CustomApiTestState> = _customApiTestState.asStateFlow()
 
     private var prefetchJob: Job? = null
 
@@ -318,15 +339,16 @@ class MarketViewModel(
         val q = query.trim()
         val baseStocks = (state as? MarketUiState.Ready)?.stocks.orEmpty()
         if (q.isEmpty()) {
-            baseStocks.take(15)
+            baseStocks.take(25)
         } else {
             val existingIds = baseStocks.mapTo(HashSet()) { it.insCode }
             val merged = baseStocks + remoteHits.filter { it.insCode !in existingIds }
             merged.filter { stock ->
                 stock.symbol.contains(q, ignoreCase = true) ||
                     stock.name.contains(q, ignoreCase = true) ||
-                    stock.sectorName.contains(q, ignoreCase = true)
-            }.take(25)
+                    stock.sectorName.contains(q, ignoreCase = true) ||
+                    stock.board.titleFa.contains(q, ignoreCase = true)
+            }.take(40)
         }
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -350,7 +372,8 @@ class MarketViewModel(
             val matchesQuery = q.isEmpty() ||
                 stock.symbol.contains(q, ignoreCase = true) ||
                 stock.name.contains(q, ignoreCase = true) ||
-                stock.sectorName.contains(q, ignoreCase = true)
+                stock.sectorName.contains(q, ignoreCase = true) ||
+                stock.board.titleFa.contains(q, ignoreCase = true)
 
             val matchesSector = sectorFilter == null || stock.sectorName == sectorFilter
 
@@ -358,7 +381,11 @@ class MarketViewModel(
                 MarketFilter.ALL -> true
                 MarketFilter.BOURSE -> stock.board == MarketBoard.BOURSE
                 MarketFilter.FARABOURSE -> stock.board == MarketBoard.FARABOURSE
+                MarketFilter.PAYEH -> stock.board == MarketBoard.PAYEH
                 MarketFilter.ETF -> stock.board == MarketBoard.ETF
+                MarketFilter.OPTIONS -> stock.board == MarketBoard.OPTIONS
+                MarketFilter.COMMODITY_ENERGY -> stock.board == MarketBoard.COMMODITY_ENERGY
+                MarketFilter.OTHER -> stock.board == MarketBoard.OTHER
                 MarketFilter.SMART_MONEY -> stock.clientFlow.buyerPowerRatio >= 1.5 &&
                     stock.clientFlow.netIndividualMoneyRial > 0
                 MarketFilter.CODE_TO_CODE -> stock.isCodeToCodeBullish || stock.isQueueBreakDetected
@@ -422,6 +449,15 @@ class MarketViewModel(
             }
         }
         viewModelScope.launch {
+            prefsRepo.customApiConfig.collect { cfg ->
+                repository.updateCustomApiConfig(cfg)
+            }
+        }
+        viewModelScope.launch {
+            val initialApiCfg = runCatching { prefsRepo.customApiConfig.first() }.getOrNull()
+            if (initialApiCfg != null) {
+                repository.updateCustomApiConfig(initialApiCfg)
+            }
             val cached = runCatching { repository.loadCachedMarketBundle() }.getOrNull()
             if (cached != null && _marketState.value !is MarketUiState.Ready) {
                 _marketState.value = MarketUiState.Ready(
@@ -430,7 +466,8 @@ class MarketViewModel(
                     sectors = cached.sectors,
                     sourceMode = cached.sourceMode,
                     lastRefreshedMillis = System.currentTimeMillis(),
-                    isDeltaUpdate = false
+                    isDeltaUpdate = false,
+                    marketRegime = cached.marketRegime
                 )
                 WidgetSnapshotStore.save(appContext, cached.overview, cached.stocks, watchlistCodes.value)
                 MarketSummaryWidgetProvider.requestUpdateAll(appContext)
@@ -481,7 +518,9 @@ class MarketViewModel(
                     blockTrades = bundle.blockTrades,
                     sourceMode = bundle.sourceMode,
                     lastRefreshedMillis = System.currentTimeMillis(),
-                    isDeltaUpdate = bundle.isDeltaUpdate
+                    isDeltaUpdate = bundle.isDeltaUpdate,
+                    marketRegime = bundle.marketRegime,
+                    liveConnectionWarning = null
                 )
                 WidgetSnapshotStore.save(appContext, bundle.overview, bundle.stocks, watchlistCodes.value)
                 MarketSummaryWidgetProvider.requestUpdateAll(appContext)
@@ -496,10 +535,12 @@ class MarketViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (_marketState.value !is MarketUiState.Ready) {
-                    _marketState.value = MarketUiState.Error(
-                        e.localizedMessage ?: "خطا در دریافت داده‌های لحظه‌ای بورس"
-                    )
+                val errMsg = e.localizedMessage ?: "خطا در دریافت داده‌های لحظه‌ای بورس"
+                val cur = _marketState.value
+                if (cur is MarketUiState.Ready) {
+                    _marketState.value = cur.copy(liveConnectionWarning = errMsg)
+                } else {
+                    _marketState.value = MarketUiState.Error(errMsg)
                 }
             } finally {
                 _isRefreshing.value = false
@@ -718,6 +759,12 @@ class MarketViewModel(
         }
     }
 
+    fun togglePinnedSymbol(insCode: String) {
+        viewModelScope.launch {
+            prefsRepo.togglePinnedSymbol(insCode)
+        }
+    }
+
     fun selectPortfolio(portfolioId: String?) {
         _activePortfolioId.value = portfolioId
     }
@@ -848,6 +895,47 @@ class MarketViewModel(
 
     fun clearBackupStatusMessage() {
         _backupStatusMessage.value = null
+    }
+
+    fun testCustomApiConnection(config: CustomApiConfig) {
+        viewModelScope.launch {
+            _customApiTestState.value = CustomApiTestState.Testing
+            _customApiTestState.value = repository.testCustomApiConnection(config)
+        }
+    }
+
+    fun clearCustomApiTestState() {
+        _customApiTestState.value = CustomApiTestState.Idle
+    }
+
+    fun saveAndApplyCustomApi(config: CustomApiConfig) {
+        val sanitized = if (config.mode == CustomApiMode.OFFICIAL_TSETMC) {
+            CustomApiConfig()
+        } else {
+            config.copy(
+                url = config.url.trim(),
+                headerOrParamName = config.headerOrParamName.trim(),
+                apiKey = config.apiKey.trim(),
+                displayName = config.displayName.trim()
+            )
+        }
+        viewModelScope.launch {
+            repository.updateCustomApiConfig(sanitized)
+            prefsRepo.saveCustomApiConfig(sanitized)
+            _useSandboxMode.value = false
+            refreshMarket(showLoadingOnEmpty = true)
+        }
+    }
+
+    fun resetCustomApiToOfficial() {
+        viewModelScope.launch {
+            val official = CustomApiConfig()
+            repository.updateCustomApiConfig(official)
+            prefsRepo.resetCustomApiConfig()
+            _customApiTestState.value = CustomApiTestState.Idle
+            _useSandboxMode.value = false
+            refreshMarket(showLoadingOnEmpty = true)
+        }
     }
 
     fun buildJournalCsv(): String {

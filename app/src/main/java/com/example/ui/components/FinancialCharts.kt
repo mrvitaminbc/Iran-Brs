@@ -56,6 +56,9 @@ import com.example.model.DivergenceSignal
 import com.example.model.FibonacciLevelsResult
 import com.example.model.IntradayFlowPoint
 import com.example.model.OrderBookLevel
+import com.example.model.RelativeStrengthSeries
+import com.example.model.SignalAssessment
+import com.example.model.VolumeProfileResult
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -183,6 +186,11 @@ fun InteractiveCandlestickChart(
     showFibonacci: Boolean = false,
     fibResult: com.example.model.FibonacciLevelsResult? = null,
     divergences: List<com.example.model.DivergenceSignal> = emptyList(),
+    showIchimoku: Boolean = false,
+    showVolumeProfile: Boolean = false,
+    volumeProfile: VolumeProfileResult? = null,
+    showTradePlan: Boolean = false,
+    signal: SignalAssessment? = null,
     visibleCount: Int = 60,
     windowEndOffsetFromLast: Int = 0,
     selectedLocalIdx: Int? = null,
@@ -334,11 +342,20 @@ fun InteractiveCandlestickChart(
                         overlays.bbLower.getOrNull(gIdx)?.let { minP = min(minP, it) }
                     }
                 }
-                if (showFibonacci && fibResult != null) {
-                    fibResult.levels.filter { !it.isExtension || it.price <= maxP * 1.15 }.forEach { lvl ->
-                        maxP = max(maxP, lvl.price)
-                        minP = min(minP, lvl.price)
+                if (showIchimoku) {
+                    for (i in displayCandles.indices) {
+                        val gIdx = offsetIdx + i
+                        overlays.senkouSpanA.getOrNull(gIdx)?.let { maxP = max(maxP, it); minP = min(minP, it) }
+                        overlays.senkouSpanB.getOrNull(gIdx)?.let { maxP = max(maxP, it); minP = min(minP, it) }
                     }
+                }
+                if (showTradePlan && signal != null) {
+                    listOf(signal.entryPrice.toDouble(), signal.stopLoss.toDouble(), signal.target1.toDouble(), signal.target2.toDouble())
+                        .filter { it > 0.0 && it in (minP * 0.72)..(maxP * 1.28) }
+                        .forEach { p ->
+                            maxP = max(maxP, p)
+                            minP = min(minP, p)
+                        }
                 }
                 val priceSpan = (maxP - minP).takeIf { it > 0.0 } ?: 1.0
                 val maxVol = displayCandles.maxOf { it.volume }.coerceAtLeast(1L).toDouble()
@@ -360,6 +377,135 @@ fun InteractiveCandlestickChart(
                     )
                 }
 
+                // Volume Profile histogram anchored to right edge + POC line
+                if (showVolumeProfile && volumeProfile != null && volumeProfile.bins.isNotEmpty()) {
+                    val vahY = priceToY(volumeProfile.valueAreaHigh).coerceIn(0f, priceAreaHeight)
+                    val valY = priceToY(volumeProfile.valueAreaLow).coerceIn(0f, priceAreaHeight)
+                    val vaTop = min(vahY, valY)
+                    val vaBottom = max(vahY, valY)
+                    drawRect(
+                        color = ElectricCyan.copy(alpha = 0.06f),
+                        topLeft = Offset(0f, vaTop),
+                        size = Size(size.width, (vaBottom - vaTop).coerceAtLeast(1f))
+                    )
+                    val binH = (priceAreaHeight / volumeProfile.bins.size).coerceAtLeast(3f)
+                    val maxHistW = size.width * 0.24f
+                    volumeProfile.bins.forEach { bin ->
+                        val by = priceToY(bin.priceMid)
+                        if (by in 0f..priceAreaHeight) {
+                            val barW = (bin.ratioOfMax * maxHistW).coerceAtLeast(2f)
+                            val isPoc = abs(bin.priceMid - volumeProfile.pocPrice) <= (priceSpan / volumeProfile.bins.size) * 0.6
+                            drawRect(
+                                color = if (isPoc) AmberGold.copy(alpha = 0.42f) else ElectricCyan.copy(alpha = 0.18f),
+                                topLeft = Offset(size.width - barW, (by - binH / 2f).coerceIn(0f, priceAreaHeight - binH)),
+                                size = Size(barW, (binH * 0.8f).coerceAtLeast(2f))
+                            )
+                        }
+                    }
+                    val pocY = priceToY(volumeProfile.pocPrice)
+                    if (pocY in 4f..priceAreaHeight) {
+                        drawLine(
+                            color = AmberGold,
+                            start = Offset(0f, pocY),
+                            end = Offset(size.width, pocY),
+                            strokeWidth = 1.5.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 5f))
+                        )
+                        val pocText = textMeasurer.measure(
+                            text = AnnotatedString("POC ${TseFormatter.price(volumeProfile.pocPrice)}"),
+                            style = TextStyle(color = AmberGold, fontSize = 9.sp, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold)
+                        )
+                        drawText(pocText, topLeft = Offset(4f, (pocY - pocText.size.height - 2f).coerceAtLeast(0f)))
+                    }
+                }
+
+                // Ichimoku Cloud (Senkou Span A & B)
+                val slotW = size.width / displayCandles.size.coerceAtLeast(1)
+                if (showIchimoku) {
+                    val spanAPath = Path()
+                    val spanBPath = Path()
+                    var sA = false
+                    var sB = false
+                    for (i in displayCandles.indices) {
+                        val gIdx = offsetIdx + i
+                        val cx = i * slotW + slotW / 2f
+                        val a = overlays.senkouSpanA.getOrNull(gIdx)
+                        val b = overlays.senkouSpanB.getOrNull(gIdx)
+                        if (a != null) {
+                            val ay = priceToY(a)
+                            if (!sA) { spanAPath.moveTo(cx, ay); sA = true } else spanAPath.lineTo(cx, ay)
+                        }
+                        if (b != null) {
+                            val by = priceToY(b)
+                            if (!sB) { spanBPath.moveTo(cx, by); sB = true } else spanBPath.lineTo(cx, by)
+                        }
+                        if (i > 0) {
+                            val prevIdx = offsetIdx + i - 1
+                            val pa = overlays.senkouSpanA.getOrNull(prevIdx)
+                            val pb = overlays.senkouSpanB.getOrNull(prevIdx)
+                            if (a != null && b != null && pa != null && pb != null) {
+                                val px = (i - 1) * slotW + slotW / 2f
+                                val quad = Path().apply {
+                                    moveTo(px, priceToY(pa))
+                                    lineTo(cx, priceToY(a))
+                                    lineTo(cx, priceToY(b))
+                                    lineTo(px, priceToY(pb))
+                                    close()
+                                }
+                                val cloudColor = if (a >= b) fin.bullish.copy(alpha = 0.16f) else fin.bearish.copy(alpha = 0.16f)
+                                drawPath(quad, color = cloudColor)
+                            }
+                        }
+                    }
+                    if (sA) drawPath(spanAPath, color = fin.bullish.copy(alpha = 0.72f), style = Stroke(1.2.dp.toPx()))
+                    if (sB) drawPath(spanBPath, color = fin.bearish.copy(alpha = 0.72f), style = Stroke(1.2.dp.toPx()))
+                }
+
+                // Direct Trade Plan Lines (Entry, Stop-Loss, Target 1, Target 2)
+                if (showTradePlan && signal != null && signal.entryPrice > 0L) {
+                    val entryY = priceToY(signal.entryPrice.toDouble()).coerceIn(0f, priceAreaHeight)
+                    val slY = priceToY(signal.stopLoss.toDouble()).coerceIn(0f, priceAreaHeight)
+                    val t1Y = priceToY(signal.target1.toDouble()).coerceIn(0f, priceAreaHeight)
+                    val t2Y = priceToY(signal.target2.toDouble()).coerceIn(0f, priceAreaHeight)
+
+                    // Risk & Reward shaded bands
+                    drawRect(
+                        color = fin.bearish.copy(alpha = 0.08f),
+                        topLeft = Offset(0f, min(entryY, slY)),
+                        size = Size(size.width, abs(slY - entryY).coerceAtLeast(1f))
+                    )
+                    drawRect(
+                        color = fin.bullish.copy(alpha = 0.08f),
+                        topLeft = Offset(0f, min(entryY, t1Y)),
+                        size = Size(size.width, abs(t1Y - entryY).coerceAtLeast(1f))
+                    )
+
+                    val tradeLines = listOf(
+                        Triple(signal.entryPrice.toDouble(), "ورود", Color.White),
+                        Triple(signal.stopLoss.toDouble(), "SL", fin.bearish),
+                        Triple(signal.target1.toDouble(), "T1", fin.bullish),
+                        Triple(signal.target2.toDouble(), "T2", ElectricCyan)
+                    )
+                    tradeLines.forEach { (pVal, tag, lineColor) ->
+                        val ly = priceToY(pVal)
+                        if (ly in 2f..priceAreaHeight) {
+                            drawLine(
+                                color = lineColor.copy(alpha = 0.85f),
+                                start = Offset(0f, ly),
+                                end = Offset(size.width, ly),
+                                strokeWidth = 1.2.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 4f))
+                            )
+                            val measured = textMeasurer.measure(
+                                text = AnnotatedString("$tag ${TseFormatter.price(pVal)}"),
+                                style = TextStyle(color = lineColor, fontSize = 9.sp, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold)
+                            )
+                            val tx = (size.width - measured.size.width - 6f).coerceAtLeast(4f)
+                            drawText(measured, topLeft = Offset(tx, (ly - measured.size.height - 1f).coerceAtLeast(0f)))
+                        }
+                    }
+                }
+
                 // Fibonacci Retracement & Extension Overlay
                 if (showFibonacci && fibResult != null) {
                     fibResult.levels.forEach { lvl ->
@@ -378,8 +524,8 @@ fun InteractiveCandlestickChart(
                                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 5f))
                             )
                             val measured = textMeasurer.measure(
-                                text = androidx.compose.ui.text.AnnotatedString("${lvl.label} (${TseFormatter.price(lvl.price)})"),
-                                style = androidx.compose.ui.text.TextStyle(
+                                text = AnnotatedString("${lvl.label} (${TseFormatter.price(lvl.price)})"),
+                                style = TextStyle(
                                     color = fibColor,
                                     fontSize = 9.sp,
                                     fontFamily = JetBrainsMonoFamily,
@@ -395,7 +541,6 @@ fun InteractiveCandlestickChart(
                     }
                 }
 
-                val slotW = size.width / displayCandles.size.coerceAtLeast(1)
                 val candleW = (slotW * 0.62f).coerceIn(2f, 16f)
 
                 // Bollinger Bands fill & lines
@@ -1002,3 +1147,89 @@ fun IntradaySmartMoneyChart(
         }
     }
 }
+
+@Composable
+fun RelativeStrengthChart(
+    rs: RelativeStrengthSeries,
+    modifier: Modifier = Modifier
+) {
+    val fin = LocalFinancialColors.current
+    val accent = if (rs.isOutperforming) fin.bullish else fin.bearish
+    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+    val bg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "قدرت نسبی سهم نسبت به شاخص (RS Line)",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = TseFormatter.percent(rs.rsReturnDeltaPct),
+                fontFamily = JetBrainsMonoFamily,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = accent
+            )
+        }
+        Text(
+            text = rs.labelFa,
+            style = MaterialTheme.typography.bodySmall,
+            color = accent
+        )
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(68.dp)
+            ) {
+                if (rs.ratioPoints.size < 2) return@Canvas
+                val minVal = min(98.0, rs.ratioPoints.minOrNull() ?: 95.0)
+                val maxVal = max(102.0, rs.ratioPoints.maxOrNull() ?: 105.0)
+                val span = (maxVal - minVal).takeIf { it > 0.0 } ?: 1.0
+                val baseY = size.height - (((100.0 - minVal) / span).toFloat() * (size.height - 12f)) - 6f
+                drawLine(
+                    color = gridColor,
+                    start = Offset(0f, baseY),
+                    end = Offset(size.width, baseY),
+                    strokeWidth = 1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f))
+                )
+                val stepX = size.width / (rs.ratioPoints.size - 1).coerceAtLeast(1)
+                val linePath = Path()
+                val fillPath = Path()
+                rs.ratioPoints.forEachIndexed { idx, v ->
+                    val x = idx * stepX
+                    val y = size.height - (((v - minVal) / span).toFloat() * (size.height - 12f)) - 6f
+                    if (idx == 0) {
+                        linePath.moveTo(x, y)
+                        fillPath.moveTo(x, baseY)
+                        fillPath.lineTo(x, y)
+                    } else {
+                        linePath.lineTo(x, y)
+                        fillPath.lineTo(x, y)
+                    }
+                }
+                fillPath.lineTo(size.width, baseY)
+                fillPath.close()
+                drawPath(fillPath, color = accent.copy(alpha = 0.16f))
+                drawPath(linePath, color = accent, style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round))
+            }
+        }
+    }
+}
+

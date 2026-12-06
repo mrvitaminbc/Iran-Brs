@@ -528,4 +528,275 @@ class MarketAnalysisUnitTest {
                 com.example.model.EtfCategory.GOLD
         )
     }
+
+    @Test
+    fun `spoofing fake wall detector flags vanishing order wall and penalizes pump score`() {
+        val prevBook = listOf(
+            com.example.model.OrderBookLevel(1, 2, 4_500_000L, 10_000L, 10_050L, 120_000L, 5),
+            com.example.model.OrderBookLevel(2, 4, 80_000L, 9_950L, 10_100L, 90_000L, 4),
+            com.example.model.OrderBookLevel(3, 3, 60_000L, 9_900L, 10_150L, 85_000L, 3)
+        )
+        val currBook = listOf(
+            com.example.model.OrderBookLevel(1, 5, 90_000L, 10_000L, 10_050L, 120_000L, 5),
+            com.example.model.OrderBookLevel(2, 4, 70_000L, 9_950L, 10_100L, 90_000L, 4),
+            com.example.model.OrderBookLevel(3, 3, 55_000L, 9_900L, 10_150L, 85_000L, 3)
+        )
+        val raw = com.example.data.remote.RawMarketItem(
+            insCode = "998",
+            isin = "IRO1FAKE0001",
+            symbol = "فیک",
+            name = "تست عمق بازار",
+            sectorName = "خودرو و ساخت قطعات",
+            board = com.example.model.MarketBoard.BOURSE,
+            openPrice = 10_000L,
+            lastPrice = 10_050L,
+            closingPrice = 10_020L,
+            yesterdayPrice = 10_000L,
+            minPrice = 9_950L,
+            maxPrice = 10_100L,
+            tradeCount = 900,
+            volume = 3_200_000L,
+            valueRial = 32_000_000_000L,
+            baseVolume = 2_000_000L,
+            eps = 400.0,
+            pe = 25.0,
+            sectorPe = 14.0,
+            totalShares = 1_000_000_000L,
+            minAllowedPrice = 9_500L,
+            maxAllowedPrice = 10_500L,
+            orderBook = currBook
+        )
+        val flow = com.example.model.ClientTypeFlow(
+            buyIndividualVolume = 2_400_000L,
+            sellIndividualVolume = 2_200_000L,
+            buyIndividualCount = 120,
+            sellIndividualCount = 240,
+            buyIndividualValue = 24_000_000_000L,
+            sellIndividualValue = 22_000_000_000L
+        )
+        val cleanSnap = SignalAndRadarEngine.buildSnapshot(raw, flow, listOf(10_000.0, 10_050.0), avgVolume30 = 1_800_000L, previousOrderBook = emptyList())
+        val spoofedSnap = SignalAndRadarEngine.buildSnapshot(raw, flow, listOf(10_000.0, 10_050.0), avgVolume30 = 1_800_000L, previousOrderBook = prevBook)
+
+        assertTrue(!cleanSnap.isFakeOrderBookSuspected)
+        assertTrue(spoofedSnap.isFakeOrderBookSuspected)
+        assertTrue(spoofedSnap.pumpScore < cleanSnap.pumpScore)
+        assertTrue(spoofedSnap.signal.volumeSurgeScore <= cleanSnap.signal.volumeSurgeScore)
+    }
+
+    @Test
+    fun `market regime filter gates borderline signals in bearish pressure and macro beta classifies stocks`() {
+        val (rawItems, flows) = OfflineSandboxMarketProvider.buildRawMarket()
+        val snapshots = rawItems.map { raw ->
+            SignalAndRadarEngine.buildSnapshot(raw, flows[raw.insCode]!!, listOf(raw.lastPrice.toDouble()))
+        }
+        val macroTickers = OfflineSandboxMarketProvider.buildSandboxMacroTickers()
+        val macroEnriched = SignalAndRadarEngine.applyMacroBetaEnrichment(snapshots, macroTickers)
+        val foolad = macroEnriched.first { it.symbol == "فولاد" }
+        assertTrue(foolad.macroBetaKind == com.example.model.MacroBetaKind.USD_EXPORT_LINKED)
+        assertTrue(!foolad.macroAlignmentNote.isNullOrBlank())
+
+        val bearishOverview = com.example.model.MarketOverview(
+            totalIndex = 2_500_000.0,
+            totalIndexChange = -45_000.0,
+            totalIndexChangePct = -1.8,
+            equalWeightedIndex = 800_000.0,
+            equalWeightedChange = -12_000.0,
+            equalWeightedChangePct = -1.5,
+            totalTrades = 400_000L,
+            totalVolume = 8_000_000_000L,
+            totalValueRial = 70_000_000_000_000L,
+            marketStateTitle = "فشار فروش",
+            lastUpdateTime = "12:00:00",
+            advancersCount = 120,
+            declinersCount = 520,
+            netMarketIndividualFlowRial = -55_000_000_000_000L
+        )
+        val regime = SignalAndRadarEngine.evaluateMarketRegime(bearishOverview, macroEnriched)
+        assertTrue(regime.kind == com.example.model.MarketRegimeKind.BEARISH_PRESSURE)
+        assertTrue(regime.scoreAdjustmentBuy < 0)
+
+        val adjusted = SignalAndRadarEngine.applyMarketRegimeAdjustment(macroEnriched, regime)
+        val adjustedFoolad = adjusted.first { it.symbol == "فولاد" }
+        assertTrue(adjustedFoolad.signal.score <= foolad.signal.score)
+    }
+
+    @Test
+    fun `ichimoku cloud, volume profile POC, relative strength line, atr trailing stop, and dividend extraction work`() {
+        val symCandles = OfflineSandboxMarketProvider.buildHistoricalCandles("46348559193224090", 6_500L)
+        val (spanA, spanB, chikou) = TechnicalIndicatorCalculator.computeIchimokuSeries(symCandles)
+        assertTrue(spanA.size == symCandles.size && spanB.size == symCandles.size && chikou.size == symCandles.size)
+        assertTrue(spanA.last() != null && spanB.last() != null)
+
+        val vp = TechnicalIndicatorCalculator.computeVolumeProfile(symCandles)
+        assertTrue(vp != null)
+        val minLow = symCandles.takeLast(90).minOf { it.low }
+        val maxHigh = symCandles.takeLast(90).maxOf { it.high }
+        assertTrue(vp!!.pocPrice in minLow..maxHigh)
+        assertTrue(vp.valueAreaHigh >= vp.valueAreaLow)
+
+        // Stronger symbol vs flatter benchmark should produce positive outperformance delta
+        val benchCandles = symCandles.mapIndexed { idx, c ->
+            c.copy(close = 1_000.0 + idx * 1.0, low = 995.0 + idx, high = 1_005.0 + idx)
+        }
+        val strongCandles = symCandles.mapIndexed { idx, c ->
+            c.copy(close = 1_000.0 + idx * 15.0, low = 990.0 + idx * 15.0, high = 1_015.0 + idx * 15.0)
+        }
+        val rs = TechnicalIndicatorCalculator.computeRelativeStrengthVsIndex(strongCandles, benchCandles, lookback = 60)
+        assertTrue(rs != null && rs.isOutperforming && rs.rsReturnDeltaPct > 10.0)
+
+        val plan = com.example.domain.PositionSizingCalculator.calculatePlan(
+            portfolioCapitalRial = 1_000_000_000L,
+            riskPct = 2.0,
+            entryPrice = 10_000L,
+            stopLossPrice = 9_500L,
+            target1Price = 11_200L,
+            target2Price = 12_400L,
+            atr14 = 320.0
+        )
+        assertTrue(plan.atrTrailingStopPrice == 10_688L)
+        assertTrue(plan.partialExitSharesT1 + plan.remainingSharesT2 == plan.recommendedShares)
+
+        val codalNotices = listOf(
+            com.example.model.CodalNotice(
+                title = "آگهی دعوت به مجمع عمومی عادی سالیانه 1405/04/22 و پیشنهاد تقسیم سود 850 ریال",
+                publishDateTime = "1405/04/10",
+                category = "مجمع عمومی",
+                isHighImpact = true,
+                isAssemblyOrCapitalEvent = true
+            )
+        )
+        val divSummary = SignalAndRadarEngine.extractCorporateEventHighlights(codalNotices, eps = 1_200.0, currentPrice = 8_500L)
+        assertTrue(divSummary.estimatedDpsRial == 850L)
+        val yieldVal = divSummary.estimatedDpsYieldPct
+        assertTrue(yieldVal != null && yieldVal in 9.9..10.1)
+        assertTrue(divSummary.upcomingAssemblyDateHint == "1405/04/22")
+    }
+
+    @Test
+    fun `inferBoard classifies all market halls and sandbox covers multi-hall assets`() {
+        assertTrue(
+            com.example.data.remote.TsetmcJsonParser.inferBoard("IRO1FOLD0001", "فولاد", "فولاد مبارکه", 1, "300") ==
+                com.example.model.MarketBoard.BOURSE
+        )
+        assertTrue(
+            com.example.data.remote.TsetmcJsonParser.inferBoard("IRO5ARFA0001", "ارفع", "آهن و فولاد ارفع", 2, "303") ==
+                com.example.model.MarketBoard.FARABOURSE
+        )
+        assertTrue(
+            com.example.data.remote.TsetmcJsonParser.inferBoard("IRO7FAFZ0001", "فافزا", "صنایع پایه", 4, "309") ==
+                com.example.model.MarketBoard.PAYEH
+        )
+        assertTrue(
+            com.example.data.remote.TsetmcJsonParser.inferBoard("IRT1AHRM0001", "اهرم", "صندوق اهرمی کاریزما", 1, "305") ==
+                com.example.model.MarketBoard.ETF
+        )
+        assertTrue(
+            com.example.data.remote.TsetmcJsonParser.inferBoard("IRK1SHMS0001", "شمش1", "گواهی سپرده شمش", 3, "") ==
+                com.example.model.MarketBoard.COMMODITY_ENERGY
+        )
+        assertTrue(
+            com.example.data.remote.TsetmcJsonParser.inferBoard("IRO9AHRM0001", "ضهرم3015", "اختیار خرید اهرم", 1, "311") ==
+                com.example.model.MarketBoard.OPTIONS
+        )
+        assertTrue(
+            com.example.data.remote.TsetmcJsonParser.inferBoard("IRR1FOLD0001", "فولادح", "حق تقدم فولاد", 1, "400") ==
+                com.example.model.MarketBoard.OTHER
+        )
+
+        val (rawItems, _) = OfflineSandboxMarketProvider.buildRawMarket()
+        val boards = rawItems.map { it.board }.toSet()
+        assertTrue(com.example.model.MarketBoard.BOURSE in boards)
+        assertTrue(com.example.model.MarketBoard.FARABOURSE in boards)
+        assertTrue(com.example.model.MarketBoard.PAYEH in boards)
+        assertTrue(com.example.model.MarketBoard.ETF in boards)
+        assertTrue(com.example.model.MarketBoard.COMMODITY_ENERGY in boards)
+    }
+
+    @Test
+    fun `option underlying inference and option summary work across contracts`() {
+        assertTrue(com.example.data.remote.ProMarketFeedParser.inferUnderlyingFromOption("ضهرم۳۰۱۵") == "اهرم")
+        assertTrue(com.example.data.remote.ProMarketFeedParser.inferUnderlyingFromOption("طفول۳۰۲۰") == "فولاد")
+        assertTrue(com.example.data.remote.ProMarketFeedParser.inferUnderlyingFromOption("ضخود۳۰۱۲") == "خودرو")
+        assertTrue(com.example.data.remote.ProMarketFeedParser.inferUnderlyingFromOption("طعيار۱۰۱۰") == "عیار" ||
+            com.example.data.remote.ProMarketFeedParser.inferUnderlyingFromOption("ضعیار۱۰۱۰") == "عیار")
+
+        val options = OfflineSandboxMarketProvider.buildSandboxOptions()
+        assertTrue(options.any { it.kind == com.example.model.OptionKind.CALL })
+        assertTrue(options.any { it.kind == com.example.model.OptionKind.PUT })
+        val summary = com.example.domain.OptionsAndEtfAnalyzer.summarizeOptions(options)
+        assertTrue(summary.contracts.size == options.size)
+        assertTrue(summary.callValueRial > 0L && summary.putValueRial > 0L)
+    }
+
+    @Test
+    fun `custom api url helper validates, rewrites proxy paths, and builds auth parameters safely`() {
+        assertTrue(com.example.model.CustomApiUrlHelper.isValidHttpUrl("https://api.example.com/v1"))
+        assertTrue(com.example.model.CustomApiUrlHelper.isValidHttpUrl("http://192.168.1.10:8080/proxy"))
+        assertTrue(!com.example.model.CustomApiUrlHelper.isValidHttpUrl("ftp://example.com"))
+        assertTrue(!com.example.model.CustomApiUrlHelper.isValidHttpUrl("not a url"))
+        assertTrue(!com.example.model.CustomApiUrlHelper.isValidHttpUrl(""))
+
+        val original = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&paperTypes%5B0%5D=1"
+        val rewrittenRoot = com.example.model.CustomApiUrlHelper.buildProxyTargetUrl(original, "https://proxy.myserver.ir/")
+        assertTrue(rewrittenRoot == "https://proxy.myserver.ir/api/ClosingPrice/GetMarketWatch?market=0&paperTypes%5B0%5D=1")
+
+        val rewrittenPrefixed = com.example.model.CustomApiUrlHelper.buildProxyTargetUrl(original, "https://worker.dev:8443/tse")
+        assertTrue(rewrittenPrefixed == "https://worker.dev:8443/tse/api/ClosingPrice/GetMarketWatch?market=0&paperTypes%5B0%5D=1")
+
+        val bearerCfg = com.example.model.CustomApiConfig(
+            mode = com.example.model.CustomApiMode.DIRECT_JSON_FEED,
+            url = "https://api.example.com/market.json",
+            authType = com.example.model.CustomApiAuthType.BEARER_TOKEN,
+            apiKey = "tok_12345"
+        )
+        assertTrue(bearerCfg.isCustomActive)
+        assertTrue(com.example.model.CustomApiUrlHelper.buildAuthHeader(bearerCfg) == ("Authorization" to "Bearer tok_12345"))
+
+        val customHeaderCfg = bearerCfg.copy(
+            authType = com.example.model.CustomApiAuthType.HEADER_KEY,
+            headerOrParamName = "X-Custom-Token",
+            apiKey = "abc"
+        )
+        assertTrue(com.example.model.CustomApiUrlHelper.buildAuthHeader(customHeaderCfg) == ("X-Custom-Token" to "abc"))
+
+        val queryCfg = bearerCfg.copy(
+            authType = com.example.model.CustomApiAuthType.QUERY_PARAM,
+            headerOrParamName = "token",
+            apiKey = "xyz"
+        )
+        val withQuery = com.example.model.CustomApiUrlHelper.appendAuthQueryParam("https://api.example.com/feed?board=1", queryCfg)
+        assertTrue(withQuery == "https://api.example.com/feed?board=1&token=xyz")
+        assertTrue(com.example.model.CustomApiUrlHelper.buildAuthHeader(queryCfg) == null)
+    }
+
+    @Test
+    fun `classic tsetmc MarketWatchInit fallback parser extracts boards, normalized symbols, and order books`() {
+        val samplePayload = buildString {
+            append("1405/09/15@122959@")
+            // Instrument 1: Bourse equity with Arabic ی/ک that must be normalized
+            append("46348559193224090,IRO1FOLD0001,فولاد,فولاد مباركه اصفهان,122950,6400,6450,6520,12400,45000000,290250000000,6320,6580,6300,850.0,15000000,0,300,27,6615,5985,80000000000,1;")
+            // Instrument 2: Options contract on Farabourse/Bourse
+            append("11223344556677889,IRO9FOLD0001,ضفول3015,اختيار خريد فولاد,122940,810,830,845,420,1200000,1014000000,790,860,800,0,10000,0,311,68,900,700,1000000,1;")
+            append("@")
+            // Best limits section
+            append("46348559193224090,1,12,48,6510,6530,1200000,350000;")
+            append("46348559193224090,2,8,31,6500,6550,850000,400000;")
+        }
+
+        val parsed = com.example.data.remote.TsetmcJsonParser.parseMarketWatchInitText(samplePayload)
+        assertTrue("Expected 2 parsed items, got ${parsed.size}", parsed.size == 2)
+
+        val foolad = parsed.first { it.insCode == "46348559193224090" }
+        assertTrue(foolad.symbol == "فولاد")
+        assertTrue(foolad.name == "فولاد مبارکه اصفهان")
+        assertTrue(foolad.board == com.example.model.MarketBoard.BOURSE)
+        assertTrue(foolad.lastPrice == 6520L && foolad.closingPrice == 6450L && foolad.yesterdayPrice == 6300L)
+        assertTrue(foolad.lastUpdateTime == "12:29:50")
+        assertTrue(foolad.orderBook.size == 2)
+        assertTrue(foolad.orderBook.first().bidPrice == 6510L && foolad.orderBook.first().askPrice == 6530L)
+
+        val option = parsed.first { it.insCode == "11223344556677889" }
+        assertTrue(option.board == com.example.model.MarketBoard.OPTIONS)
+        assertTrue(option.lastPrice == 845L)
+    }
 }

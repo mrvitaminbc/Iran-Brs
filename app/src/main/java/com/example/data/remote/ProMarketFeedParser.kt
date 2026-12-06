@@ -114,95 +114,116 @@ object ProMarketFeedParser {
                 ?: return emptyList()
         }
 
-        val contracts = mutableListOf<OptionContractItem>()
+        val contracts = LinkedHashMap<String, OptionContractItem>()
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
             val strike = extractPositiveLong(obj, "strikePrice", "strike", "pStrike")
             val endDateInt = obj.optDouble("endDate", 0.0).toInt()
-            val expiry = if (endDateInt > 0) TsetmcJsonParser.formatDateInt(endDateInt) else obj.optString("endDate", "")
+            val remainedDay = obj.optInt("remainedDay", 0)
+            val expiry = when {
+                endDateInt > 0 -> TsetmcJsonParser.formatDateInt(endDateInt)
+                obj.optString("endDate", "").isNotBlank() && obj.optString("endDate") != "null" ->
+                    obj.optString("endDate", "")
+                remainedDay > 0 -> "$remainedDay روز تا سررسید"
+                else -> "نامشخص"
+            }
             val underlying = TsetmcJsonParser.normalizePersian(
-                obj.optString("lVal18AFC_UA", obj.optString("uaSymbol", ""))
+                obj.optString("lVal18AFC_UA", obj.optString("lval18AFC_UA", obj.optString("uaSymbol", "")))
             )
 
             // Paired format (insCode_C / insCode_P)
-            val callCode = obj.optString("insCode_C", "")
-            val callSym = TsetmcJsonParser.normalizePersian(obj.optString("lVal18AFC_C", ""))
+            val callCode = obj.optString("insCode_C", obj.optString("inscode_C", "")).trim()
+            val callSym = TsetmcJsonParser.normalizePersian(
+                obj.optString("lVal18AFC_C", obj.optString("lval18AFC_C", ""))
+            )
             if (callCode.isNotBlank() && callSym.isNotBlank()) {
-                val premium = extractPositiveLong(obj, "pDrCotVal_C", "pClosing_C", "lastPrice_C", "closingPrice_C")
-                val vol = extractPositiveLong(obj, "qTotTran5J_C", "volume_C")
-                val valRial = extractPositiveLong(obj, "qTotCap_C", "value_C")
-                val oi = extractPositiveLong(obj, "oP_C", "openInterest_C", "remainedDay_C")
+                val premium = extractPositiveLong(
+                    obj,
+                    "pDrCotVal_C", "pl_C", "pClosing_C", "pc_C",
+                    "lastPrice_C", "closingPrice_C", "pMeDem_C", "pMeOf_C",
+                    "yesterdayPrice_C", "priceYesterday_C"
+                )
+                val vol = extractPositiveLong(obj, "qTotTran5J_C", "qTotTran_C", "volume_C")
+                val valRial = extractPositiveLong(obj, "qTotCap_C", "vTotTran_C", "value_C")
+                val oi = extractPositiveLong(obj, "buyOP_C", "buyOP", "oP_C", "op_C", "openInterest_C")
                 val lev = if (premium > 0L && strike > 0L) strike.toDouble() / premium.toDouble() else 1.0
-                contracts.add(
-                    OptionContractItem(
-                        insCode = callCode,
-                        symbol = callSym,
-                        underlyingSymbol = underlying.ifBlank { inferUnderlyingFromOption(callSym) },
-                        kind = OptionKind.CALL,
-                        strikePrice = strike,
-                        premiumPrice = premium,
-                        expiryDate = expiry,
-                        volume = vol,
-                        valueRial = valRial,
-                        openInterest = oi,
-                        impliedLeverage = lev.coerceIn(1.0, 25.0)
-                    )
+                contracts[callCode] = OptionContractItem(
+                    insCode = callCode,
+                    symbol = callSym,
+                    underlyingSymbol = underlying.ifBlank { inferUnderlyingFromOption(callSym) },
+                    kind = OptionKind.CALL,
+                    strikePrice = strike,
+                    premiumPrice = premium,
+                    expiryDate = expiry,
+                    volume = vol,
+                    valueRial = valRial,
+                    openInterest = oi,
+                    impliedLeverage = lev.coerceIn(1.0, 25.0)
                 )
             }
 
-            val putCode = obj.optString("insCode_P", "")
-            val putSym = TsetmcJsonParser.normalizePersian(obj.optString("lVal18AFC_P", ""))
+            val putCode = obj.optString("insCode_P", obj.optString("inscode_P", "")).trim()
+            val putSym = TsetmcJsonParser.normalizePersian(
+                obj.optString("lVal18AFC_P", obj.optString("lval18AFC_P", ""))
+            )
             if (putCode.isNotBlank() && putSym.isNotBlank()) {
-                val premium = extractPositiveLong(obj, "pDrCotVal_P", "pClosing_P", "lastPrice_P", "closingPrice_P")
-                val vol = extractPositiveLong(obj, "qTotTran5J_P", "volume_P")
-                val valRial = extractPositiveLong(obj, "qTotCap_P", "value_P")
-                val oi = extractPositiveLong(obj, "oP_P", "openInterest_P")
+                val premium = extractPositiveLong(
+                    obj,
+                    "pDrCotVal_P", "pl_P", "pClosing_P", "pc_P",
+                    "lastPrice_P", "closingPrice_P", "pMeDem_P", "pMeOf_P",
+                    "yesterdayPrice_P", "priceYesterday_P"
+                )
+                val vol = extractPositiveLong(obj, "qTotTran5J_P", "qTotTran_P", "volume_P")
+                val valRial = extractPositiveLong(obj, "qTotCap_P", "vTotTran_P", "value_P")
+                val oi = extractPositiveLong(obj, "buyOP_P", "buyOP", "oP_P", "op_P", "openInterest_P")
                 val lev = if (premium > 0L && strike > 0L) strike.toDouble() / premium.toDouble() else 1.0
-                contracts.add(
-                    OptionContractItem(
-                        insCode = putCode,
-                        symbol = putSym,
-                        underlyingSymbol = underlying.ifBlank { inferUnderlyingFromOption(putSym) },
-                        kind = OptionKind.PUT,
-                        strikePrice = strike,
-                        premiumPrice = premium,
-                        expiryDate = expiry,
-                        volume = vol,
-                        valueRial = valRial,
-                        openInterest = oi,
-                        impliedLeverage = lev.coerceIn(1.0, 25.0)
-                    )
+                contracts[putCode] = OptionContractItem(
+                    insCode = putCode,
+                    symbol = putSym,
+                    underlyingSymbol = underlying.ifBlank { inferUnderlyingFromOption(putSym) },
+                    kind = OptionKind.PUT,
+                    strikePrice = strike,
+                    premiumPrice = premium,
+                    expiryDate = expiry,
+                    volume = vol,
+                    valueRial = valRial,
+                    openInterest = oi,
+                    impliedLeverage = lev.coerceIn(1.0, 25.0)
                 )
             }
 
             // Single-row fallback if marketwatch paperTypes[0]=8 returned standard rows
             if (callCode.isBlank() && putCode.isBlank()) {
-                val insCode = obj.optString("insCode", "")
+                val insCode = obj.optString("insCode", obj.optString("inscode", "")).trim()
                 val sym = TsetmcJsonParser.normalizePersian(obj.optString("lVal18AFC", obj.optString("lva", "")))
-                if (insCode.isNotBlank() && sym.startsWith("ض") || sym.startsWith("ط")) {
+                if (insCode.isNotBlank() && (sym.startsWith("ض") || sym.startsWith("ط"))) {
                     val isCall = sym.startsWith("ض")
-                    val premium = extractPositiveLong(obj, "pDrCotVal", "pl", "pClosing", "pc")
-                    val vol = extractPositiveLong(obj, "qTotTran5J", "qtj")
-                    val valRial = extractPositiveLong(obj, "qTotCap", "qtc")
-                    contracts.add(
-                        OptionContractItem(
-                            insCode = insCode,
-                            symbol = sym,
-                            underlyingSymbol = inferUnderlyingFromOption(sym),
-                            kind = if (isCall) OptionKind.CALL else OptionKind.PUT,
-                            strikePrice = strike,
-                            premiumPrice = premium,
-                            expiryDate = expiry,
-                            volume = vol,
-                            valueRial = valRial,
-                            openInterest = 0L,
-                            impliedLeverage = if (premium > 0L && strike > 0L) (strike.toDouble() / premium).coerceIn(1.0, 25.0) else 3.5
-                        )
+                    val premium = extractPositiveLong(
+                        obj,
+                        "pDrCotVal", "pl", "pClosing", "pc", "pd1", "po1", "priceYesterday", "py"
+                    )
+                    val vol = extractPositiveLong(obj, "qTotTran5J", "qTotTran", "qtj")
+                    val valRial = extractPositiveLong(obj, "qTotCap", "vTotTran", "qtc")
+                    val oi = extractPositiveLong(obj, "buyOP", "oP", "openInterest")
+                    contracts[insCode] = OptionContractItem(
+                        insCode = insCode,
+                        symbol = sym,
+                        underlyingSymbol = inferUnderlyingFromOption(sym),
+                        kind = if (isCall) OptionKind.CALL else OptionKind.PUT,
+                        strikePrice = strike,
+                        premiumPrice = premium,
+                        expiryDate = expiry,
+                        volume = vol,
+                        valueRial = valRial,
+                        openInterest = oi,
+                        impliedLeverage = if (premium > 0L && strike > 0L) (strike.toDouble() / premium).coerceIn(1.0, 25.0) else 3.5
                     )
                 }
             }
         }
-        return contracts.filter { it.premiumPrice > 0L || it.valueRial > 0L }
+        return contracts.values
+            .filter { it.insCode.isNotBlank() && it.symbol.isNotBlank() && (it.premiumPrice > 0L || it.strikePrice > 0L || it.valueRial > 0L || it.openInterest > 0L) }
+            .sortedWith(compareByDescending<OptionContractItem> { it.valueRial }.thenByDescending { it.openInterest }.thenByDescending { it.volume })
     }
 
     fun extractBlockTrades(
@@ -376,16 +397,18 @@ object ProMarketFeedParser {
         return 0L
     }
 
-    private fun inferUnderlyingFromOption(optSym: String): String {
+    fun inferUnderlyingFromOption(optSym: String): String {
         val core = optSym.drop(1).takeWhile { it.isLetter() && !it.isDigit() }
         return when {
             core.startsWith("خود") -> "خودرو"
             core.startsWith("فول") -> "فولاد"
             core.startsWith("فمل") -> "فملی"
             core.startsWith("شست") -> "شستا"
-            core.startsWith("اهرم") -> "اهرم"
+            core.startsWith("هرم") || core.startsWith("اهرم") -> "اهرم"
             core.startsWith("وبمل") -> "وبملت"
             core.startsWith("شپن") -> "شپنا"
+            core.startsWith("توس") -> "توسن"
+            core.startsWith("عیار") || core.startsWith("یار") -> "عیار"
             else -> core.ifBlank { "پایه" }
         }
     }

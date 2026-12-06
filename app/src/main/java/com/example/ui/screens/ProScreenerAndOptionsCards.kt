@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,15 +26,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FilterAlt
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,6 +72,7 @@ import com.example.model.ScreenerMetric
 import com.example.model.ScreenerOperator
 import com.example.model.StockSnapshot
 import com.example.ui.components.TseFormatter
+import com.example.ui.components.pressBounceClickable
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
@@ -80,19 +87,24 @@ fun CustomScreenerHeaderCard(
     onRunBacktest: () -> Unit = {},
     onSelectStrategy: (Long) -> Unit,
     onSaveStrategy: (String, List<ScreenerCondition>, Boolean) -> Unit,
-    onDeleteStrategy: (Long) -> Unit
+    onDeleteStrategy: (Long) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val fin = LocalFinancialColors.current
     var showBuilderDialog by remember { mutableStateOf(false) }
 
     val activeStrategy = strategies.firstOrNull { it.id == selectedStrategyId } ?: strategies.firstOrNull()
 
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier
+    ElevatedCard(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+        modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.border, RoundedCornerShape(16.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(18.dp))
+            .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -162,7 +174,7 @@ fun CustomScreenerHeaderCard(
                     }
                 }
 
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onRunBacktest,
                     enabled = !isRunningBacktest,
                     modifier = Modifier
@@ -410,7 +422,14 @@ private fun ScreenerBuilderDialog(
 fun OptionsSentimentHeaderCard(
     summary: OptionsMarketSummary,
     selectedKind: OptionKind?,
-    onSelectKind: (OptionKind?) -> Unit
+    onSelectKind: (OptionKind?) -> Unit,
+    searchQuery: String = "",
+    onSearchQueryChange: (String) -> Unit = {},
+    availableUnderlyings: List<String> = emptyList(),
+    selectedUnderlying: String? = null,
+    onSelectUnderlying: (String?) -> Unit = {},
+    filteredCount: Int = summary.contracts.size,
+    modifier: Modifier = Modifier
 ) {
     val fin = LocalFinancialColors.current
     val pcrColor = when {
@@ -419,12 +438,16 @@ fun OptionsSentimentHeaderCard(
         else -> ElectricCyan
     }
 
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier
+    ElevatedCard(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+        modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, pcrColor.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+            .border(1.dp, pcrColor.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+            .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -440,7 +463,11 @@ fun OptionsSentimentHeaderCard(
                     color = pcrColor
                 )
             }
-            Text(summary.sentimentLabel, style = MaterialTheme.typography.bodySmall, color = pcrColor)
+            Text(
+                text = "${summary.sentimentLabel} • نمایش $filteredCount از ${summary.contracts.size} قرارداد",
+                style = MaterialTheme.typography.bodySmall,
+                color = pcrColor
+            )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column {
                     Text("ارزش کل Call", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -451,39 +478,93 @@ fun OptionsSentimentHeaderCard(
                     Text(TseFormatter.marketValueCompact(summary.putValueRial), fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, color = fin.bearish)
                 }
             }
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchQueryChange,
+                placeholder = {
+                    Text("جستجوی قرارداد آپشن یا دارایی پایه (مثلاً ضهرم، فولاد، اهرم)...", style = MaterialTheme.typography.bodySmall)
+                },
+                leadingIcon = {
+                    Icon(Icons.Outlined.Search, contentDescription = "جستجوی آپشن")
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchQueryChange("") }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "پاک کردن")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("options_search_input")
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = selectedKind == null,
                     onClick = { onSelectKind(null) },
-                    label = { Text("همه (${summary.contracts.size})", style = MaterialTheme.typography.labelSmall) }
+                    label = { Text("همه (${summary.contracts.size})", style = MaterialTheme.typography.labelSmall) },
+                    modifier = Modifier.testTag("option_kind_all")
                 )
                 FilterChip(
                     selected = selectedKind == OptionKind.CALL,
                     onClick = { onSelectKind(OptionKind.CALL) },
-                    label = { Text("Call", style = MaterialTheme.typography.labelSmall) }
+                    label = { Text("Call (خرید)", style = MaterialTheme.typography.labelSmall) },
+                    modifier = Modifier.testTag("option_kind_call")
                 )
                 FilterChip(
                     selected = selectedKind == OptionKind.PUT,
                     onClick = { onSelectKind(OptionKind.PUT) },
-                    label = { Text("Put", style = MaterialTheme.typography.labelSmall) }
+                    label = { Text("Put (فروش)", style = MaterialTheme.typography.labelSmall) },
+                    modifier = Modifier.testTag("option_kind_put")
                 )
+            }
+            if (availableUnderlyings.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChip(
+                            selected = selectedUnderlying == null,
+                            onClick = { onSelectUnderlying(null) },
+                            label = { Text("همه دارایی‌های پایه", style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                    items(availableUnderlyings) { ua ->
+                        FilterChip(
+                            selected = selectedUnderlying == ua,
+                            onClick = { onSelectUnderlying(if (selectedUnderlying == ua) null else ua) },
+                            label = { Text(ua, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-fun OptionContractCard(contract: OptionContractItem) {
+fun OptionContractCard(
+    contract: OptionContractItem,
+    onClick: () -> Unit = {},
+    onOpenUnderlying: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
     val fin = LocalFinancialColors.current
     val isCall = contract.kind == OptionKind.CALL
     val accent = if (isCall) fin.bullish else fin.bearish
 
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier
+    ElevatedCard(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+        modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.border, RoundedCornerShape(14.dp))
+            .testTag("option_card_${contract.symbol}")
+            .clip(RoundedCornerShape(16.dp))
+            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .pressBounceClickable(onClick = onClick)
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
@@ -510,33 +591,81 @@ fun OptionContractCard(contract: OptionContractItem) {
                     fontWeight = FontWeight.Bold
                 )
             }
-            Text(
-                text = "دارایی پایه: ${contract.underlyingSymbol} • سررسید: ${contract.expiryDate}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "دارایی پایه: ${contract.underlyingSymbol} • سررسید: ${contract.expiryDate}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                if (onOpenUnderlying != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(ElectricCyan.copy(alpha = 0.14f))
+                            .clickable(onClick = onOpenUnderlying)
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "سهم پایه",
+                            fontSize = 10.sp,
+                            color = ElectricCyan,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("اعمال: ${TseFormatter.price(contract.strikePrice)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp)
                 Text("پرمیوم: ${TseFormatter.price(contract.premiumPrice)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, color = accent)
                 Text("ارزش: ${TseFormatter.marketValueCompact(contract.valueRial)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "موقعیت باز: ${TseFormatter.volumeShort(contract.openInterest)} • حجم: ${TseFormatter.volumeShort(contract.volume)}",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "عمق بازار و جزئیات ←",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ElectricCyan,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
     }
 }
 
 @Composable
-fun BlockTradeCard(item: BlockTradeItem, onClick: (() -> Unit)? = null) {
+fun BlockTradeCard(
+    item: BlockTradeItem,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
     val fin = LocalFinancialColors.current
     val chgColor = if (item.changePct >= 0) fin.bullish else fin.bearish
 
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier
+    ElevatedCard(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+        modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .border(1.dp, ElectricCyan.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .clip(RoundedCornerShape(16.dp))
+            .border(1.dp, ElectricCyan.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .then(if (onClick != null) Modifier.pressBounceClickable(onClick = onClick) else Modifier)
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
@@ -577,7 +706,8 @@ fun BlockTradeCard(item: BlockTradeItem, onClick: (() -> Unit)? = null) {
 fun EtfBubbleHeaderCard(
     etfStocks: List<StockSnapshot>,
     selectedCategory: EtfCategory,
-    onSelectCategory: (EtfCategory) -> Unit
+    onSelectCategory: (EtfCategory) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val fin = LocalFinancialColors.current
     val withNav = etfStocks.filter { it.etfNavBubblePct != null }
@@ -585,12 +715,15 @@ fun EtfBubbleHeaderCard(
     val discountCount = withNav.count { (it.etfNavBubblePct ?: 0.0) <= -0.5 }
     val bubbleCount = withNav.count { (it.etfNavBubblePct ?: 0.0) >= 1.5 }
 
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier
+    ElevatedCard(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+        modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, ElectricCyan.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+            .border(1.dp, ElectricCyan.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -630,7 +763,8 @@ fun EtfBubbleHeaderCard(
 fun EtfBubbleScannerCard(
     stock: StockSnapshot,
     category: EtfCategory = OptionsAndEtfAnalyzer.classifyEtfCategory(stock),
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val fin = LocalFinancialColors.current
     val bubble = stock.etfNavBubblePct
@@ -644,14 +778,17 @@ fun EtfBubbleScannerCard(
         TseCommissionCalculator.classifyStock(stock)
     }
 
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier
+    ElevatedCard(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+        modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .border(1.dp, navColor.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .clip(RoundedCornerShape(16.dp))
+            .border(1.dp, navColor.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+            .pressBounceClickable(onClick = onClick)
             .testTag("etf_bubble_card_${stock.symbol}")
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -4,9 +4,16 @@ import com.example.data.remote.RawMarketItem
 import com.example.model.ClientTypeFlow
 import com.example.model.CodalNotice
 import com.example.model.DailyCandle
+import com.example.model.DividendEventSummary
 import com.example.model.FundamentalMetrics
 import com.example.model.InsiderFootprintKind
+import com.example.model.MacroBetaKind
+import com.example.model.MacroTicker
+import com.example.model.MarketBoard
 import com.example.model.MarketNewsItem
+import com.example.model.MarketOverview
+import com.example.model.MarketRegimeAssessment
+import com.example.model.MarketRegimeKind
 import com.example.model.MultiDayFlowSummary
 import com.example.model.NewsImpact
 import com.example.model.OrderBookLevel
@@ -79,10 +86,19 @@ object SignalAndRadarEngine {
             (raw.minAllowedPrice > 0 && previousOrderBook.firstOrNull()?.askPrice == raw.minAllowedPrice &&
                 (previousOrderBook.firstOrNull()?.bidVolume ?: 0L) == 0L))
         val isQueueBreakDetected = wasSellHeavy && !isSellQueue && bidAskRatio >= 1.3 && raw.orderBook.isNotEmpty()
+        val isFakeOrderBookSuspected = detectFakeOrderWall(
+            currentBook = raw.orderBook,
+            previousBook = previousOrderBook,
+            minAllowedPrice = raw.minAllowedPrice,
+            maxAllowedPrice = raw.maxAllowedPrice,
+            lastChangePct = lastPct
+        )
+        val macroBeta = classifyMacroBeta(raw.board, raw.symbol, raw.name, raw.sectorName)
 
         val microTags = mutableListOf<String>()
         if (isCodeToCodeBullish) microTags.add("کدبه‌کد حقوقی به حقیقی")
         if (isQueueBreakDetected) microTags.add("صف‌شکنی و چرخش عمق")
+        if (isFakeOrderBookSuspected) microTags.add("دیوار سفارش ناپایدار / احتمال اردر فیک")
         if (isBuyQueue) microTags.add("قفل در صف خرید")
         if (isSellQueue) microTags.add("صف فروش")
         if (isLowLiquidity) microTags.add("نقدشوندگی پایین")
@@ -165,6 +181,10 @@ object SignalAndRadarEngine {
         if (isLowLiquidity) {
             volumeDelta -= 12.0
             reasons.add("ارزش معاملات پایین (ریسک نقدشوندگی)")
+        }
+        if (isFakeOrderBookSuspected) {
+            volumeDelta -= 10.0
+            reasons.add("هشدار حذف ناگهانی دیوار سفارش در عمق ۵ ردیف (احتمال سفارش صوری/فیک)")
         }
         val volumeScore = (50 + volumeDelta.roundToInt()).coerceIn(5, 98)
 
@@ -269,6 +289,10 @@ object SignalAndRadarEngine {
         if (isLowLiquidity) {
             pumpScore = (pumpScore - 16).coerceAtLeast(0)
         }
+        if (isFakeOrderBookSuspected) {
+            pumpScore = (pumpScore - 14).coerceAtLeast(0)
+            pumpTriggers.add("احتیاط: ناپایداری دیوار سفارش خرید در ردیف‌های عمق")
+        }
         if (isEarlyNoise) {
             pumpScore = (pumpScore * 0.72).roundToInt()
         }
@@ -352,8 +376,206 @@ object SignalAndRadarEngine {
             isCodeToCodeBullish = isCodeToCodeBullish,
             isQueueBreakDetected = isQueueBreakDetected,
             isLowLiquidity = isLowLiquidity,
-            microstructureTags = microTags
+            microstructureTags = microTags,
+            isFakeOrderBookSuspected = isFakeOrderBookSuspected,
+            macroBetaKind = macroBeta
         )
+    }
+
+    private fun detectFakeOrderWall(
+        currentBook: List<OrderBookLevel>,
+        previousBook: List<OrderBookLevel>,
+        minAllowedPrice: Long,
+        maxAllowedPrice: Long,
+        lastChangePct: Double
+    ): Boolean {
+        if (currentBook.isEmpty() || previousBook.isEmpty()) return false
+        val prevTop3 = previousBook.take(3)
+        val currTop3 = currentBook.take(3)
+        val avgPrevBidVol = prevTop3.map { it.bidVolume.toDouble() }.average().coerceAtLeast(1.0)
+        val avgPrevAskVol = prevTop3.map { it.askVolume.toDouble() }.average().coerceAtLeast(1.0)
+
+        val prevMaxBid = prevTop3.maxOfOrNull { it.bidVolume } ?: 0L
+        val currTotalBid = currTop3.sumOf { it.bidVolume }
+        val wasNotLockedBuyQueue = maxAllowedPrice <= 0L || previousBook.firstOrNull()?.bidPrice != maxAllowedPrice
+        // Large bid wall in top-3 levels vanished > 80% without driving price up into upper bound
+        val vanishedBidWall = wasNotLockedBuyQueue &&
+            prevMaxBid >= 50_000L &&
+            prevMaxBid.toDouble() >= avgPrevBidVol * 1.9 &&
+            currTotalBid < (prevMaxBid * 0.25).toLong() &&
+            lastChangePct < 4.0
+
+        val prevMaxAsk = prevTop3.maxOfOrNull { it.askVolume } ?: 0L
+        val currTotalAsk = currTop3.sumOf { it.askVolume }
+        val wasNotLockedSellQueue = minAllowedPrice <= 0L || previousBook.firstOrNull()?.askPrice != minAllowedPrice
+        val vanishedAskWall = wasNotLockedSellQueue &&
+            prevMaxAsk >= 50_000L &&
+            prevMaxAsk.toDouble() >= avgPrevAskVol * 1.9 &&
+            currTotalAsk < (prevMaxAsk * 0.25).toLong() &&
+            lastChangePct > -4.0
+
+        return vanishedBidWall || vanishedAskWall
+    }
+
+    fun classifyMacroBeta(
+        board: MarketBoard,
+        symbol: String,
+        name: String,
+        sectorName: String
+    ): MacroBetaKind {
+        val text = "$symbol $name $sectorName"
+        return when {
+            text.contains("طلا") || text.contains("سکه") || text.contains("عیار") ||
+                text.contains("کهربا") || text.contains("گوهر") || text.contains("زر") ||
+                text.contains("مثقال") || text.contains("آتش") || text.contains("لیان") ->
+                MacroBetaKind.GOLD_COMMODITY
+
+            board == MarketBoard.ETF && (text.contains("درآمد ثابت") || text.contains("ثابت") ||
+                text.contains("کمند") || text.contains("امین") || text.contains("کیان") ||
+                text.contains("یاقوت") || text.contains("اعتماد") || text.contains("کارا") ||
+                text.contains("افرا") || text.contains("ماهور")) ->
+                MacroBetaKind.FIXED_INCOME
+
+            sectorName.contains("فلزات اساسی") || sectorName.contains("شیمیایی") ||
+                sectorName.contains("فرآورده‌های نفتی") || sectorName.contains("کانه‌های فلزی") ||
+                symbol in setOf("فولاد", "فملی", "فخوز", "ارفع", "ذوب", "کاوه", "فارس", "شپدیس", "زاگرس", "نوری", "شپنا", "شبندر", "شتران", "شبریز", "کگل", "کچاد", "ومعادن") ->
+                MacroBetaKind.USD_EXPORT_LINKED
+
+            else -> MacroBetaKind.DOMESTIC_RIAL
+        }
+    }
+
+    fun applyMacroBetaEnrichment(
+        snapshots: List<StockSnapshot>,
+        macroTickers: List<MacroTicker>
+    ): List<StockSnapshot> {
+        if (snapshots.isEmpty() || macroTickers.isEmpty()) return snapshots
+        val usdTicker = macroTickers.firstOrNull { it.id == "price_dollar_rl" || it.id == "usdt_irt" }
+        val goldTicker = macroTickers.firstOrNull { it.id == "geram18" || it.id == "ons" || it.id == "gold_ounce" }
+        val brentTicker = macroTickers.firstOrNull { it.id == "oil_brent" || it.id == "brent_yahoo" }
+
+        return snapshots.map { s ->
+            val kind = classifyMacroBeta(s.board, s.symbol, s.name, s.sectorName)
+            val note = when (kind) {
+                MacroBetaKind.USD_EXPORT_LINKED -> {
+                    val uChg = usdTicker?.changePct
+                    val bChg = brentTicker?.changePct
+                    when {
+                        uChg != null && uChg >= 0.6 -> "تقویت دلار موازی (+${String.format("%.1f", uChg)}٪) حامی درآمد صادراتی"
+                        uChg != null && uChg <= -0.8 -> "افت نرخ دلار موازی (${String.format("%.1f", uChg)}٪) فشار بر حاشیه صادرات"
+                        bChg != null && bChg >= 1.0 -> "رشد نفت برنت (+${String.format("%.1f", bChg)}٪) مثبت برای کامودیتی‌محورها"
+                        else -> "صادرات‌محور و حساس به نرخ ارز نیما/توافقی"
+                    }
+                }
+                MacroBetaKind.GOLD_COMMODITY -> {
+                    val gChg = goldTicker?.changePct
+                    if (gChg != null) "همبستگی مستقیم با طلا/اونس (${String.format("%+.1f", gChg)}٪)" else "پوشش تورمی هم‌راستا با طلا"
+                }
+                MacroBetaKind.FIXED_INCOME -> "بازده بدون‌ریسک با نوسان نزدیک به صفر"
+                MacroBetaKind.DOMESTIC_RIAL -> "محور تقاضای داخلی و تعرفه ریالی"
+            }
+            s.copy(macroBetaKind = kind, macroAlignmentNote = note)
+        }
+    }
+
+    fun evaluateMarketRegime(
+        overview: MarketOverview,
+        snapshots: List<StockSnapshot>
+    ): MarketRegimeAssessment {
+        val totalBreadth = (overview.advancersCount + overview.declinersCount).coerceAtLeast(1)
+        val breadthPct = (overview.advancersCount.toDouble() / totalBreadth.toDouble()) * 100.0
+        val netFlowMT = overview.netMarketIndividualFlowRial / 10_000_000.0
+        val buyQueues = snapshots.count { it.isBuyQueue }
+        val sellQueues = snapshots.count { it.isSellQueue }
+        val eqChg = overview.equalWeightedChangePct
+        val totChg = overview.totalIndexChangePct
+
+        val kind = when {
+            breadthPct >= 62.0 && eqChg >= 0.5 && netFlowMT >= -200.0 && buyQueues >= sellQueues ->
+                MarketRegimeKind.STRONG_BULLISH
+            breadthPct >= 48.0 && eqChg >= -0.25 && sellQueues <= buyQueues * 2 + 3 ->
+                MarketRegimeKind.MODERATE_BULLISH
+            breadthPct <= 35.0 || (eqChg <= -0.8 && sellQueues > buyQueues + 3) || netFlowMT <= -4000.0 ->
+                MarketRegimeKind.BEARISH_PRESSURE
+            else -> MarketRegimeKind.RANGE_CHOPPY
+        }
+
+        val (adjBuy, minBull, note) = when (kind) {
+            MarketRegimeKind.STRONG_BULLISH -> Triple(
+                2,
+                58,
+                "برتری قاطع خریداران در کلیت بازار (${String.format("%.0f", breadthPct)}٪ مثبت) — فضای مساعد برای شکست مقاومت‌ها"
+            )
+            MarketRegimeKind.MODERATE_BULLISH -> Triple(
+                0,
+                60,
+                "تعادل متمایل به تقاضا (${String.format("%.0f", breadthPct)}٪ مثبت) — اعتبار کامل سیگنال‌های منتخب"
+            )
+            MarketRegimeKind.RANGE_CHOPPY -> Triple(
+                -3,
+                63,
+                "بازار نوسانی و کم‌رمق (شاخص کل ${String.format("%+.1f", totChg)}٪) — اولویت با نمادهای دارای ورود پول واقعی"
+            )
+            MarketRegimeKind.BEARISH_PRESSURE -> Triple(
+                -7,
+                67,
+                "فشار عرضه در کلیت بازار (${String.format("%.0f", breadthPct)}٪ مثبت) — فیلتر سخت‌گیرانه برای جلوگیری از تله خرید"
+            )
+        }
+        return MarketRegimeAssessment(
+            kind = kind,
+            breadthRatioPct = breadthPct,
+            netMarketFlowMT = netFlowMT,
+            buyQueueCount = buyQueues,
+            sellQueueCount = sellQueues,
+            signalGateNoteFa = note,
+            scoreAdjustmentBuy = adjBuy,
+            minBullScoreThreshold = minBull
+        )
+    }
+
+    fun applyMarketRegimeAdjustment(
+        snapshots: List<StockSnapshot>,
+        regime: MarketRegimeAssessment
+    ): List<StockSnapshot> {
+        if (snapshots.isEmpty()) return snapshots
+        return snapshots.map { stock ->
+            val rawScore = stock.signal.score
+            val adjustedScore = when {
+                rawScore >= 56 && regime.scoreAdjustmentBuy < 0 ->
+                    (rawScore + regime.scoreAdjustmentBuy).coerceIn(5, 98)
+                rawScore >= 60 && regime.scoreAdjustmentBuy > 0 ->
+                    (rawScore + regime.scoreAdjustmentBuy).coerceIn(5, 98)
+                else -> rawScore
+            }
+            val gatedType = when {
+                regime.kind == MarketRegimeKind.BEARISH_PRESSURE &&
+                    adjustedScore in 58 until regime.minBullScoreThreshold &&
+                    stock.clientFlow.buyerPowerRatio < 1.8 ->
+                    SignalType.NEUTRAL
+                else -> scoreToSignalType(adjustedScore)
+            }
+            val regimeNote = if (regime.kind == MarketRegimeKind.BEARISH_PRESSURE && rawScore >= 58) {
+                "تعدیل رژیم بازار: ${regime.kind.titleFa} (${regime.scoreAdjustmentBuy} امتیاز محافظه‌کارانه)"
+            } else if (regime.kind == MarketRegimeKind.STRONG_BULLISH && adjustedScore >= 65) {
+                "هم‌جهت با رژیم صعودی کل بازار"
+            } else null
+
+            val updatedSig = stock.signal.copy(
+                score = adjustedScore,
+                signalType = gatedType,
+                regimeAdjustedNote = regimeNote,
+                reasons = if (regimeNote != null) (stock.signal.reasons + regimeNote).distinct() else stock.signal.reasons
+            )
+            val regraded = computeConvictionGrade(
+                signal = updatedSig,
+                isLowLiquidity = stock.isLowLiquidity || stock.isFakeOrderBookSuspected,
+                isBuyQueue = stock.isBuyQueue,
+                sectorRank = stock.sectorRank,
+                regime = regime
+            )
+            stock.copy(signal = updatedSig.copy(convictionGrade = regraded))
+        }
     }
 
     /**
@@ -457,15 +679,25 @@ object SignalAndRadarEngine {
             )
             val grade = computeConvictionGrade(
                 signal = updatedSig,
-                isLowLiquidity = stock.isLowLiquidity,
+                isLowLiquidity = stock.isLowLiquidity || stock.isFakeOrderBookSuspected,
                 isBuyQueue = stock.isBuyQueue,
                 sectorRank = stock.sectorRank
             )
+            val hasEventFlag = matched.any { n ->
+                n.title.contains("مجمع") || n.title.contains("توقف") ||
+                    n.title.contains("افزایش سرمایه") || n.impact == NewsImpact.HIGH_IMPACT_DISCLOSURE
+            }
+            val estYieldPct = if (stock.eps != null && stock.eps > 0.0 && stock.lastPrice > 0L) {
+                ((stock.eps * 0.65) / stock.lastPrice.toDouble()) * 100.0
+            } else null
+
             stock.copy(
                 signal = updatedSig.copy(convictionGrade = grade),
                 newsImpactDelta = rawNewsDelta,
                 matchedNewsCount = matched.size,
-                latestNewsTitle = topNews?.title
+                latestNewsTitle = topNews?.title,
+                dividendYieldPct = stock.dividendYieldPct ?: estYieldPct,
+                hasUpcomingAssemblyOrHalt = stock.hasUpcomingAssemblyOrHalt || hasEventFlag
             )
         }
     }
@@ -595,16 +827,76 @@ object SignalAndRadarEngine {
         return anomalies.sortedByDescending { it.anomalyScore }
     }
 
+    private val dpsRegex = Regex("""(?:تقسیم\s*سود|سود\s*نقدی|DPS)[^\d۰-۹]{0,16}([\d۰-۹,]{2,8})""")
+    private val dateRegex = Regex("""1[34]\d{2}/\d{2}/\d{2}|۱[۳۴][۰-۹]{2}/[۰-۹]{2}/[۰-۹]{2}""")
+
+    fun extractCorporateEventHighlights(
+        notices: List<CodalNotice>,
+        eps: Double?,
+        currentPrice: Long
+    ): DividendEventSummary {
+        var explicitDps: Long? = null
+        var assemblyDateHint: String? = null
+        var hasHaltOrWarning = false
+
+        notices.forEach { n ->
+            val t = n.title
+            if (explicitDps == null) {
+                dpsRegex.find(t)?.groupValues?.getOrNull(1)?.let { rawNum ->
+                    val normalized = rawNum.replace(",", "")
+                        .map { ch ->
+                            when (ch) {
+                                in '۰'..'۹' -> ('0' + (ch - '۰'))
+                                else -> ch
+                            }
+                        }.joinToString("")
+                    explicitDps = normalized.toLongOrNull()?.takeIf { it in 10L..100_000L }
+                }
+            }
+            if (assemblyDateHint == null && (t.contains("مجمع") || n.isAssemblyOrCapitalEvent)) {
+                assemblyDateHint = dateRegex.find(t)?.value ?: n.publishDateTime.takeIf { it.isNotBlank() }
+            }
+            if (t.contains("توقف") || t.contains("تعلیق") || t.contains("ابهام") || t.contains("بااهمیت") || t.contains("با اهمیت")) {
+                hasHaltOrWarning = true
+            }
+        }
+
+        val estimatedDps = explicitDps ?: if (eps != null && eps > 0.0) (eps * 0.65).roundToLong() else null
+        val yieldPct = if (estimatedDps != null && currentPrice > 0L) {
+            (estimatedDps.toDouble() / currentPrice.toDouble()) * 100.0
+        } else null
+
+        val label = buildList {
+            if (explicitDps != null) add("سود نقدی مصوب/پیشنهادی ${explicitDps} ریال")
+            else if (estimatedDps != null && yieldPct != null) {
+                add("بازده نقدی برآوردی ${String.format("%.1f", yieldPct)}٪ (برمبنای ۶۵٪ تقسیم سود)")
+            }
+            if (assemblyDateHint != null) add("رویداد مجمع/سرمایه ($assemblyDateHint)")
+            if (hasHaltOrWarning) add("هشدار توقف یا افشای بااهمیت در کدال")
+        }.takeIf { it.isNotEmpty() }?.joinToString(" • ")
+
+        return DividendEventSummary(
+            estimatedDpsRial = estimatedDps,
+            estimatedDpsYieldPct = yieldPct,
+            upcomingAssemblyDateHint = assemblyDateHint,
+            hasHaltOrMaterialWarning = hasHaltOrWarning,
+            highlightLabelFa = label
+        )
+    }
+
     private fun computeConvictionGrade(
         signal: SignalAssessment,
         isLowLiquidity: Boolean,
         isBuyQueue: Boolean,
-        sectorRank: Int
+        sectorRank: Int,
+        backtestWinRatePct: Double? = null,
+        backtestTrades: Int = 0,
+        regime: MarketRegimeAssessment? = null
     ): String {
         if (isLowLiquidity) return "C"
         val isBull = signal.signalType == SignalType.STRONG_BUY || signal.signalType == SignalType.BUY
         val isBear = signal.signalType == SignalType.STRONG_SELL || signal.signalType == SignalType.SELL
-        return when {
+        var grade = when {
             isBull && signal.score >= 76 && signal.riskRewardRatio >= 1.45 &&
                 signal.smartMoneyScore >= 68 && signal.volumeSurgeScore >= 60 && !isBuyQueue -> "A+"
             isBear && signal.score <= 26 && signal.smartMoneyScore <= 35 && signal.volumeSurgeScore <= 42 -> "A+"
@@ -615,12 +907,27 @@ object SignalAndRadarEngine {
             isBull || isBear -> "B"
             else -> "C"
         }
+        if (backtestTrades >= 3 && backtestWinRatePct != null) {
+            if (backtestWinRatePct < 45.0) {
+                grade = when (grade) {
+                    "A+" -> "A"
+                    "A" -> "B"
+                    else -> grade
+                }
+            } else if (isBull && backtestWinRatePct >= 66.0 && signal.score >= 73 && !isBuyQueue && grade == "A") {
+                grade = "A+"
+            }
+        }
+        if (regime?.kind == MarketRegimeKind.BEARISH_PRESSURE && isBull && signal.score < 76 && grade == "A+") {
+            grade = "A"
+        }
+        return grade
     }
 
     /**
      * Deep 4-Pillar Fusion: Combines 120-day daily Technical Indicators (RSI, MACD, EMA, Ichimoku, Bollinger, ADX),
      * Volume Surge (Volume/Avg20, MFI, OBV), Fundamental Valuation (EPS, P/E vs Sector P/E, Market Cap liquidity),
-     * and Live Smart Money Microstructure (Buyer Power, Net Flow, Order Book).
+     * Live Smart Money Microstructure (Buyer Power, Net Flow, Order Book), Volume Profile, Relative Strength & Market Regime.
      */
     fun evaluateFullAnalysis(
         snapshot: StockSnapshot,
@@ -628,11 +935,16 @@ object SignalAndRadarEngine {
         isLiveDetailFetched: Boolean,
         multiDayFlow: MultiDayFlowSummary? = null,
         codalNotices: List<CodalNotice> = emptyList(),
-        shareChanges: List<ShareChangeEvent> = emptyList()
+        shareChanges: List<ShareChangeEvent> = emptyList(),
+        benchmarkCandles: List<DailyCandle> = emptyList(),
+        marketRegime: MarketRegimeAssessment? = null
     ): StockFullAnalysis {
         val (adjustedCandles, adjustedCount) = TechnicalIndicatorCalculator.adjustCandles(candles, shareChanges)
         val ind = TechnicalIndicatorCalculator.calculateIndicators(adjustedCandles)
         val backtest = TechnicalIndicatorCalculator.runWalkForwardBacktest(adjustedCandles)
+        val volumeProfile = TechnicalIndicatorCalculator.computeVolumeProfile(adjustedCandles)
+        val relativeStrength = TechnicalIndicatorCalculator.computeRelativeStrengthVsIndex(adjustedCandles, benchmarkCandles)
+        val dividendSummary = extractCorporateEventHighlights(codalNotices, snapshot.eps, snapshot.lastPrice)
         val reasons = mutableListOf<String>()
         val price = snapshot.lastPrice.toDouble()
 
@@ -673,6 +985,25 @@ object SignalAndRadarEngine {
             techScore -= 8
         }
         if (ind.stochK < 25 && ind.stochK > ind.stochD) techScore += 6
+        if (ind.senkouSpanA > 0.0 && ind.senkouSpanB > 0.0) {
+            val kumoTop = maxOf(ind.senkouSpanA, ind.senkouSpanB)
+            val kumoBottom = minOf(ind.senkouSpanA, ind.senkouSpanB)
+            if (price > kumoTop) {
+                techScore += 6
+                reasons.add("قرارگیری قیمت بالای ابر کومو ایچیموکو")
+            } else if (price < kumoBottom) {
+                techScore -= 6
+                reasons.add("قرارگیری قیمت زیر ابر کومو ایچیموکو")
+            }
+        }
+        if (relativeStrength != null) {
+            if (relativeStrength.isOutperforming && relativeStrength.rsReturnDeltaPct >= 4.0) {
+                techScore += 5
+                reasons.add(relativeStrength.labelFa)
+            } else if (!relativeStrength.isOutperforming && relativeStrength.rsReturnDeltaPct <= -6.0) {
+                techScore -= 4
+            }
+        }
         if (adjustedCount > 0) {
             reasons.add("کندل‌ها برای $adjustedCount رویداد افزایش سرمایه تعدیل شده‌اند")
         }
@@ -700,6 +1031,10 @@ object SignalAndRadarEngine {
             volumeScore -= 6
         }
         if (snapshot.isLowLiquidity) volumeScore -= 10
+        if (snapshot.isFakeOrderBookSuspected) {
+            volumeScore -= 10
+            reasons.add("هشدار ناپایداری عمق سفارش (احتمال اردر صوری)")
+        }
         volumeScore = volumeScore.coerceIn(5, 98)
 
         // 3. Smart Money Pillar (0..100) + Multi-Day Persistence
@@ -751,14 +1086,33 @@ object SignalAndRadarEngine {
         fundScore = fundScore.coerceIn(10, 95)
 
         val sectorBoost = if (snapshot.sectorRank in 1..3 && snapshot.sectorNetFlowRial > 0L) 5 else 0
-        val finalScore = (
+        var finalScore = (
             techScore * 0.30 +
                 smartMoneyScore * 0.30 +
                 volumeScore * 0.25 +
                 fundScore * 0.15 +
                 sectorBoost
             ).roundToInt().coerceIn(5, 98)
-        val signalType = scoreToSignalType(finalScore)
+
+        var regimeNote: String? = null
+        if (marketRegime != null) {
+            if (finalScore >= 56 && marketRegime.scoreAdjustmentBuy < 0) {
+                finalScore = (finalScore + marketRegime.scoreAdjustmentBuy).coerceIn(5, 98)
+                regimeNote = "تعدیل محافظه‌کارانه رژیم بازار (${marketRegime.kind.titleFa})"
+                reasons.add(regimeNote)
+            } else if (finalScore >= 60 && marketRegime.scoreAdjustmentBuy > 0) {
+                finalScore = (finalScore + marketRegime.scoreAdjustmentBuy).coerceIn(5, 98)
+                regimeNote = "تأیید رژیم صعودی بازار"
+            }
+        }
+        val signalType = if (marketRegime?.kind == MarketRegimeKind.BEARISH_PRESSURE &&
+            finalScore in 58 until marketRegime.minBullScoreThreshold &&
+            buyerPower < 1.8
+        ) {
+            SignalType.NEUTRAL
+        } else {
+            scoreToSignalType(finalScore)
+        }
 
         val atr = ind.atr14.coerceAtLeast(price * 0.025)
         val entry = snapshot.lastPrice
@@ -845,8 +1199,41 @@ object SignalAndRadarEngine {
             )
         } else null
 
+        val baseSignal = SignalAssessment(
+            score = finalScore,
+            signalType = signalType,
+            technicalScore = techScore,
+            smartMoneyScore = smartMoneyScore,
+            volumeSurgeScore = volumeScore,
+            fundamentalScore = fundScore,
+            entryPrice = entry,
+            stopLoss = stopLoss,
+            target1 = tp1,
+            target2 = tp2,
+            riskRewardRatio = rr,
+            reasons = reasons.distinct(),
+            newsCatalystCount = codalNotices.size,
+            newsImpactSummary = codalNotices.firstOrNull { it.isHighImpact }?.title,
+            regimeAdjustedNote = regimeNote,
+            historicalWinRatePct = backtest?.takeIf { it.totalTrades > 0 }?.winRatePct
+        )
+        val calibratedGrade = computeConvictionGrade(
+            signal = baseSignal,
+            isLowLiquidity = snapshot.isLowLiquidity || snapshot.isFakeOrderBookSuspected,
+            isBuyQueue = snapshot.isBuyQueue,
+            sectorRank = snapshot.sectorRank,
+            backtestWinRatePct = backtest?.winRatePct,
+            backtestTrades = backtest?.totalTrades ?: 0,
+            regime = marketRegime
+        )
+
         return StockFullAnalysis(
-            snapshot = snapshot,
+            snapshot = snapshot.copy(
+                dividendYieldPct = dividendSummary.estimatedDpsYieldPct ?: snapshot.dividendYieldPct,
+                hasUpcomingAssemblyOrHalt = dividendSummary.hasHaltOrMaterialWarning ||
+                    dividendSummary.upcomingAssemblyDateHint != null ||
+                    snapshot.hasUpcomingAssemblyOrHalt
+            ),
             fundamentals = FundamentalMetrics(
                 eps = eps,
                 pe = pe,
@@ -857,48 +1244,18 @@ object SignalAndRadarEngine {
             ),
             candles = adjustedCandles,
             indicators = ind,
-            signal = SignalAssessment(
-                score = finalScore,
-                signalType = signalType,
-                technicalScore = techScore,
-                smartMoneyScore = smartMoneyScore,
-                volumeSurgeScore = volumeScore,
-                fundamentalScore = fundScore,
-                entryPrice = entry,
-                stopLoss = stopLoss,
-                target1 = tp1,
-                target2 = tp2,
-                riskRewardRatio = rr,
-                reasons = reasons.distinct(),
-                convictionGrade = computeConvictionGrade(
-                    signal = SignalAssessment(
-                        score = finalScore,
-                        signalType = signalType,
-                        technicalScore = techScore,
-                        smartMoneyScore = smartMoneyScore,
-                        volumeSurgeScore = volumeScore,
-                        fundamentalScore = fundScore,
-                        entryPrice = entry,
-                        stopLoss = stopLoss,
-                        target1 = tp1,
-                        target2 = tp2,
-                        riskRewardRatio = rr,
-                        reasons = emptyList()
-                    ),
-                    isLowLiquidity = snapshot.isLowLiquidity,
-                    isBuyQueue = snapshot.isBuyQueue,
-                    sectorRank = snapshot.sectorRank
-                ),
-                newsCatalystCount = codalNotices.size,
-                newsImpactSummary = codalNotices.firstOrNull { it.isHighImpact }?.title
-            ),
+            signal = baseSignal.copy(convictionGrade = calibratedGrade),
             pumpAlert = pumpAlert,
             dumpAlert = dumpAlert,
             isLiveDetailFetched = isLiveDetailFetched,
             multiDayFlow = multiDayFlow,
             codalNotices = codalNotices,
             backtest = backtest,
-            candlesAdjustedCount = adjustedCount
+            candlesAdjustedCount = adjustedCount,
+            volumeProfile = volumeProfile,
+            relativeStrength = relativeStrength,
+            dividendSummary = dividendSummary,
+            marketRegime = marketRegime
         )
     }
 

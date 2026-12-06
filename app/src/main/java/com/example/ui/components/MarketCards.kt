@@ -1,6 +1,11 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,15 +24,23 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Api
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,11 +53,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -54,6 +71,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.repository.DataSourceMode
 import com.example.domain.SignalAndRadarEngine
+import com.example.model.MacroBetaKind
 import com.example.model.SignalType
 import com.example.model.StockSnapshot
 import com.example.ui.theme.ElectricCyan
@@ -98,7 +116,9 @@ fun StockTickerCard(
     isWatchlisted: Boolean,
     onToggleWatchlist: () -> Unit,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isPinned: Boolean = false,
+    onTogglePin: (() -> Unit)? = null
 ) {
     val fin = LocalFinancialColors.current
     val isLastUp = stock.lastChangePct >= 0
@@ -107,18 +127,60 @@ fun StockTickerCard(
     val closeColor = if (isCloseUp) fin.bullish else fin.bearish
     val buyerPower = stock.clientFlow.buyerPowerRatio
     val netTomans = stock.clientFlow.netIndividualMoneyRial / 10_000_000.0
+    var isQuickExpanded by remember(stock.insCode) { mutableStateOf(false) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (isQuickExpanded) 180f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "quick_drawer_chevron"
+    )
 
-    Surface(
+    val signalBorderBrush = when (stock.signal.signalType) {
+        SignalType.STRONG_BUY, SignalType.BUY -> Brush.linearGradient(
+            colors = listOf(fin.bullish.copy(alpha = 0.55f), fin.cyanAccent.copy(alpha = 0.35f))
+        )
+        SignalType.STRONG_SELL, SignalType.SELL -> Brush.linearGradient(
+            colors = listOf(fin.bearish.copy(alpha = 0.50f), fin.warning.copy(alpha = 0.28f))
+        )
+        SignalType.NEUTRAL -> Brush.linearGradient(
+            colors = listOf(fin.indigoAccent.copy(alpha = 0.35f), fin.border)
+        )
+    }
+    val cardTintBrush = when (stock.signal.signalType) {
+        SignalType.STRONG_BUY, SignalType.BUY -> Brush.verticalGradient(
+            colors = listOf(fin.bullish.copy(alpha = 0.08f), MaterialTheme.colorScheme.surfaceContainerLow)
+        )
+        SignalType.STRONG_SELL, SignalType.SELL -> Brush.verticalGradient(
+            colors = listOf(fin.bearish.copy(alpha = 0.08f), MaterialTheme.colorScheme.surfaceContainerLow)
+        )
+        SignalType.NEUTRAL -> Brush.verticalGradient(
+            colors = listOf(fin.indigoAccent.copy(alpha = 0.04f), MaterialTheme.colorScheme.surfaceContainerLow)
+        )
+    }
+
+    ElevatedCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("stock_card_${stock.symbol}")
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
             .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, fin.border, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp
+            .border(1.dp, signalBorderBrush, RoundedCornerShape(16.dp))
+            .pressBounceClickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp, pressedElevation = 6.dp)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(
+            modifier = Modifier
+                .background(cardTintBrush)
+                .padding(14.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -135,6 +197,22 @@ fun StockTickerCard(
                         contentDescription = if (isWatchlisted) "حذف از دیده‌بان" else "افزودن به دیده‌بان",
                         tint = if (isWatchlisted) fin.warning else MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                if (onTogglePin != null) {
+                    IconButton(
+                        onClick = onTogglePin,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(32.dp)
+                            .testTag("pin_toggle_${stock.symbol}")
+                    ) {
+                        Icon(
+                            imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                            contentDescription = if (isPinned) "برداشتن پین" else "پین دسترسی سریع",
+                            tint = if (isPinned) ElectricCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.width(6.dp))
@@ -202,13 +280,73 @@ fun StockTickerCard(
                             }
                         }
                     }
-                    Text(
-                        text = "${stock.name} • ${stock.sectorName}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "${stock.name} • ${stock.sectorName}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(fin.indigoAccent.copy(alpha = 0.14f))
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = stock.board.titleFa,
+                                fontSize = 9.sp,
+                                color = fin.indigoAccent,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                        val macroBg = when (stock.macroBetaKind) {
+                            MacroBetaKind.USD_EXPORT_LINKED -> ElectricCyan.copy(alpha = 0.14f)
+                            MacroBetaKind.GOLD_COMMODITY -> fin.warningContainer
+                            MacroBetaKind.FIXED_INCOME -> fin.bullishContainer
+                            MacroBetaKind.DOMESTIC_RIAL -> MaterialTheme.colorScheme.surfaceVariant
+                        }
+                        val macroFg = when (stock.macroBetaKind) {
+                            MacroBetaKind.USD_EXPORT_LINKED -> ElectricCyan
+                            MacroBetaKind.GOLD_COMMODITY -> fin.warning
+                            MacroBetaKind.FIXED_INCOME -> fin.bullish
+                            MacroBetaKind.DOMESTIC_RIAL -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(macroBg)
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        ) {
+                            Text(stock.macroBetaKind.shortFa, fontSize = 9.sp, color = macroFg, fontWeight = FontWeight.Bold)
+                        }
+                        if (stock.isFakeOrderBookSuspected) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(fin.bearishContainer)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                            ) {
+                                Text("اردر مشکوک", fontSize = 9.sp, color = fin.bearish, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        stock.dividendYieldPct?.takeIf { it >= 3.0 }?.let { dpsPct ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(fin.bullishContainer)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                            ) {
+                                Text("DPS ~${TseFormatter.decimal(dpsPct, 0)}٪", fontSize = 9.sp, color = fin.bullish, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
@@ -265,6 +403,23 @@ fun StockTickerCard(
                         color = lastColor
                     )
                 }
+
+                IconButton(
+                    onClick = { isQuickExpanded = !isQuickExpanded },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(32.dp)
+                        .testTag("quick_expand_${stock.symbol}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ExpandMore,
+                        contentDescription = if (isQuickExpanded) "بستن خلاصه سریع" else "نمایش خلاصه سریع سفارش و تارگت",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .rotate(chevronRotation)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -273,7 +428,15 @@ fun StockTickerCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                fin.indigoAccent.copy(alpha = 0.10f)
+                            )
+                        )
+                    )
+                    .border(0.5.dp, fin.border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
                     .padding(horizontal = 10.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -314,6 +477,53 @@ fun StockTickerCard(
                     )
                 }
             }
+
+            AnimatedVisibility(visible = isQuickExpanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HorizontalDivider(color = fin.border.copy(alpha = 0.45f))
+                    val bestL1 = stock.orderBook.firstOrNull()
+                    if (bestL1 != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "بهترین تقاضا: ${TseFormatter.price(bestL1.bidPrice)} (${TseFormatter.volumeShort(bestL1.bidVolume)})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = fin.bullish
+                            )
+                            Text(
+                                text = "بهترین عرضه: ${TseFormatter.price(bestL1.askPrice)} (${TseFormatter.volumeShort(bestL1.askVolume)})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = fin.bearish
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        MetricMicroItem("حد ضرر", TseFormatter.price(stock.signal.stopLoss), fin.bearish)
+                        MetricMicroItem("هدف ۱", TseFormatter.price(stock.signal.target1), fin.bullish)
+                        MetricMicroItem("R:R", TseFormatter.decimal(stock.signal.riskRewardRatio, 1), fin.warning)
+                        MetricMicroItem("درجه", stock.signal.convictionGrade, ElectricCyan)
+                    }
+                    stock.signal.reasons.firstOrNull()?.let { firstReason ->
+                        Text(
+                            text = "• $firstReason",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -343,55 +553,110 @@ fun DataSourceStatusBanner(
     lastTime: String,
     isDeltaUpdate: Boolean = false,
     sessionTitle: String = "",
+    connectionWarning: String? = null,
     onSwitchLive: () -> Unit,
+    onOpenSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val fin = LocalFinancialColors.current
     val isSandbox = sourceMode == DataSourceMode.OFFLINE_SANDBOX
-    val bg = if (isSandbox) fin.warningContainer else fin.bullishContainer
-    val fg = if (isSandbox) fin.warning else fin.bullish
+    val isCustomApi = sourceMode == DataSourceMode.CUSTOM_API
+    val hasWarning = !connectionWarning.isNullOrBlank() && !isSandbox
 
-    Row(
+    val bg = when {
+        hasWarning -> fin.bearishContainer
+        isSandbox -> fin.warningContainer
+        isCustomApi -> fin.cyanAccent.copy(alpha = 0.14f)
+        else -> fin.bullishContainer
+    }
+    val fg = when {
+        hasWarning -> fin.bearish
+        isSandbox -> fin.warning
+        isCustomApi -> fin.cyanAccent
+        else -> fin.bullish
+    }
+
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(bg)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+            .border(1.dp, fg.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.weight(1f)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(fg)
-            )
-            val livePrefix = if (isDeltaUpdate) "${stringResource(R.string.live_connected)} (تفاضلی سریع)" else stringResource(R.string.live_connected)
-            val metaText = listOf(lastTime, sessionTitle).filter { it.isNotBlank() }.joinToString(" • ")
-            Text(
-                text = if (isSandbox) stringResource(R.string.sandbox_active) else "$livePrefix • $metaText",
-                style = MaterialTheme.typography.bodySmall,
-                color = fg,
-                fontWeight = FontWeight.Medium
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                PulsingLiveDot(color = fg, active = !hasWarning && !isSandbox)
+                val baseLabel = when {
+                    hasWarning -> "قطع اتصال زنده بورس (نمایش حافظه قبلی)"
+                    isCustomApi -> stringResource(R.string.custom_api_connected)
+                    isDeltaUpdate -> "${stringResource(R.string.live_connected)} (تفاضلی سریع)"
+                    else -> stringResource(R.string.live_connected)
+                }
+                val metaText = listOf(lastTime, sessionTitle).filter { it.isNotBlank() }.joinToString(" • ")
+                Text(
+                    text = if (isSandbox) stringResource(R.string.sandbox_active) else "$baseLabel • $metaText",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = fg,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (isSandbox || hasWarning) {
+                Text(
+                    text = if (hasWarning) "تلاش مجدد" else "اتصال زنده",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (hasWarning) fg else ElectricCyan,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.4f))
+                        .clickable(onClick = onSwitchLive)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .testTag("switch_live_from_banner")
+                )
+            }
         }
-        if (isSandbox) {
-            Text(
-                text = "اتصال زنده",
-                style = MaterialTheme.typography.labelMedium,
-                color = ElectricCyan,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onSwitchLive)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                    .testTag("switch_live_from_banner")
-            )
+        if (hasWarning) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = connectionWarning.orEmpty(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = fg.copy(alpha = 0.9f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (onOpenSettings != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "API شخصی",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ElectricCyan,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
+                            .clickable(onClick = onOpenSettings)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .testTag("banner_open_settings_api")
+                    )
+                }
+            }
         }
     }
 }
@@ -401,16 +666,20 @@ fun ConnectionErrorCard(
     errorMessage: String,
     onRetryLive: () -> Unit,
     onEnterSandbox: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenSettings: (() -> Unit)? = null
 ) {
     val fin = LocalFinancialColors.current
-    Surface(
+    ElevatedCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(16.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .border(1.dp, fin.border, RoundedCornerShape(20.dp)),
-        color = MaterialTheme.colorScheme.surface
+            .border(1.dp, fin.border, RoundedCornerShape(22.dp)),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 4.dp)
     ) {
         Column(
             modifier = Modifier.padding(20.dp),
@@ -419,7 +688,7 @@ fun ConnectionErrorCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
+                    .size(58.dp)
                     .clip(CircleShape)
                     .background(fin.bearishContainer),
                 contentAlignment = Alignment.Center
@@ -428,7 +697,7 @@ fun ConnectionErrorCard(
                     imageVector = Icons.Outlined.CloudOff,
                     contentDescription = "خطای اتصال",
                     tint = fin.bearish,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(30.dp)
                 )
             }
             Text(
@@ -436,14 +705,28 @@ fun ConnectionErrorCard(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(fin.bearishContainer.copy(alpha = 0.6f))
+                    .padding(10.dp)
+            ) {
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = fin.bearish,
+                    fontWeight = FontWeight.Medium
+                )
+            }
             Text(
-                text = "$errorMessage\nتوجه: سرورهای TSETMC اغلب درخواست‌های خارج از ایران را مسدود می‌کنند. برای آزمایش و مشاهده همه ابزارهای تحلیل و نمودارها می‌توانید وارد حالت آزمایشی آفلاین شوید.",
-                style = MaterialTheme.typography.bodyMedium,
+                text = "راهنما: اگر با اینترنت غیر از ایران یا VPN متصل هستید یا CDN بورس موقتاً محدود شده، می‌توانید از پروکسی/API شخصی در تنظیمات یا حالت آزمایشی آفلاین استفاده کنید.",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
                     onClick = onRetryLive,
@@ -467,6 +750,20 @@ fun ConnectionErrorCard(
                     Icon(Icons.Outlined.Science, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("حالت آفلاین", maxLines = 1)
+                }
+            }
+            if (onOpenSettings != null) {
+                FilledTonalButton(
+                    onClick = onOpenSettings,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("error_card_open_settings_api")
+                ) {
+                    Icon(Icons.Outlined.Api, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("تنظیم API شخصی یا پروکسی TSETMC در تنظیمات", maxLines = 1)
                 }
             }
         }

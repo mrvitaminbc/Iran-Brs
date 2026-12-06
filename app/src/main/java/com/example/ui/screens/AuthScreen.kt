@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -98,6 +99,7 @@ fun AuthScreen(
                 Brush.verticalGradient(
                     listOf(
                         MaterialTheme.colorScheme.background,
+                        fin.indigoAccent.copy(alpha = 0.14f),
                         MaterialTheme.colorScheme.surface
                     )
                 )
@@ -119,7 +121,13 @@ fun AuthScreen(
                     .fillMaxWidth()
                     .height(160.dp)
                     .clip(RoundedCornerShape(22.dp))
-                    .border(1.dp, ElectricCyan.copy(alpha = 0.35f), RoundedCornerShape(22.dp))
+                    .border(
+                        width = 1.2.dp,
+                        brush = Brush.linearGradient(
+                            colors = listOf(fin.cyanAccent.copy(alpha = 0.70f), fin.violetAccent.copy(alpha = 0.60f))
+                        ),
+                        shape = RoundedCornerShape(22.dp)
+                    )
             ) {
                 Image(
                     painter = painterResource(R.drawable.img_market_hero),
@@ -131,10 +139,11 @@ fun AuthScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
-                            Brush.verticalGradient(
+                            Brush.linearGradient(
                                 listOf(
-                                    MaterialTheme.colorScheme.surface.copy(alpha = 0.25f),
-                                    MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+                                    Color(0x55081229),
+                                    Color(0xCC111C3D),
+                                    Color(0xF0070B14)
                                 )
                             )
                         )
@@ -146,12 +155,12 @@ fun AuthScreen(
                             text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = Color.White
                         )
                         Text(
                             text = "ترمینال تحلیل لحظه‌ای بورس تهران + هوش مصنوعی Gemini",
                             style = MaterialTheme.typography.bodySmall,
-                            color = ElectricCyan
+                            color = fin.cyanAccent
                         )
                     }
                 }
@@ -302,18 +311,26 @@ private fun AuthFeatureRow(
     title: String,
     subtitle: String
 ) {
+    val fin = LocalFinancialColors.current
     Row(
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = ElectricCyan,
+        Box(
             modifier = Modifier
                 .padding(top = 2.dp)
-                .size(20.dp)
-        )
+                .size(30.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(fin.cyanAccent.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = fin.cyanAccent,
+                modifier = Modifier.size(18.dp)
+            )
+        }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,

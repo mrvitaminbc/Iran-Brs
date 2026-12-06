@@ -3,8 +3,11 @@ package com.example.model
 enum class MarketBoard(val titleFa: String) {
     BOURSE("بورس تهران"),
     FARABOURSE("فرابورس"),
+    PAYEH("بازار پایه فرابورس"),
     ETF("صندوق‌ها"),
-    OTHER("سایر")
+    OPTIONS("اختیار معامله"),
+    COMMODITY_ENERGY("کالا و انرژی"),
+    OTHER("سایر / حق تقدم")
 }
 
 enum class SignalType(val titleFa: String, val shortFa: String) {
@@ -140,7 +143,13 @@ data class TechnicalIndicators(
     val resistance1: Double,
     val resistance2: Double,
     val avgVolume20: Double,
-    val volumeRatio20: Double
+    val volumeRatio20: Double,
+    val senkouSpanA: Double = 0.0,
+    val senkouSpanB: Double = 0.0,
+    val chikouSpan: Double = 0.0,
+    val pocPrice: Double = 0.0,
+    val valueAreaLow: Double = 0.0,
+    val valueAreaHigh: Double = 0.0
 )
 
 data class SignalAssessment(
@@ -158,7 +167,9 @@ data class SignalAssessment(
     val reasons: List<String>,
     val convictionGrade: String = "B",
     val newsCatalystCount: Int = 0,
-    val newsImpactSummary: String? = null
+    val newsImpactSummary: String? = null,
+    val regimeAdjustedNote: String? = null,
+    val historicalWinRatePct: Double? = null
 )
 
 data class PumpDumpAlert(
@@ -278,7 +289,12 @@ data class StockSnapshot(
     val matchedNewsCount: Int = 0,
     val latestNewsTitle: String? = null,
     val etfCancelNav: Long? = null,
-    val etfNavBubblePct: Double? = null
+    val etfNavBubblePct: Double? = null,
+    val isFakeOrderBookSuspected: Boolean = false,
+    val macroBetaKind: MacroBetaKind = MacroBetaKind.DOMESTIC_RIAL,
+    val macroAlignmentNote: String? = null,
+    val dividendYieldPct: Double? = null,
+    val hasUpcomingAssemblyOrHalt: Boolean = false
 ) {
     val lastChangePct: Double
         get() = if (yesterdayPrice > 0) ((lastPrice - yesterdayPrice).toDouble() / yesterdayPrice) * 100.0 else 0.0
@@ -330,7 +346,11 @@ data class StockFullAnalysis(
     val codalNotices: List<CodalNotice> = emptyList(),
     val backtest: BacktestSummary? = null,
     val candlesAdjustedCount: Int = 0,
-    val intradayFlowSeries: List<IntradayFlowPoint> = emptyList()
+    val intradayFlowSeries: List<IntradayFlowPoint> = emptyList(),
+    val volumeProfile: VolumeProfileResult? = null,
+    val relativeStrength: RelativeStrengthSeries? = null,
+    val dividendSummary: DividendEventSummary? = null,
+    val marketRegime: MarketRegimeAssessment? = null
 )
 
 enum class NewsImpact(val titleFa: String) {
@@ -427,7 +447,10 @@ data class PositionSizingPlan(
     val expectedProfitT1Rial: Long,
     val expectedProfitT2Rial: Long,
     val breakEvenSellPrice: Long = 0L,
-    val feeLabelFa: String = "کارمزد سهام"
+    val feeLabelFa: String = "کارمزد سهام",
+    val atrTrailingStopPrice: Long = 0L,
+    val partialExitSharesT1: Long = 0L,
+    val remainingSharesT2: Long = 0L
 )
 
 enum class JournalTradeStatus(val titleFa: String) {
@@ -612,4 +635,59 @@ data class ScreenerBacktestResult(
     val maxDrawdownPct: Double,
     val topSymbols: List<String>
 )
+
+enum class MarketRegimeKind(val titleFa: String) {
+    STRONG_BULLISH("روند صعودی پرقدرت"),
+    MODERATE_BULLISH("صعودی متعادل"),
+    RANGE_CHOPPY("بازار رنج و نوسانی"),
+    BEARISH_PRESSURE("فشار فروش و ریسک نزولی")
+}
+
+data class MarketRegimeAssessment(
+    val kind: MarketRegimeKind,
+    val breadthRatioPct: Double,
+    val netMarketFlowMT: Double,
+    val buyQueueCount: Int,
+    val sellQueueCount: Int,
+    val signalGateNoteFa: String,
+    val scoreAdjustmentBuy: Int,
+    val minBullScoreThreshold: Int
+)
+
+enum class MacroBetaKind(val titleFa: String, val shortFa: String) {
+    USD_EXPORT_LINKED("دلارمحور / صادراتی", "دلاری"),
+    GOLD_COMMODITY("هم‌راستا با طلا", "طلامحور"),
+    DOMESTIC_RIAL("ریالی / داخلی", "ریالی"),
+    FIXED_INCOME("درآمد ثابت / کم‌ریسک", "درآمد ثابت")
+}
+
+data class DividendEventSummary(
+    val estimatedDpsRial: Long? = null,
+    val estimatedDpsYieldPct: Double? = null,
+    val upcomingAssemblyDateHint: String? = null,
+    val hasHaltOrMaterialWarning: Boolean = false,
+    val highlightLabelFa: String? = null
+)
+
+data class VolumeProfileBin(
+    val priceMid: Double,
+    val totalVolume: Long,
+    val ratioOfMax: Float
+)
+
+data class VolumeProfileResult(
+    val pocPrice: Double,
+    val valueAreaHigh: Double,
+    val valueAreaLow: Double,
+    val bins: List<VolumeProfileBin>
+)
+
+data class RelativeStrengthSeries(
+    val ratioPoints: List<Double>,
+    val dateLabels: List<String>,
+    val rsReturnDeltaPct: Double,
+    val isOutperforming: Boolean,
+    val labelFa: String
+)
+
 

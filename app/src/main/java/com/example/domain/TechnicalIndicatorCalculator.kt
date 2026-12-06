@@ -6,8 +6,11 @@ import com.example.model.DivergenceKind
 import com.example.model.DivergenceSignal
 import com.example.model.FibonacciLevel
 import com.example.model.FibonacciLevelsResult
+import com.example.model.RelativeStrengthSeries
 import com.example.model.ShareChangeEvent
 import com.example.model.TechnicalIndicators
+import com.example.model.VolumeProfileBin
+import com.example.model.VolumeProfileResult
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToLong
@@ -21,7 +24,10 @@ data class ChartIndicatorOverlays(
     val rsi14: List<Double?>,
     val macdLine: List<Double?>,
     val macdSignal: List<Double?>,
-    val macdHist: List<Double?>
+    val macdHist: List<Double?>,
+    val senkouSpanA: List<Double?> = emptyList(),
+    val senkouSpanB: List<Double?> = emptyList(),
+    val chikou: List<Double?> = emptyList()
 )
 
 object TechnicalIndicatorCalculator {
@@ -338,6 +344,11 @@ object TechnicalIndicatorCalculator {
 
         val tenkan = midPoint(highs.takeLast(9), lows.takeLast(9))
         val kijun = midPoint(highs.takeLast(26), lows.takeLast(26))
+        val ichi = computeIchimokuSeries(candles)
+        val senkouA = ichi.first.lastOrNull { it != null } ?: ((tenkan + kijun) / 2.0)
+        val senkouB = ichi.second.lastOrNull { it != null } ?: midPoint(highs.takeLast(52), lows.takeLast(52))
+        val chikou = closes.last()
+        val vp = computeVolumeProfile(candles)
 
         val prev = if (candles.size >= 2) candles[candles.lastIndex - 1] else candles.last()
         val pivot = (prev.high + prev.low + prev.close) / 3.0
@@ -378,7 +389,13 @@ object TechnicalIndicatorCalculator {
             resistance1 = r1,
             resistance2 = r2,
             avgVolume20 = avgVol20,
-            volumeRatio20 = volRatio
+            volumeRatio20 = volRatio,
+            senkouSpanA = senkouA,
+            senkouSpanB = senkouB,
+            chikouSpan = chikou,
+            pocPrice = vp?.pocPrice ?: 0.0,
+            valueAreaLow = vp?.valueAreaLow ?: 0.0,
+            valueAreaHigh = vp?.valueAreaHigh ?: 0.0
         )
     }
 
@@ -405,7 +422,178 @@ object TechnicalIndicatorCalculator {
         }
         val rsi14 = computeRsiSeries(closes, 14)
         val (macdLine, macdSig, macdHist) = computeMacdSeries(closes)
-        return ChartIndicatorOverlays(ema9, ema20, bbUpper, bbLower, rsi14, macdLine, macdSig, macdHist)
+        val (senkouA, senkouB, chikou) = computeIchimokuSeries(candles)
+        return ChartIndicatorOverlays(
+            ema9 = ema9,
+            ema20 = ema20,
+            bbUpper = bbUpper,
+            bbLower = bbLower,
+            rsi14 = rsi14,
+            macdLine = macdLine,
+            macdSignal = macdSig,
+            macdHist = macdHist,
+            senkouSpanA = senkouA,
+            senkouSpanB = senkouB,
+            chikou = chikou
+        )
+    }
+
+    fun computeIchimokuSeries(candles: List<DailyCandle>): Triple<List<Double?>, List<Double?>, List<Double?>> {
+        val n = candles.size
+        if (n == 0) return Triple(emptyList(), emptyList(), emptyList())
+        val highs = candles.map { it.high }
+        val lows = candles.map { it.low }
+        val rawSpanA = MutableList<Double?>(n) { null }
+        val rawSpanB = MutableList<Double?>(n) { null }
+        for (i in candles.indices) {
+            if (i >= 8) {
+                val t = midPoint(highs.subList(i - 8, i + 1), lows.subList(i - 8, i + 1))
+                val k = if (i >= 25) midPoint(highs.subList(i - 25, i + 1), lows.subList(i - 25, i + 1))
+                else midPoint(highs.subList(0, i + 1), lows.subList(0, i + 1))
+                rawSpanA[i] = (t + k) / 2.0
+            }
+            if (i >= 25) {
+                val bStart = (i - 51).coerceAtLeast(0)
+                rawSpanB[i] = midPoint(highs.subList(bStart, i + 1), lows.subList(bStart, i + 1))
+            }
+        }
+        // Displace Senkou A & B forward 26 bars so candle[i] sits under its active Kumo cloud
+        val displacedA = MutableList<Double?>(n) { null }
+        val displacedB = MutableList<Double?>(n) { null }
+        val chikou = MutableList<Double?>(n) { null }
+        for (i in candles.indices) {
+            val src = i - 26
+            if (src >= 0) {
+                displacedA[i] = rawSpanA[src]
+                displacedB[i] = rawSpanB[src]
+            } else if (i >= 25) {
+                displacedA[i] = rawSpanA[i]
+                displacedB[i] = rawSpanB[i]
+            }
+            if (i + 26 < n) {
+                chikou[i] = candles[i + 26].close
+            }
+        }
+        return Triple(displacedA, displacedB, chikou)
+    }
+
+    fun computeVolumeProfile(
+        candles: List<DailyCandle>,
+        binCount: Int = 24
+    ): VolumeProfileResult? {
+        val window = candles.takeLast(90)
+        if (window.size < 5) return null
+        val minLow = window.minOf { it.low }
+        val maxHigh = window.maxOf { it.high }
+        val span = maxHigh - minLow
+        if (span <= 0.0) return null
+
+        val safeBins = binCount.coerceIn(8, 40)
+        val step = span / safeBins
+        val binVolumes = LongArray(safeBins)
+
+        window.forEach { c ->
+            val vol = c.volume.coerceAtLeast(0L)
+            if (vol <= 0L) return@forEach
+            val tp = (c.high + c.low + c.close * 2.0) / 4.0
+            val idxCenter = (((tp - minLow) / span) * safeBins).toInt().coerceIn(0, safeBins - 1)
+            val idxLow = (((c.low - minLow) / span) * safeBins).toInt().coerceIn(0, safeBins - 1)
+            val idxHigh = (((c.high - minLow) / span) * safeBins).toInt().coerceIn(0, safeBins - 1)
+            val touchedCount = (idxHigh - idxLow + 1).coerceAtLeast(1)
+            val spreadShare = (vol * 0.45 / touchedCount).toLong()
+            val anchorShare = vol - spreadShare * touchedCount
+            for (b in idxLow..idxHigh) {
+                binVolumes[b] += spreadShare
+            }
+            binVolumes[idxCenter] += anchorShare
+        }
+
+        val maxVol = binVolumes.maxOrNull()?.coerceAtLeast(1L) ?: 1L
+        val pocIndex = binVolumes.indices.maxByOrNull { binVolumes[it] } ?: 0
+        val pocPrice = minLow + (pocIndex + 0.5) * step
+
+        val totalVol = binVolumes.sum().coerceAtLeast(1L)
+        val targetVaVol = (totalVol * 0.70).toLong()
+        var accVol = binVolumes[pocIndex]
+        var vaLowIdx = pocIndex
+        var vaHighIdx = pocIndex
+        while (accVol < targetVaVol && (vaLowIdx > 0 || vaHighIdx < safeBins - 1)) {
+            val leftVol = if (vaLowIdx > 0) binVolumes[vaLowIdx - 1] else -1L
+            val rightVol = if (vaHighIdx < safeBins - 1) binVolumes[vaHighIdx + 1] else -1L
+            if (rightVol >= leftVol && vaHighIdx < safeBins - 1) {
+                vaHighIdx++
+                accVol += binVolumes[vaHighIdx]
+            } else if (vaLowIdx > 0) {
+                vaLowIdx--
+                accVol += binVolumes[vaLowIdx]
+            } else break
+        }
+        val valPrice = minLow + vaLowIdx * step
+        val vahPrice = minLow + (vaHighIdx + 1) * step
+
+        val bins = binVolumes.mapIndexed { idx, v ->
+            VolumeProfileBin(
+                priceMid = minLow + (idx + 0.5) * step,
+                totalVolume = v,
+                ratioOfMax = (v.toFloat() / maxVol.toFloat()).coerceIn(0f, 1f)
+            )
+        }
+        return VolumeProfileResult(
+            pocPrice = pocPrice,
+            valueAreaHigh = vahPrice,
+            valueAreaLow = valPrice,
+            bins = bins
+        )
+    }
+
+    fun computeRelativeStrengthVsIndex(
+        symbolCandles: List<DailyCandle>,
+        benchmarkCandles: List<DailyCandle>,
+        lookback: Int = 60
+    ): RelativeStrengthSeries? {
+        if (symbolCandles.size < 10 || benchmarkCandles.size < 10) return null
+        val symWindow = symbolCandles.takeLast(lookback)
+        val benchByDate = benchmarkCandles.associateBy { it.dateInt }
+        val aligned = symWindow.mapNotNull { sc ->
+            val bc = benchByDate[sc.dateInt]
+            if (bc != null && bc.close > 0.0 && sc.close > 0.0) sc to bc else null
+        }
+        val pairs = if (aligned.size >= 10) {
+            aligned
+        } else {
+            val count = minOf(symWindow.size, benchmarkCandles.size)
+            val sSub = symWindow.takeLast(count)
+            val bSub = benchmarkCandles.takeLast(count)
+            sSub.zip(bSub).filter { it.first.close > 0.0 && it.second.close > 0.0 }
+        }
+        if (pairs.size < 10) return null
+
+        val baseSym = pairs.first().first.close
+        val baseBench = pairs.first().second.close
+        if (baseSym <= 0.0 || baseBench <= 0.0) return null
+
+        val ratioPoints = pairs.map { (s, b) ->
+            val sNorm = s.close / baseSym
+            val bNorm = b.close / baseBench
+            if (bNorm > 0.0) (sNorm / bNorm) * 100.0 else 100.0
+        }
+        val dateLabels = pairs.map { it.first.dateLabel }
+        val symRetPct = ((pairs.last().first.close - baseSym) / baseSym) * 100.0
+        val benchRetPct = ((pairs.last().second.close - baseBench) / baseBench) * 100.0
+        val delta = symRetPct - benchRetPct
+        val outperforming = delta >= 0.0
+        val label = if (outperforming) {
+            "قدرت نسبی برتر از شاخص (+${String.format("%.1f", delta)}٪ آلفا)"
+        } else {
+            "عقب‌ماندگی نسبت به شاخص (${String.format("%.1f", delta)}٪)"
+        }
+        return RelativeStrengthSeries(
+            ratioPoints = ratioPoints,
+            dateLabels = dateLabels,
+            rsReturnDeltaPct = delta,
+            isOutperforming = outperforming,
+            labelFa = label
+        )
     }
 
     private fun computeEmaSeries(values: List<Double>, period: Int): List<Double> {
