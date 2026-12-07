@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -92,6 +94,7 @@ fun sortStocksForGrid(
     return if (ascending) sorted else sorted.reversed()
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MarketRegimeBannerCard(
     regime: MarketRegimeAssessment,
@@ -132,16 +135,22 @@ fun MarketRegimeBannerCard(
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
                     Text(
                         text = "رژیم بازار: ${regime.kind.titleFa}",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = accent
+                        color = accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Box(
@@ -155,25 +164,32 @@ fun MarketRegimeBannerCard(
                         fontFamily = JetBrainsMonoFamily,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = accent
+                        color = accent,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     text = "پول حقیقی: ${SignalAndRadarEngine.formatTomansShort(regime.netMarketFlowMT)}",
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 11.sp,
-                    color = if (regime.netMarketFlowMT >= 0.0) fin.bullish else fin.bearish
+                    color = if (regime.netMarketFlowMT >= 0.0) fin.bullish else fin.bearish,
+                    maxLines = 1,
+                    softWrap = false
                 )
                 Text(
                     text = "صف خرید ${regime.buyQueueCount} | صف فروش ${regime.sellQueueCount}",
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
             Text(
@@ -255,7 +271,7 @@ fun PinnedQuickWatchlistBar(
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
@@ -263,7 +279,8 @@ fun PinnedQuickWatchlistBar(
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 IconButton(
                                     onClick = { onUnpin(stock.insCode) },
@@ -289,14 +306,18 @@ fun PinnedQuickWatchlistBar(
                                     text = TseFormatter.price(stock.lastPrice),
                                     fontFamily = JetBrainsMonoFamily,
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                                 Text(
                                     text = TseFormatter.percent(stock.lastChangePct),
                                     fontFamily = JetBrainsMonoFamily,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = accent
+                                    color = accent,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                             SignalBadge(signalType = stock.signal.signalType, score = stock.signal.score)
@@ -378,19 +399,23 @@ fun MarketTreemapHeatmapCard(
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "نقشه حرارتی تناسبی بازار (Treemap)",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "مساحت بر اساس ارزش معاملات و رنگ بر اساس بازدهی",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -690,14 +715,19 @@ fun MarketDataGridRow(
                     text = TseFormatter.price(stock.lastPrice),
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = TseFormatter.percent(stock.lastChangePct),
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    color = chgColor
+                    color = chgColor,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 
@@ -708,6 +738,8 @@ fun MarketDataGridRow(
                 fontWeight = FontWeight.SemiBold,
                 color = if (buyerPower >= 1.5) fin.bullish else if (buyerPower <= 0.75) fin.bearish else MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.weight(0.75f)
             )
 
@@ -717,6 +749,8 @@ fun MarketDataGridRow(
                 fontSize = 11.sp,
                 color = if (volRatio >= 1.8) ElectricCyan else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.weight(0.7f)
             )
 
@@ -726,6 +760,8 @@ fun MarketDataGridRow(
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.weight(0.65f)
             )
 

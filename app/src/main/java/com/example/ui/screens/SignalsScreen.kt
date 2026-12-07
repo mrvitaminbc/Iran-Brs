@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.OptionsAndEtfAnalyzer
@@ -636,20 +637,24 @@ private fun SignalScreenerCard(
                     sizeDp = 68.dp
                 )
 
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
+                            modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
                                 text = stock.symbol,
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             val gradeColor = when (sig.convictionGrade) {
                                 "A+" -> ElectricCyan
@@ -667,46 +672,58 @@ private fun SignalScreenerCard(
                                     text = "اعتبار ${sig.convictionGrade}",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = gradeColor
+                                    color = gradeColor,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "${TseFormatter.price(stock.lastPrice)} ریال (${TseFormatter.percent(stock.lastChangePct)})",
-                                fontFamily = JetBrainsMonoFamily,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (stock.lastChangePct >= 0) fin.bullish else fin.bearish
-                            )
-                            IconButton(
-                                onClick = { isExpanded = !isExpanded },
+                        IconButton(
+                            onClick = { isExpanded = !isExpanded },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("signal_expand_${stock.symbol}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ExpandMore,
+                                contentDescription = if (isExpanded) "بستن جزئیات سیگنال" else "نمایش جزئیات سیگنال",
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .size(34.dp)
-                                    .testTag("signal_expand_${stock.symbol}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ExpandMore,
-                                    contentDescription = if (isExpanded) "بستن جزئیات سیگنال" else "نمایش جزئیات سیگنال",
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .rotate(chevronRotation),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                                    .size(20.dp)
+                                    .rotate(chevronRotation),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
-                    Text(
-                        text = stock.name,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stock.name,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "${TseFormatter.price(stock.lastPrice)} ریال (${TseFormatter.percent(stock.lastChangePct)})",
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (stock.lastChangePct >= 0) fin.bullish else fin.bearish,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                     Text(
                         text = "فنی:${sig.technicalScore} | پول:${sig.smartMoneyScore} | حجم:${sig.volumeSurgeScore} | بنیادی:${sig.fundamentalScore}" +
                             if (stock.sectorRank in 1..3) " • گروه پیشرو #${stock.sectorRank}" else "",
                         style = MaterialTheme.typography.bodySmall,
-                        color = ElectricCyan
+                        color = ElectricCyan,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                     val inlineTags = buildList {
                         if (stock.isCodeToCodeBullish) add("کدبه‌کد حمایتی")
@@ -757,7 +774,7 @@ private fun SignalScreenerCard(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         val buyLevel = if (topRow != null && topRow.bidPrice > 0L) {
                             "${TseFormatter.price(topRow.bidPrice)} (${TseFormatter.volumeShort(topRow.bidVolume)})"
@@ -769,30 +786,42 @@ private fun SignalScreenerCard(
                             text = "بهترین خرید: $buyLevel",
                             fontFamily = JetBrainsMonoFamily,
                             fontSize = 11.sp,
-                            color = fin.bullish
+                            color = fin.bullish,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                         Text(
                             text = "بهترین فروش: $sellLevel",
                             fontFamily = JetBrainsMonoFamily,
                             fontSize = 11.sp,
-                            color = fin.bearish
+                            color = fin.bearish,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
                             text = "پامپ: ${stock.pumpScore}٪ | دامپ: ${stock.dumpScore}٪",
                             fontFamily = JetBrainsMonoFamily,
                             fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                         Text(
                             text = "ارزش معاملات: ${TseFormatter.marketValueCompact(stock.valueRial)}",
                             fontFamily = JetBrainsMonoFamily,
                             fontSize = 11.sp,
-                            color = ElectricCyan
+                            color = ElectricCyan,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -813,23 +842,40 @@ private fun SignalScreenerCard(
                         )
                     )
                     .border(0.5.dp, fin.border.copy(alpha = 0.65f), RoundedCornerShape(11.dp))
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                TradePlanMetric("ورود", TseFormatter.price(sig.entryPrice), MaterialTheme.colorScheme.onSurface)
-                TradePlanMetric("حد ضرر", TseFormatter.price(sig.stopLoss), fin.bearish)
-                TradePlanMetric("هدف ۱", TseFormatter.price(sig.target1), fin.bullish)
-                TradePlanMetric("هدف ۲", TseFormatter.price(sig.target2), ElectricCyan)
-                TradePlanMetric("R:R", TseFormatter.decimal(sig.riskRewardRatio, 1), fin.warning)
+                TradePlanMetric("ورود", TseFormatter.price(sig.entryPrice), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                TradePlanMetric("حد ضرر", TseFormatter.price(sig.stopLoss), fin.bearish, Modifier.weight(1f))
+                TradePlanMetric("هدف ۱", TseFormatter.price(sig.target1), fin.bullish, Modifier.weight(1f))
+                TradePlanMetric("هدف ۲", TseFormatter.price(sig.target2), ElectricCyan, Modifier.weight(1f))
+                TradePlanMetric("R:R", TseFormatter.decimal(sig.riskRewardRatio, 1), fin.warning, Modifier.weight(0.75f))
             }
         }
     }
 }
 
 @Composable
-private fun TradePlanMetric(label: String, value: String, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(text = label, style = MaterialTheme.typography.bodySmall, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(text = value, fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = color)
+private fun TradePlanMetric(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            fontSize = 10.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = value,
+            fontFamily = JetBrainsMonoFamily,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

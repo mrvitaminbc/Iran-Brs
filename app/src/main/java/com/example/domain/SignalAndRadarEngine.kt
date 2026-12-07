@@ -1,6 +1,7 @@
 package com.example.domain
 
 import com.example.data.remote.RawMarketItem
+import com.example.model.BoardSentimentBreakdown
 import com.example.model.ClientTypeFlow
 import com.example.model.CodalNotice
 import com.example.model.DailyCandle
@@ -14,6 +15,7 @@ import com.example.model.MarketNewsItem
 import com.example.model.MarketOverview
 import com.example.model.MarketRegimeAssessment
 import com.example.model.MarketRegimeKind
+import com.example.model.MarketSentimentSummary
 import com.example.model.MultiDayFlowSummary
 import com.example.model.NewsImpact
 import com.example.model.OrderBookLevel
@@ -482,44 +484,88 @@ object SignalAndRadarEngine {
         overview: MarketOverview,
         snapshots: List<StockSnapshot>
     ): MarketRegimeAssessment {
-        val totalBreadth = (overview.advancersCount + overview.declinersCount).coerceAtLeast(1)
-        val breadthPct = (overview.advancersCount.toDouble() / totalBreadth.toDouble()) * 100.0
+        val snapChanges = snapshots.map {
+            if (it.lastChangePct != 0.0) it.lastChangePct else it.closingChangePct
+        }
+        val adv = if (overview.advancersCount + overview.declinersCount > 0) {
+            overview.advancersCount
+        } else {
+            snapChanges.count { it > 0.0 }
+        }
+        val dec = if (overview.advancersCount + overview.declinersCount > 0) {
+            overview.declinersCount
+        } else {
+            snapChanges.count { it < 0.0 }
+        }
+        val hasBreadthData = (adv + dec) > 0
+        val breadthPct = if (hasBreadthData) {
+            (adv.toDouble() / (adv + dec).toDouble()) * 100.0
+        } else {
+            50.0
+        }
         val netFlowMT = overview.netMarketIndividualFlowRial / 10_000_000.0
         val buyQueues = snapshots.count { it.isBuyQueue }
         val sellQueues = snapshots.count { it.isSellQueue }
-        val eqChg = overview.equalWeightedChangePct
-        val totChg = overview.totalIndexChangePct
+        val nonZeroSnaps = snapChanges.filter { it != 0.0 }
+        val avgSnapChg = if (nonZeroSnaps.isNotEmpty()) nonZeroSnaps.average() else 0.0
+        val totChg = if (overview.totalIndexChangePct != 0.0) overview.totalIndexChangePct else avgSnapChg
+        val effectiveEqChg = when {
+            overview.equalWeightedChangePct != 0.0 -> overview.equalWeightedChangePct
+            overview.totalIndexChangePct != 0.0 -> overview.totalIndexChangePct
+            else -> avgSnapChg
+        }
 
-        val kind = when {
-            breadthPct >= 62.0 && eqChg >= 0.5 && netFlowMT >= -200.0 && buyQueues >= sellQueues ->
-                MarketRegimeKind.STRONG_BULLISH
-            breadthPct >= 48.0 && eqChg >= -0.25 && sellQueues <= buyQueues * 2 + 3 ->
-                MarketRegimeKind.MODERATE_BULLISH
-            breadthPct <= 35.0 || (eqChg <= -0.8 && sellQueues > buyQueues + 3) || netFlowMT <= -4000.0 ->
-                MarketRegimeKind.BEARISH_PRESSURE
-            else -> MarketRegimeKind.RANGE_CHOPPY
+        val kind = if (!hasBreadthData) {
+            when {
+                totChg >= 1.2 && effectiveEqChg >= 0.8 && sellQueues <= buyQueues * 2 + 3 ->
+                    MarketRegimeKind.STRONG_BULLISH
+                totChg >= 0.35 || effectiveEqChg >= 0.35 ->
+                    MarketRegimeKind.MODERATE_BULLISH
+                totChg <= -0.8 || effectiveEqChg <= -0.8 || (netFlowMT <= -5000.0 && totChg <= 0.1) ->
+                    MarketRegimeKind.BEARISH_PRESSURE
+                else -> MarketRegimeKind.RANGE_CHOPPY
+            }
+        } else {
+            when {
+                breadthPct >= 60.0 && effectiveEqChg >= 0.4 && netFlowMT >= -1500.0 && buyQueues >= sellQueues ->
+                    MarketRegimeKind.STRONG_BULLISH
+                (breadthPct >= 48.0 && effectiveEqChg >= -0.3 && sellQueues <= buyQueues * 2 + 5) ||
+                    (totChg >= 0.6 && breadthPct >= 42.0 && sellQueues <= buyQueues * 2 + 5) ->
+                    MarketRegimeKind.MODERATE_BULLISH
+                (breadthPct <= 35.0 && effectiveEqChg <= 0.15 && totChg <= 0.35) ||
+                    (effectiveEqChg <= -0.8 && sellQueues > buyQueues + 3) ||
+                    (netFlowMT <= -5000.0 && breadthPct < 50.0 && effectiveEqChg <= 0.2) ->
+                    MarketRegimeKind.BEARISH_PRESSURE
+                else -> MarketRegimeKind.RANGE_CHOPPY
+            }
+        }
+
+        val breadthSummaryFa = if (hasBreadthData) {
+            "${String.format("%.0f", breadthPct)}٪ مثبت"
+        } else {
+            "شاخص کل ${String.format("%+.1f", totChg)}٪"
         }
 
         val (adjBuy, minBull, note) = when (kind) {
             MarketRegimeKind.STRONG_BULLISH -> Triple(
                 2,
                 58,
-                "برتری قاطع خریداران در کلیت بازار (${String.format("%.0f", breadthPct)}٪ مثبت) — فضای مساعد برای شکست مقاومت‌ها"
+                "برتری قاطع خریداران در کلیت بازار ($breadthSummaryFa) — فضای مساعد برای شکست مقاومت‌ها"
             )
             MarketRegimeKind.MODERATE_BULLISH -> Triple(
                 0,
                 60,
-                "تعادل متمایل به تقاضا (${String.format("%.0f", breadthPct)}٪ مثبت) — اعتبار کامل سیگنال‌های منتخب"
+                "تعادل متمایل به تقاضا ($breadthSummaryFa) — اعتبار کامل سیگنال‌های منتخب"
             )
             MarketRegimeKind.RANGE_CHOPPY -> Triple(
                 -3,
                 63,
-                "بازار نوسانی و کم‌رمق (شاخص کل ${String.format("%+.1f", totChg)}٪) — اولویت با نمادهای دارای ورود پول واقعی"
+                "بازار نوسانی و گزینشی ($breadthSummaryFa • شاخص ${String.format("%+.1f", totChg)}٪) — اولویت با نمادهای دارای ورود پول واقعی"
             )
             MarketRegimeKind.BEARISH_PRESSURE -> Triple(
                 -7,
                 67,
-                "فشار عرضه در کلیت بازار (${String.format("%.0f", breadthPct)}٪ مثبت) — فیلتر سخت‌گیرانه برای جلوگیری از تله خرید"
+                "فشار عرضه در کلیت بازار ($breadthSummaryFa) — فیلتر سخت‌گیرانه برای جلوگیری از تله خرید"
             )
         }
         return MarketRegimeAssessment(
@@ -531,6 +577,158 @@ object SignalAndRadarEngine {
             signalGateNoteFa = note,
             scoreAdjustmentBuy = adjBuy,
             minBullScoreThreshold = minBull
+        )
+    }
+
+    fun evaluateMarketSentiment(
+        overview: MarketOverview,
+        snapshots: List<StockSnapshot>,
+        sourceTimestampLabel: String = "",
+        isFallbackSnapshot: Boolean = false
+    ): MarketSentimentSummary {
+        var snapRising = 0
+        var snapFalling = 0
+        var snapUnchanged = 0
+        var tradedCount = 0
+        var buyQueues = 0
+        var sellQueues = 0
+        var advancingValueRial = 0L
+        var decliningValueRial = 0L
+
+        val boardStats = LinkedHashMap<MarketBoard, IntArray>() // [total, rising, falling, unchanged]
+        snapshots.forEach { stock ->
+            val effChg = if (stock.lastChangePct != 0.0) stock.lastChangePct else stock.closingChangePct
+            val bucket = boardStats.getOrPut(stock.board) { IntArray(4) }
+            bucket[0]++
+            when {
+                effChg > 0.0 -> {
+                    snapRising++
+                    advancingValueRial += stock.valueRial
+                    bucket[1]++
+                }
+                effChg < 0.0 -> {
+                    snapFalling++
+                    decliningValueRial += stock.valueRial
+                    bucket[2]++
+                }
+                else -> {
+                    snapUnchanged++
+                    bucket[3]++
+                }
+            }
+            if (stock.volume > 0L || stock.tradeCount > 0 || stock.valueRial > 0L) tradedCount++
+            if (stock.isBuyQueue) buyQueues++
+            if (stock.isSellQueue) sellQueues++
+        }
+
+        val hasStockBreadth = (snapRising + snapFalling) > 0
+        val risingCount = if (hasStockBreadth) snapRising else overview.advancersCount.coerceAtLeast(0)
+        val fallingCount = if (hasStockBreadth) snapFalling else overview.declinersCount.coerceAtLeast(0)
+        val totalSymbols = maxOf(snapshots.size, risingCount + fallingCount)
+        val unchangedCount = if (snapshots.isNotEmpty()) {
+            snapUnchanged
+        } else {
+            (totalSymbols - risingCount - fallingCount).coerceAtLeast(0)
+        }
+
+        val activeMoverCount = risingCount + fallingCount
+        val breadthRatioPct = if (activeMoverCount > 0) {
+            (risingCount.toDouble() / activeMoverCount.toDouble()) * 100.0
+        } else {
+            50.0
+        }
+
+        val totalMoverValue = advancingValueRial + decliningValueRial
+        val valueSharePct = if (totalMoverValue > 0L) {
+            (advancingValueRial.toDouble() / totalMoverValue.toDouble()) * 100.0
+        } else {
+            breadthRatioPct
+        }
+
+        val netFlowRial = if (overview.netMarketIndividualFlowRial != 0L) {
+            overview.netMarketIndividualFlowRial
+        } else {
+            snapshots.sumOf { it.clientFlow.netIndividualMoneyRial }
+        }
+        val netFlowMT = netFlowRial / 10_000_000.0
+
+        val effIndexChg = when {
+            overview.equalWeightedChangePct != 0.0 -> overview.equalWeightedChangePct
+            overview.totalIndexChangePct != 0.0 -> overview.totalIndexChangePct
+            snapshots.isNotEmpty() -> snapshots.map {
+                if (it.lastChangePct != 0.0) it.lastChangePct else it.closingChangePct
+            }.average()
+            else -> 0.0
+        }
+
+        // Composite Sentiment Score (0..100): Breadth (45%) + Value Flow (20%) + Index Momentum (15%) + Queue Balance (10%) + Net Individual Flow (10%)
+        val breadthComp = (breadthRatioPct / 100.0) * 45.0
+        val valueComp = (valueSharePct / 100.0) * 20.0
+        val momentumComp = ((effIndexChg.coerceIn(-3.0, 3.0) + 3.0) / 6.0) * 15.0
+        val queueDenom = maxOf(8, buyQueues + sellQueues)
+        val queueNorm = ((buyQueues - sellQueues).toDouble() / queueDenom.toDouble()).coerceIn(-1.0, 1.0)
+        val queueComp = ((queueNorm + 1.0) / 2.0) * 10.0
+        val flowNorm = (netFlowMT / 5000.0).coerceIn(-1.0, 1.0)
+        val flowComp = ((flowNorm + 1.0) / 2.0) * 10.0
+
+        val score = if (activeMoverCount == 0 && totalMoverValue == 0L && effIndexChg == 0.0) {
+            50
+        } else {
+            (breadthComp + valueComp + momentumComp + queueComp + flowComp).roundToInt().coerceIn(2, 98)
+        }
+
+        val labelFa = when {
+            score >= 72 -> "طمع شدید / تقاضای فراگیر"
+            score >= 58 -> "صعودی و خوش‌بینانه"
+            score >= 43 -> "متعادل / نوسانی"
+            score >= 28 -> "احتیاط و فشار عرضه"
+            else -> "ترس شدید / برتری فروش"
+        }
+
+        val preferredOrder = listOf(
+            MarketBoard.BOURSE,
+            MarketBoard.FARABOURSE,
+            MarketBoard.ETF,
+            MarketBoard.PAYEH,
+            MarketBoard.COMMODITY_ENERGY,
+            MarketBoard.OPTIONS,
+            MarketBoard.OTHER
+        )
+        val breakdowns = preferredOrder.mapNotNull { board ->
+            val counts = boardStats[board] ?: return@mapNotNull null
+            if (counts[0] == 0) return@mapNotNull null
+            BoardSentimentBreakdown(
+                board = board,
+                totalCount = counts[0],
+                risingCount = counts[1],
+                fallingCount = counts[2],
+                unchangedCount = counts[3]
+            )
+        }
+
+        val resolvedTimestamp = sourceTimestampLabel.ifBlank {
+            listOf(overview.lastDateLabel, overview.lastUpdateTime)
+                .filter { it.isNotBlank() && it != "--:--" }
+                .joinToString(" • ")
+        }
+
+        return MarketSentimentSummary(
+            risingCount = risingCount,
+            fallingCount = fallingCount,
+            unchangedCount = unchangedCount,
+            totalSymbolsCount = totalSymbols,
+            tradedSymbolsCount = tradedCount,
+            buyQueueCount = buyQueues,
+            sellQueueCount = sellQueues,
+            advancingValueRial = advancingValueRial,
+            decliningValueRial = decliningValueRial,
+            netIndividualFlowRial = netFlowRial,
+            sentimentScore = score,
+            sentimentLabelFa = labelFa,
+            breadthRatioPct = breadthRatioPct,
+            boardBreakdowns = breakdowns,
+            sourceTimestampLabel = resolvedTimestamp,
+            isFallbackSnapshot = isFallbackSnapshot
         )
     }
 
@@ -589,13 +787,14 @@ object SignalAndRadarEngine {
 
         val grouped = snapshots.groupBy { it.sectorName.ifBlank { "بازار سهام" } }
         val unsortedStats = grouped.map { (sector, list) ->
+            val changes = list.map { if (it.lastChangePct != 0.0) it.lastChangePct else it.closingChangePct }
             SectorRotationStat(
                 sectorName = sector,
                 symbolCount = list.size,
-                bullishCount = list.count { it.lastChangePct > 0.0 },
+                bullishCount = changes.count { it > 0.0 },
                 netSmartMoneyRial = list.sumOf { it.clientFlow.netIndividualMoneyRial },
                 totalValueRial = list.sumOf { it.valueRial },
-                avgChangePct = list.map { it.lastChangePct }.average(),
+                avgChangePct = changes.average(),
                 avgBuyerPower = list.map { it.clientFlow.buyerPowerRatio }.average(),
                 rank = 0
             )

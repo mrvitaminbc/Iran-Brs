@@ -36,6 +36,7 @@ import com.example.model.MarketBoard
 import com.example.model.MarketNewsItem
 import com.example.model.MarketOverview
 import com.example.model.MarketRegimeAssessment
+import com.example.model.MarketSentimentSummary
 import com.example.model.OptionsMarketSummary
 import com.example.model.PortfolioHolding
 import com.example.model.PreNewsAnomaly
@@ -97,6 +98,71 @@ enum class SignalFilter(val titleFa: String) {
     STRONG_SELL("فروش قوی")
 }
 
+enum class MarketSortOption(val titleFa: String, val shortFa: String) {
+    VALUE_DESC("بیشترین ارزش معاملات", "ارزش معاملات"),
+    GAINERS_DESC("بیشترین افزایش قیمت روز", "بیشترین رشد"),
+    LOSERS_ASC("بیشترین کاهش قیمت روز", "بیشترین افت"),
+    CLOSING_GAINERS_DESC("بیشترین رشد قیمت پایانی", "رشد پایانی"),
+    VOLUME_DESC("بیشترین حجم معاملات", "حجم معاملات"),
+    VOLUME_RATIO_DESC("بیشترین جهش حجم", "جهش حجم"),
+    SMART_MONEY_DESC("بیشترین ورود پول هوشمند", "ورود پول"),
+    BUYER_POWER_DESC("بیشترین قدرت خریدار", "قدرت خریدار"),
+    SIGNAL_SCORE_DESC("بالاترین امتیاز سیگنال", "امتیاز سیگنال"),
+    PE_ASC("کمترین P/E (ارزنده‌ترین)", "کمترین P/E"),
+    SYMBOL_ASC("حروف الفبا (نماد)", "نام نماد")
+}
+
+object MarketSortHelper {
+    fun sortStocks(stocks: List<StockSnapshot>, option: MarketSortOption): List<StockSnapshot> = when (option) {
+        MarketSortOption.VALUE_DESC -> stocks.sortedByDescending { it.valueRial }
+        MarketSortOption.GAINERS_DESC -> stocks.sortedWith(
+            compareByDescending<StockSnapshot> { it.lastChangePct }
+                .thenByDescending { it.valueRial }
+        )
+        MarketSortOption.LOSERS_ASC -> stocks.sortedWith(
+            compareBy<StockSnapshot> { it.lastChangePct }
+                .thenByDescending { it.valueRial }
+        )
+        MarketSortOption.CLOSING_GAINERS_DESC -> stocks.sortedWith(
+            compareByDescending<StockSnapshot> { it.closingChangePct }
+                .thenByDescending { it.valueRial }
+        )
+        MarketSortOption.VOLUME_DESC -> stocks.sortedWith(
+            compareByDescending<StockSnapshot> { it.volume }
+                .thenByDescending { it.valueRial }
+        )
+        MarketSortOption.VOLUME_RATIO_DESC -> stocks.sortedWith(
+            compareByDescending<StockSnapshot> {
+                if (it.avgVolume30 > 0L) it.volumeToAvg30Ratio else it.volumeToBaseRatio
+            }.thenByDescending { it.valueRial }
+        )
+        MarketSortOption.SMART_MONEY_DESC -> stocks.sortedWith(
+            compareByDescending<StockSnapshot> { it.clientFlow.netIndividualMoneyRial }
+                .thenByDescending { it.clientFlow.buyerPowerRatio }
+        )
+        MarketSortOption.BUYER_POWER_DESC -> stocks.sortedWith(
+            compareByDescending<StockSnapshot> { it.clientFlow.buyerPowerRatio }
+                .thenByDescending { it.clientFlow.netIndividualMoneyRial }
+        )
+        MarketSortOption.SIGNAL_SCORE_DESC -> stocks.sortedWith(
+            compareByDescending<StockSnapshot> { it.signal.score }
+                .thenByDescending { it.valueRial }
+        )
+        MarketSortOption.PE_ASC -> stocks.sortedWith(
+            compareBy<StockSnapshot> { it.computedPe?.takeIf { pe -> pe > 0.0 } ?: Double.MAX_VALUE }
+                .thenByDescending { it.valueRial }
+        )
+        MarketSortOption.SYMBOL_ASC -> stocks.sortedBy { it.symbol }
+    }
+}
+
+private data class MarketQueryParams(
+    val query: String,
+    val filter: MarketFilter,
+    val sector: String?,
+    val sort: MarketSortOption
+)
+
 sealed interface MarketUiState {
     data object Loading : MarketUiState
     data class Ready(
@@ -112,6 +178,7 @@ sealed interface MarketUiState {
         val lastRefreshedMillis: Long,
         val isDeltaUpdate: Boolean = false,
         val marketRegime: MarketRegimeAssessment? = null,
+        val marketSentiment: MarketSentimentSummary? = null,
         val liveConnectionWarning: String? = null
     ) : MarketUiState
     data class Error(val message: String) : MarketUiState
@@ -181,6 +248,9 @@ class MarketViewModel(
     private val _selectedSector = MutableStateFlow<String?>(null)
     val selectedSector: StateFlow<String?> = _selectedSector.asStateFlow()
 
+    private val _marketSort = MutableStateFlow(MarketSortOption.VALUE_DESC)
+    val marketSort: StateFlow<MarketSortOption> = _marketSort.asStateFlow()
+
     private val _signalFilter = MutableStateFlow(SignalFilter.ALL)
     val signalFilter: StateFlow<SignalFilter> = _signalFilter.asStateFlow()
 
@@ -192,6 +262,9 @@ class MarketViewModel(
 
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    private val _isRefreshingSentiment = MutableStateFlow(false)
+    val isRefreshingSentiment: StateFlow<Boolean> = _isRefreshingSentiment.asStateFlow()
 
     private val _remoteSearchResults = MutableStateFlow<List<StockSnapshot>>(emptyList())
     private var searchJob: Job? = null
@@ -353,22 +426,31 @@ class MarketViewModel(
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val filteredStocks: StateFlow<List<StockSnapshot>> = combine(
-        _marketState,
+    private val queryParamsFlow: Flow<MarketQueryParams> = combine(
         _searchQuery,
         _marketFilter,
         _selectedSector,
+        _marketSort
+    ) { q, filter, sectorFilter, sortOption ->
+        MarketQueryParams(q, filter, sectorFilter, sortOption)
+    }
+
+    val filteredStocks: StateFlow<List<StockSnapshot>> = combine(
+        _marketState,
+        queryParamsFlow,
         _remoteSearchResults
-    ) { state, query, filter, sectorFilter, remoteHits ->
+    ) { state, params, remoteHits ->
         if (state !is MarketUiState.Ready) return@combine emptyList()
-        val q = query.trim()
+        val q = params.query.trim()
+        val filter = params.filter
+        val sectorFilter = params.sector
         val combinedList = if (q.length >= 2 && remoteHits.isNotEmpty()) {
             val existingIds = state.stocks.mapTo(HashSet()) { it.insCode }
             state.stocks + remoteHits.filter { it.insCode !in existingIds }
         } else {
             state.stocks
         }
-        combinedList.filter { stock ->
+        val filtered = combinedList.filter { stock ->
             val matchesQuery = q.isEmpty() ||
                 stock.symbol.contains(q, ignoreCase = true) ||
                 stock.name.contains(q, ignoreCase = true) ||
@@ -393,6 +475,7 @@ class MarketViewModel(
             }
             matchesQuery && matchesSector && matchesFilter
         }
+        MarketSortHelper.sortStocks(filtered, params.sort)
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -459,7 +542,12 @@ class MarketViewModel(
                 repository.updateCustomApiConfig(initialApiCfg)
             }
             val cached = runCatching { repository.loadCachedMarketBundle() }.getOrNull()
-            if (cached != null && _marketState.value !is MarketUiState.Ready) {
+            val isFullCached = cached != null && MarketRepository.isFullMarketCacheReady(
+                cached.stocks,
+                cached.overview.advancersCount,
+                cached.overview.declinersCount
+            )
+            if (cached != null && isFullCached && _marketState.value !is MarketUiState.Ready) {
                 _marketState.value = MarketUiState.Ready(
                     overview = cached.overview,
                     stocks = cached.stocks,
@@ -467,12 +555,13 @@ class MarketViewModel(
                     sourceMode = cached.sourceMode,
                     lastRefreshedMillis = System.currentTimeMillis(),
                     isDeltaUpdate = false,
-                    marketRegime = cached.marketRegime
+                    marketRegime = cached.marketRegime,
+                    marketSentiment = cached.marketSentiment
                 )
                 WidgetSnapshotStore.save(appContext, cached.overview, cached.stocks, watchlistCodes.value)
                 MarketSummaryWidgetProvider.requestUpdateAll(appContext)
             }
-            refreshMarket(showLoadingOnEmpty = cached == null)
+            refreshMarket(showLoadingOnEmpty = !isFullCached)
         }
         startAutoRefreshLoop()
     }
@@ -520,6 +609,7 @@ class MarketViewModel(
                     lastRefreshedMillis = System.currentTimeMillis(),
                     isDeltaUpdate = bundle.isDeltaUpdate,
                     marketRegime = bundle.marketRegime,
+                    marketSentiment = bundle.marketSentiment,
                     liveConnectionWarning = null
                 )
                 WidgetSnapshotStore.save(appContext, bundle.overview, bundle.stocks, watchlistCodes.value)
@@ -540,10 +630,57 @@ class MarketViewModel(
                 if (cur is MarketUiState.Ready) {
                     _marketState.value = cur.copy(liveConnectionWarning = errMsg)
                 } else {
-                    _marketState.value = MarketUiState.Error(errMsg)
+                    val cached = runCatching { repository.loadCachedMarketBundle() }.getOrNull()
+                    if (cached != null) {
+                        _marketState.value = MarketUiState.Ready(
+                            overview = cached.overview,
+                            stocks = cached.stocks,
+                            sectors = cached.sectors,
+                            sourceMode = cached.sourceMode,
+                            lastRefreshedMillis = System.currentTimeMillis(),
+                            isDeltaUpdate = false,
+                            marketRegime = cached.marketRegime,
+                            marketSentiment = cached.marketSentiment,
+                            liveConnectionWarning = errMsg
+                        )
+                    } else {
+                        _marketState.value = MarketUiState.Error(errMsg)
+                    }
                 }
             } finally {
                 _isRefreshing.value = false
+            }
+        }
+    }
+
+    fun refreshMarketSentiment() {
+        val current = _marketState.value as? MarketUiState.Ready
+        if (current == null) {
+            refreshMarket(showLoadingOnEmpty = true)
+            return
+        }
+        viewModelScope.launch {
+            _isRefreshingSentiment.value = true
+            try {
+                val res = repository.fetchLiveMarketSentimentSnapshot(
+                    existingStocks = current.stocks,
+                    existingOverview = current.overview,
+                    useSandbox = _useSandboxMode.value
+                )
+                val latestState = (_marketState.value as? MarketUiState.Ready) ?: current
+                _marketState.value = latestState.copy(
+                    overview = res.overview,
+                    stocks = res.updatedStocks,
+                    marketRegime = res.marketRegime,
+                    marketSentiment = res.sentiment,
+                    lastRefreshedMillis = System.currentTimeMillis()
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep existing sentiment snapshot silently on transient network errors
+            } finally {
+                _isRefreshingSentiment.value = false
             }
         }
     }
@@ -584,8 +721,11 @@ class MarketViewModel(
 
     fun retryLiveConnection() {
         _useSandboxMode.value = false
-        _marketState.value = MarketUiState.Loading
-        refreshMarket(showLoadingOnEmpty = true)
+        val hasReadyData = _marketState.value is MarketUiState.Ready
+        if (!hasReadyData) {
+            _marketState.value = MarketUiState.Loading
+        }
+        refreshMarket(showLoadingOnEmpty = !hasReadyData)
     }
 
     fun updateSearchQuery(q: String) {
@@ -624,6 +764,10 @@ class MarketViewModel(
 
     fun selectSectorFilter(sectorName: String?) {
         _selectedSector.value = if (_selectedSector.value == sectorName) null else sectorName
+    }
+
+    fun selectMarketSort(sort: MarketSortOption) {
+        _marketSort.value = sort
     }
 
     fun selectSignalFilter(filter: SignalFilter) {

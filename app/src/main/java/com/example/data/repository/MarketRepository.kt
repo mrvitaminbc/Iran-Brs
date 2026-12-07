@@ -28,6 +28,7 @@ import com.example.model.MarketBoard
 import com.example.model.MarketNewsItem
 import com.example.model.MarketOverview
 import com.example.model.MarketRegimeAssessment
+import com.example.model.MarketSentimentSummary
 import com.example.model.MultiDayFlowSummary
 import com.example.model.NewsSourceKind
 import com.example.model.OptionContractItem
@@ -72,7 +73,8 @@ data class MarketFeedBundle(
     val blockTrades: List<BlockTradeItem> = emptyList(),
     val sourceMode: DataSourceMode,
     val isDeltaUpdate: Boolean = false,
-    val marketRegime: MarketRegimeAssessment? = null
+    val marketRegime: MarketRegimeAssessment? = null,
+    val marketSentiment: MarketSentimentSummary? = null
 )
 
 private data class FlagshipMeta(
@@ -114,6 +116,151 @@ class MarketRepository(
     private var lastAuxFetchMillis: Long = 0L
     @Volatile
     private var latestMarketRegime: MarketRegimeAssessment? = null
+
+    companion object {
+        fun isActiveRawItem(item: RawMarketItem): Boolean =
+            item.volume > 0L || item.tradeCount > 0 || item.valueRial > 0L
+
+        fun hasEffectivePriceChange(item: RawMarketItem): Boolean =
+            item.yesterdayPrice > 0L &&
+                ((item.lastPrice > 0L && item.lastPrice != item.yesterdayPrice) ||
+                    (item.closingPrice > 0L && item.closingPrice != item.yesterdayPrice))
+
+        fun hasClientFlowActivity(flow: ClientTypeFlow?): Boolean =
+            flow != null && (
+                flow.buyIndividualVolume > 0L ||
+                    flow.sellIndividualVolume > 0L ||
+                    flow.buyLegalVolume > 0L ||
+                    flow.sellLegalVolume > 0L ||
+                    flow.buyIndividualValue > 0L ||
+                    flow.sellIndividualValue > 0L
+                )
+
+        fun hasEffectivePriceChangesPayload(items: List<RawMarketItem>): Boolean {
+            if (items.size < 40) return false
+            val changedCount = items.count { hasEffectivePriceChange(it) }
+            val minChanged = maxOf(25, items.size / 12).coerceAtMost(120)
+            return changedCount >= minChanged
+        }
+
+        fun isZeroResetMarketPayload(items: List<RawMarketItem>): Boolean {
+            if (items.isEmpty()) return true
+            val activeCount = items.count { isActiveRawItem(it) }
+            val minRequired = if (items.size <= 30) {
+                minOf(8, items.size)
+            } else {
+                maxOf(15, items.size / 10).coerceAtMost(80)
+            }
+            return activeCount < minRequired
+        }
+
+        fun isZeroResetStocks(stocks: List<StockSnapshot>): Boolean {
+            if (stocks.isEmpty()) return true
+            val activeCount = stocks.count { it.volume > 0L || it.tradeCount > 0 || it.valueRial > 0L }
+            val minRequired = if (stocks.size <= 30) {
+                minOf(8, stocks.size)
+            } else {
+                maxOf(15, stocks.size / 10).coerceAtMost(80)
+            }
+            return activeCount < minRequired
+        }
+
+        fun isFullMarketCacheReady(
+            stocks: List<StockSnapshot>,
+            advancersCount: Int,
+            declinersCount: Int
+        ): Boolean {
+            if (stocks.size < 60) return false
+            if (advancersCount + declinersCount < 25) return false
+            return !isZeroResetStocks(stocks) && stocks.any { it.clientFlow.netIndividualMoneyRial != 0L }
+        }
+
+        /**
+         * Never discard full-market breadth rows when Stage-8 rescues 20 flagship stocks,
+         * while still keeping valid-price rows intact.
+         */
+        fun resolveEffectiveRawItems(
+            rawItems: List<RawMarketItem>,
+            flows: Map<String, ClientTypeFlow>
+        ): List<RawMarketItem> {
+            val validPriced = rawItems.filter { it.lastPrice > 0L || it.closingPrice > 0L || it.yesterdayPrice > 0L }
+            if (validPriced.isEmpty()) return emptyList()
+            // Preserve all symbols whenever we have a real market roster (>= 40 valid items) or flow activity
+            val meaningfulCount = validPriced.count {
+                isActiveRawItem(it) || hasEffectivePriceChange(it) || hasClientFlowActivity(flows[it.insCode])
+            }
+            return if (validPriced.size >= 40 || meaningfulCount >= 40) {
+                validPriced
+            } else {
+                validPriced
+            }
+        }
+
+        fun shouldPersistMarketSnapshot(
+            finalStocks: List<StockSnapshot>,
+            advancers: Int,
+            decliners: Int,
+            existingCachedSnapshotCount: Int
+        ): Boolean {
+            if (finalStocks.isEmpty() || (advancers + decliners) < 5) return false
+            val activeCount = finalStocks.count { it.volume > 0L || it.tradeCount > 0 || it.valueRial > 0L }
+            if (existingCachedSnapshotCount >= 60) {
+                // Never overwrite a full-market cache with a partial rescue
+                return finalStocks.size >= 60 && activeCount >= 40 && (advancers + decliners) >= 25
+            }
+            if (existingCachedSnapshotCount > 0 && (advancers + decliners) < 25) {
+                return false
+            }
+            // Existing cache is empty or shrunk: allow saving full market or broad (>= 25 changed) multi-stock recovery
+            val changedCount = finalStocks.count {
+                val pct = if (it.lastChangePct != 0.0) it.lastChangePct else it.closingChangePct
+                pct != 0.0
+            }
+            return (!isZeroResetStocks(finalStocks) && (advancers + decliners >= 25 || existingCachedSnapshotCount == 0)) ||
+                (finalStocks.size >= 80 && changedCount >= 25)
+        }
+
+        fun enrichClientFlowValues(flow: ClientTypeFlow, raw: RawMarketItem): ClientTypeFlow =
+            enrichClientFlowValues(
+                flow = flow,
+                volume = raw.volume,
+                valueRial = raw.valueRial,
+                closingPrice = raw.closingPrice,
+                lastPrice = raw.lastPrice,
+                yesterdayPrice = raw.yesterdayPrice
+            )
+
+        fun enrichClientFlowValues(
+            flow: ClientTypeFlow,
+            volume: Long,
+            valueRial: Long,
+            closingPrice: Long,
+            lastPrice: Long,
+            yesterdayPrice: Long
+        ): ClientTypeFlow {
+            val hasVolumes = flow.buyIndividualVolume > 0L ||
+                flow.sellIndividualVolume > 0L ||
+                flow.buyLegalVolume > 0L ||
+                flow.sellLegalVolume > 0L
+            if (!hasVolumes) return flow
+
+            val avgPrice = when {
+                volume > 0L && valueRial > 0L -> valueRial.toDouble() / volume.toDouble()
+                closingPrice > 0L -> closingPrice.toDouble()
+                lastPrice > 0L -> lastPrice.toDouble()
+                yesterdayPrice > 0L -> yesterdayPrice.toDouble()
+                else -> 0.0
+            }
+            if (avgPrice <= 0.0) return flow
+
+            return flow.copy(
+                buyIndividualValue = if (flow.buyIndividualValue > 0L) flow.buyIndividualValue else (flow.buyIndividualVolume * avgPrice).toLong(),
+                buyLegalValue = if (flow.buyLegalValue > 0L) flow.buyLegalValue else (flow.buyLegalVolume * avgPrice).toLong(),
+                sellIndividualValue = if (flow.sellIndividualValue > 0L) flow.sellIndividualValue else (flow.sellIndividualVolume * avgPrice).toLong(),
+                sellLegalValue = if (flow.sellLegalValue > 0L) flow.sellLegalValue else (flow.sellLegalVolume * avgPrice).toLong()
+            )
+        }
+    }
 
     fun updateCustomApiConfig(config: CustomApiConfig) {
         if (config != activeCustomApiConfig) {
@@ -272,13 +419,26 @@ class MarketRepository(
         val cachedOverview = dao.getCachedMarketOverview() ?: return@withContext null
         if (cachedStocks.isEmpty()) return@withContext null
 
+        val sessionStatus = MarketClock.currentStatus()
+        val savedStamp = listOf(cachedOverview.lastDateLabel, cachedOverview.lastUpdateTime)
+            .filter { it.isNotBlank() && it != "--:--" }
+            .joinToString(" • ")
+
         val snapshots = cachedStocks.map { e ->
             val board = runCatching { MarketBoard.valueOf(e.boardName) }.getOrDefault(MarketBoard.BOURSE)
             val sigType = runCatching { SignalType.valueOf(e.signalTypeName) }.getOrDefault(SignalType.NEUTRAL)
             val flow = ClientTypeFlow(
                 buyIndividualValue = if (e.netIndividualMoneyRial >= 0L) e.netIndividualMoneyRial else 0L,
-                sellIndividualValue = if (e.netIndividualMoneyRial < 0L) -e.netIndividualMoneyRial else 0L
+                sellIndividualValue = if (e.netIndividualMoneyRial < 0L) -e.netIndividualMoneyRial else 0L,
+                cachedBuyerPowerRatio = e.buyerPowerRatio.takeIf { it > 0.0 },
+                cachedBuyerPerCapitaRial = e.buyerPerCapitaRial.takeIf { it >= 0.0 },
+                cachedSellerPerCapitaRial = e.sellerPerCapitaRial.takeIf { it >= 0.0 }
             )
+            val reasonText = if (!sessionStatus.phase.shouldAutoPoll) {
+                if (savedStamp.isNotBlank()) "آخرین داده ثبت‌شده معاملات ($savedStamp)" else "آخرین داده ثبت‌شده روز معاملاتی"
+            } else {
+                "نمایش فوری از حافظه محلی • در حال بروزرسانی لحظه‌ای..."
+            }
             StockSnapshot(
                 insCode = e.insCode,
                 isin = e.isin,
@@ -315,7 +475,7 @@ class MarketRepository(
                     target1 = (e.lastPrice * 1.07).toLong(),
                     target2 = (e.lastPrice * 1.14).toLong(),
                     riskRewardRatio = 1.5,
-                    reasons = listOf("نمایش فوری از حافظه محلی در حال بروزرسانی لحظه‌ای..."),
+                    reasons = listOf(reasonText),
                     convictionGrade = e.convictionGrade
                 ),
                 pumpScore = e.pumpScore,
@@ -326,6 +486,33 @@ class MarketRepository(
             )
         }
         val (sectorEnriched, sectorStats) = SignalAndRadarEngine.applySectorRotationEnrichment(snapshots)
+        val cleanStateTitle = cachedOverview.marketStateTitle
+            .replace(" (حافظه فوری)", "")
+            .replace(" • آخرین روز معاملاتی", "")
+            .trim()
+            .ifBlank { "بورس تهران" }
+        val formattedStateTitle = if (!sessionStatus.phase.shouldAutoPoll) {
+            "$cleanStateTitle • آخرین روز معاملاتی"
+        } else {
+            "$cleanStateTitle (حافظه فوری)"
+        }
+        val recomputeBreadth = (cachedOverview.advancersCount == 0 && cachedOverview.declinersCount == 0) ||
+            (cachedOverview.advancersCount + cachedOverview.declinersCount < 25 && sectorEnriched.size >= 60)
+        val recomputedAdv = if (recomputeBreadth) {
+            sectorEnriched.count { (if (it.lastChangePct != 0.0) it.lastChangePct else it.closingChangePct) > 0.0 }
+        } else {
+            cachedOverview.advancersCount
+        }
+        val recomputedDec = if (recomputeBreadth) {
+            sectorEnriched.count { (if (it.lastChangePct != 0.0) it.lastChangePct else it.closingChangePct) < 0.0 }
+        } else {
+            cachedOverview.declinersCount
+        }
+        val recomputedNetFlow = if (cachedOverview.netMarketIndividualFlowRial == 0L) {
+            sectorEnriched.sumOf { it.clientFlow.netIndividualMoneyRial }
+        } else {
+            cachedOverview.netMarketIndividualFlowRial
+        }
         val cachedOverviewObj = MarketOverview(
             totalIndex = cachedOverview.totalIndex,
             totalIndexChange = cachedOverview.totalIndexChange,
@@ -336,22 +523,28 @@ class MarketRepository(
             totalTrades = cachedOverview.totalTrades,
             totalVolume = cachedOverview.totalVolume,
             totalValueRial = cachedOverview.totalValueRial,
-            marketStateTitle = "${cachedOverview.marketStateTitle} (حافظه فوری)",
+            marketStateTitle = formattedStateTitle,
             lastUpdateTime = cachedOverview.lastUpdateTime,
             lastDateLabel = cachedOverview.lastDateLabel,
-            advancersCount = cachedOverview.advancersCount,
-            declinersCount = cachedOverview.declinersCount,
-            netMarketIndividualFlowRial = cachedOverview.netMarketIndividualFlowRial
+            advancersCount = recomputedAdv,
+            declinersCount = recomputedDec,
+            netMarketIndividualFlowRial = recomputedNetFlow
         )
         val regime = SignalAndRadarEngine.evaluateMarketRegime(cachedOverviewObj, sectorEnriched)
         latestMarketRegime = regime
+        val sentiment = SignalAndRadarEngine.evaluateMarketSentiment(
+            overview = cachedOverviewObj,
+            snapshots = sectorEnriched,
+            isFallbackSnapshot = !sessionStatus.phase.shouldAutoPoll
+        )
         MarketFeedBundle(
             overview = cachedOverviewObj,
             stocks = sectorEnriched,
             sectors = sectorStats,
-            sourceMode = DataSourceMode.LIVE_TSETMC,
+            sourceMode = if (activeCustomApiConfig.isCustomActive) DataSourceMode.CUSTOM_API else DataSourceMode.LIVE_TSETMC,
             isDeltaUpdate = false,
-            marketRegime = regime
+            marketRegime = regime,
+            marketSentiment = sentiment
         )
     }
 
@@ -486,28 +679,143 @@ class MarketRepository(
             cacheDao?.getRecentFlowHistory(minFlowDateInt)?.groupBy { it.insCode }.orEmpty()
         }.getOrDefault(emptyMap())
 
-        val (rawItems, flows, overview, wasDelta) = fetchLiveFromTsetmcCdn(cachedMap)
-        val sortedValues = rawItems.map { it.valueRial.toDouble() }.filter { it > 0.0 }.sorted()
+        val cachedSnapshotCount = runCatching { cacheDao?.getCachedMarketSnapshotCount() ?: 0 }.getOrDefault(0)
+        val cachedBundleProbe = if (cachedSnapshotCount >= 60) {
+            runCatching { loadCachedMarketBundle() }.getOrNull()?.takeIf {
+                isFullMarketCacheReady(it.stocks, it.overview.advancersCount, it.overview.declinersCount)
+            }
+        } else null
+
+        val (rawItems, flows, overview, wasDelta) = fetchLiveFromTsetmcCdn(
+            cachedInfoMap = cachedMap,
+            hasHealthyFullMarketCache = cachedBundleProbe != null
+        )
+
+        // If TSETMC returned an overnight/holiday zero-reset table without broad price changes,
+        // preserve the last real FULL-MARKET trading day snapshot & breadth from Room cache
+        // (even if GetClientTypeAll still contains flows!) instead of collapsing breadth to 12/3.
+        val flowsHaveMarketWideData = flows.count { hasClientFlowActivity(it.value) } >= 30
+        if (isZeroResetMarketPayload(rawItems) && !hasEffectivePriceChangesPayload(rawItems) && cachedBundleProbe != null) {
+            val cachedBundle = cachedBundleProbe
+            val flowUpdatedStocks = if (flowsHaveMarketWideData) {
+                cachedBundle.stocks.map { stock ->
+                    val freshRawFlow = flows[stock.insCode]
+                    if (freshRawFlow != null && hasClientFlowActivity(freshRawFlow)) {
+                        val enrichedFlow = enrichClientFlowValues(
+                            flow = freshRawFlow,
+                            volume = stock.volume,
+                            valueRial = stock.valueRial,
+                            closingPrice = stock.closingPrice,
+                            lastPrice = stock.lastPrice,
+                            yesterdayPrice = stock.yesterdayPrice
+                        )
+                        stock.copy(clientFlow = enrichedFlow)
+                    } else {
+                        stock
+                    }
+                }
+            } else {
+                cachedBundle.stocks
+            }
+            val rawNews = runCatching { fetchMarketRawNews(forceRefresh = refreshCounter == 1) }.getOrDefault(emptyList())
+            val (_, macroTickers, optionContracts, _) = runCatching {
+                fetchAuxMarketStreams(forceRefresh = refreshCounter == 1)
+            }.getOrDefault(AuxStreamResult(emptyMap(), cachedMacroTickers, cachedOptions, emptyList()))
+            val newsItems = MarketNewsParser.enrichAndMatchNews(rawNews, flowUpdatedStocks)
+            val preNewsAnomalies = SignalAndRadarEngine.detectPreNewsAnomalies(flowUpdatedStocks, newsItems)
+            val mergedOptions = mergeOptionsFromStocks(optionContracts, flowUpdatedStocks)
+            val optionsSummary = OptionsAndEtfAnalyzer.summarizeOptions(mergedOptions)
+            val updatedNetFlow = if (flowsHaveMarketWideData) {
+                flowUpdatedStocks.sumOf { it.clientFlow.netIndividualMoneyRial }
+            } else {
+                cachedBundle.overview.netMarketIndividualFlowRial
+            }
+            val preservedOverview = if (overview.totalIndex > 0.0) {
+                cachedBundle.overview.copy(
+                    totalIndex = overview.totalIndex,
+                    totalIndexChange = if (overview.totalIndexChange != 0.0 || overview.totalIndex != cachedBundle.overview.totalIndex) {
+                        overview.totalIndexChange
+                    } else cachedBundle.overview.totalIndexChange,
+                    totalIndexChangePct = if (overview.totalIndexChangePct != 0.0 || overview.totalIndex != cachedBundle.overview.totalIndex) {
+                        overview.totalIndexChangePct
+                    } else cachedBundle.overview.totalIndexChangePct,
+                    equalWeightedIndex = if (overview.equalWeightedIndex > 0.0) overview.equalWeightedIndex else cachedBundle.overview.equalWeightedIndex,
+                    equalWeightedChange = if (overview.equalWeightedIndex > 0.0 && (overview.equalWeightedChange != 0.0 || overview.equalWeightedIndex != cachedBundle.overview.equalWeightedIndex)) {
+                        overview.equalWeightedChange
+                    } else cachedBundle.overview.equalWeightedChange,
+                    equalWeightedChangePct = if (overview.equalWeightedIndex > 0.0 && (overview.equalWeightedChangePct != 0.0 || overview.equalWeightedIndex != cachedBundle.overview.equalWeightedIndex)) {
+                        overview.equalWeightedChangePct
+                    } else cachedBundle.overview.equalWeightedChangePct,
+                    netMarketIndividualFlowRial = updatedNetFlow
+                )
+            } else {
+                cachedBundle.overview.copy(netMarketIndividualFlowRial = updatedNetFlow)
+            }
+            val refreshedRegime = SignalAndRadarEngine.evaluateMarketRegime(preservedOverview, flowUpdatedStocks)
+            latestMarketRegime = refreshedRegime
+            val refreshedSentiment = SignalAndRadarEngine.evaluateMarketSentiment(
+                overview = preservedOverview,
+                snapshots = flowUpdatedStocks,
+                isFallbackSnapshot = true
+            )
+            return@withContext cachedBundle.copy(
+                overview = preservedOverview,
+                stocks = flowUpdatedStocks,
+                news = newsItems,
+                preNewsAnomalies = preNewsAnomalies,
+                macroTickers = macroTickers,
+                optionsSummary = optionsSummary,
+                marketRegime = refreshedRegime,
+                marketSentiment = refreshedSentiment
+            )
+        }
+
+        val effectiveRawItems = resolveEffectiveRawItems(rawItems, flows)
+
+        val sortedValues = effectiveRawItems.map { it.valueRial.toDouble() }.filter { it > 0.0 }.sorted()
         val medianValueRial = if (sortedValues.isNotEmpty()) sortedValues[sortedValues.size / 2] else 20_000_000_000.0
         val nowMillis = System.currentTimeMillis()
 
-        val baseSnapshots = rawItems
+        val baseSnapshots = effectiveRawItems
             .asSequence()
             .filter { it.lastPrice > 0L || it.closingPrice > 0L || it.yesterdayPrice > 0L }
             .map { raw ->
                 val effectiveLast = if (raw.lastPrice > 0L) raw.lastPrice else raw.yesterdayPrice
                 val effectiveClosing = if (raw.closingPrice > 0L) raw.closingPrice else effectiveLast
+                val rawFlow = flows[raw.insCode] ?: ClientTypeFlow()
+                val flowDerivedVol = maxOf(
+                    rawFlow.buyIndividualVolume + rawFlow.buyLegalVolume,
+                    rawFlow.sellIndividualVolume + rawFlow.sellLegalVolume
+                )
+                val resolvedVol = when {
+                    raw.volume > 0L -> raw.volume
+                    flowDerivedVol > 0L && (hasEffectivePriceChange(raw) || flowsHaveMarketWideData) -> flowDerivedVol
+                    else -> 0L
+                }
+                val resolvedVal = when {
+                    raw.valueRial > 0L -> raw.valueRial
+                    resolvedVol > 0L && effectiveClosing > 0L -> resolvedVol * effectiveClosing
+                    else -> 0L
+                }
+                val resolvedTrades = when {
+                    raw.tradeCount > 0 -> raw.tradeCount
+                    flowDerivedVol > 0L -> (rawFlow.buyIndividualCount + rawFlow.buyLegalCount).coerceAtLeast(1)
+                    else -> 0
+                }
                 val cached = cachedMap[raw.insCode]
                 val enrichedRaw = raw.copy(
                     lastPrice = effectiveLast,
                     closingPrice = effectiveClosing,
+                    volume = resolvedVol,
+                    valueRial = resolvedVal,
+                    tradeCount = resolvedTrades,
                     eps = raw.eps ?: cached?.eps,
                     sectorPe = raw.sectorPe ?: cached?.sectorPe,
                     totalShares = if (raw.totalShares > 0L) raw.totalShares else cached?.totalShares ?: 0L,
                     baseVolume = if (raw.baseVolume > 0L) raw.baseVolume else cached?.baseVolume ?: 0L
                 )
 
-                val flow = flows[raw.insCode] ?: ClientTypeFlow()
+                val flow = enrichClientFlowValues(rawFlow, enrichedRaw)
                 val multiDaySummary = recentFlowMap[raw.insCode]?.let { buildMultiDaySummaryFromHistory(it) }
                 val spark = updateSparkline(
                     raw.insCode,
@@ -556,11 +864,37 @@ class MarketRepository(
         val etfEnriched = OptionsAndEtfAnalyzer.applyEtfNavEnrichment(newsEnrichedStocks, etfNavs)
         val macroEnriched = SignalAndRadarEngine.applyMacroBetaEnrichment(etfEnriched, macroTickers)
 
-        val advancers = macroEnriched.count { it.lastChangePct > 0.0 }
-        val decliners = macroEnriched.count { it.lastChangePct < 0.0 }
+        val advancers = macroEnriched.count {
+            (if (it.lastChangePct != 0.0) it.lastChangePct else it.closingChangePct) > 0.0
+        }
+        val decliners = macroEnriched.count {
+            (if (it.lastChangePct != 0.0) it.lastChangePct else it.closingChangePct) < 0.0
+        }
         val netMarketFlow = macroEnriched.sumOf { it.clientFlow.netIndividualMoneyRial }
 
+        val existingOverview = runCatching { cacheDao?.getCachedMarketOverview() }.getOrNull()
+        val preservedTotalIdx = if (overview.totalIndex > 0.0) overview.totalIndex else existingOverview?.totalIndex ?: 0.0
+        val preservedTotalChg = if (overview.totalIndex > 0.0 && (overview.totalIndexChange != 0.0 || overview.totalIndex != existingOverview?.totalIndex)) {
+            overview.totalIndexChange
+        } else existingOverview?.totalIndexChange ?: 0.0
+        val preservedTotalPct = if (overview.totalIndex > 0.0 && (overview.totalIndexChangePct != 0.0 || overview.totalIndex != existingOverview?.totalIndex)) {
+            overview.totalIndexChangePct
+        } else existingOverview?.totalIndexChangePct ?: 0.0
+        val preservedEqIdx = if (overview.equalWeightedIndex > 0.0) overview.equalWeightedIndex else existingOverview?.equalWeightedIndex ?: 0.0
+        val preservedEqChg = if (overview.equalWeightedIndex > 0.0 && (overview.equalWeightedChange != 0.0 || overview.equalWeightedIndex != existingOverview?.equalWeightedIndex)) {
+            overview.equalWeightedChange
+        } else existingOverview?.equalWeightedChange ?: 0.0
+        val preservedEqPct = if (overview.equalWeightedIndex > 0.0 && (overview.equalWeightedChangePct != 0.0 || overview.equalWeightedIndex != existingOverview?.equalWeightedIndex)) {
+            overview.equalWeightedChangePct
+        } else existingOverview?.equalWeightedChangePct ?: 0.0
+
         val enrichedOverview = overview.copy(
+            totalIndex = preservedTotalIdx,
+            totalIndexChange = preservedTotalChg,
+            totalIndexChangePct = preservedTotalPct,
+            equalWeightedIndex = preservedEqIdx,
+            equalWeightedChange = preservedEqChg,
+            equalWeightedChangePct = preservedEqPct,
             advancersCount = advancers,
             declinersCount = decliners,
             netMarketIndividualFlowRial = netMarketFlow
@@ -571,12 +905,20 @@ class MarketRepository(
         val preNewsAnomalies = SignalAndRadarEngine.detectPreNewsAnomalies(finalStocks, newsItems)
         val mergedOptionContracts = mergeOptionsFromStocks(optionContracts, finalStocks)
         val optionsSummary = OptionsAndEtfAnalyzer.summarizeOptions(mergedOptionContracts)
-        val blockTrades = ProMarketFeedParser.extractBlockTrades(rawItems, wholesaleItems)
+        val blockTrades = ProMarketFeedParser.extractBlockTrades(effectiveRawItems, wholesaleItems)
 
-        // Persist static fundamentals, daily flow history, and latest snapshot cache for instant startup
+        val existingSnapshotCount = runCatching { cacheDao?.getCachedMarketSnapshotCount() ?: 0 }.getOrDefault(0)
+        val payloadHasRealTrades = shouldPersistMarketSnapshot(
+            finalStocks = finalStocks,
+            advancers = advancers,
+            decliners = decliners,
+            existingCachedSnapshotCount = existingSnapshotCount
+        )
+
+        // Persist static fundamentals, daily flow history, and latest snapshot cache ONLY when payload is valid and complete
         runCatching {
             if (cacheDao != null) {
-                val entities = rawItems.take(1800).mapNotNull { item ->
+                val entities = effectiveRawItems.take(1800).mapNotNull { item ->
                     val existing = cachedMap[item.insCode]
                     if (existing != null && nowMillis - existing.updatedAtMillis < 3_600_000L && existing.eps != null) {
                         null
@@ -603,96 +945,106 @@ class MarketRepository(
                     cacheDao.upsertSymbolInfos(entities)
                 }
 
-                val topCachedSnapshots = finalStocks.take(1800).map { s ->
-                    CachedMarketSnapshotEntity(
-                        insCode = s.insCode,
-                        isin = s.isin,
-                        symbol = s.symbol,
-                        name = s.name,
-                        sectorName = s.sectorName,
-                        boardName = s.board.name,
-                        openPrice = s.openPrice,
-                        lastPrice = s.lastPrice,
-                        closingPrice = s.closingPrice,
-                        yesterdayPrice = s.yesterdayPrice,
-                        minPrice = s.minPrice,
-                        maxPrice = s.maxPrice,
-                        tradeCount = s.tradeCount,
-                        volume = s.volume,
-                        valueRial = s.valueRial,
-                        baseVolume = s.baseVolume,
-                        eps = s.eps,
-                        pe = s.pe,
-                        sectorPe = s.sectorPe,
-                        totalShares = s.totalShares,
-                        avgVolume30 = s.avgVolume30,
-                        minAllowedPrice = s.minAllowedPrice,
-                        maxAllowedPrice = s.maxAllowedPrice,
-                        buyerPowerRatio = s.clientFlow.buyerPowerRatio,
-                        netIndividualMoneyRial = s.clientFlow.netIndividualMoneyRial,
-                        buyerPerCapitaRial = s.clientFlow.buyerPerCapitaRial,
-                        sellerPerCapitaRial = s.clientFlow.sellerPerCapitaRial,
-                        signalScore = s.signal.score,
-                        signalTypeName = s.signal.signalType.name,
-                        convictionGrade = s.signal.convictionGrade,
-                        pumpScore = s.pumpScore,
-                        dumpScore = s.dumpScore,
-                        updatedAtMillis = nowMillis
+                if (payloadHasRealTrades) {
+                    if (existingSnapshotCount in 1..59 && finalStocks.size >= 60) {
+                        cacheDao.clearMarketSnapshots()
+                    }
+                    val topCachedSnapshots = finalStocks.take(1800).map { s ->
+                        CachedMarketSnapshotEntity(
+                            insCode = s.insCode,
+                            isin = s.isin,
+                            symbol = s.symbol,
+                            name = s.name,
+                            sectorName = s.sectorName,
+                            boardName = s.board.name,
+                            openPrice = s.openPrice,
+                            lastPrice = s.lastPrice,
+                            closingPrice = s.closingPrice,
+                            yesterdayPrice = s.yesterdayPrice,
+                            minPrice = s.minPrice,
+                            maxPrice = s.maxPrice,
+                            tradeCount = s.tradeCount,
+                            volume = s.volume,
+                            valueRial = s.valueRial,
+                            baseVolume = s.baseVolume,
+                            eps = s.eps,
+                            pe = s.pe,
+                            sectorPe = s.sectorPe,
+                            totalShares = s.totalShares,
+                            avgVolume30 = s.avgVolume30,
+                            minAllowedPrice = s.minAllowedPrice,
+                            maxAllowedPrice = s.maxAllowedPrice,
+                            buyerPowerRatio = s.clientFlow.buyerPowerRatio,
+                            netIndividualMoneyRial = s.clientFlow.netIndividualMoneyRial,
+                            buyerPerCapitaRial = s.clientFlow.buyerPerCapitaRial,
+                            sellerPerCapitaRial = s.clientFlow.sellerPerCapitaRial,
+                            signalScore = s.signal.score,
+                            signalTypeName = s.signal.signalType.name,
+                            convictionGrade = s.signal.convictionGrade,
+                            pumpScore = s.pumpScore,
+                            dumpScore = s.dumpScore,
+                            updatedAtMillis = nowMillis
+                        )
+                    }
+                    cacheDao.upsertMarketSnapshots(topCachedSnapshots)
+                    cacheDao.upsertMarketOverview(
+                        CachedMarketOverviewEntity(
+                            id = 1,
+                            totalIndex = enrichedOverview.totalIndex,
+                            totalIndexChange = enrichedOverview.totalIndexChange,
+                            totalIndexChangePct = enrichedOverview.totalIndexChangePct,
+                            equalWeightedIndex = enrichedOverview.equalWeightedIndex,
+                            equalWeightedChange = enrichedOverview.equalWeightedChange,
+                            equalWeightedChangePct = enrichedOverview.equalWeightedChangePct,
+                            totalTrades = enrichedOverview.totalTrades,
+                            totalVolume = enrichedOverview.totalVolume,
+                            totalValueRial = enrichedOverview.totalValueRial,
+                            marketStateTitle = enrichedOverview.marketStateTitle,
+                            lastUpdateTime = enrichedOverview.lastUpdateTime,
+                            lastDateLabel = enrichedOverview.lastDateLabel,
+                            advancersCount = enrichedOverview.advancersCount,
+                            declinersCount = enrichedOverview.declinersCount,
+                            netMarketIndividualFlowRial = enrichedOverview.netMarketIndividualFlowRial,
+                            updatedAtMillis = nowMillis
+                        )
                     )
-                }
-                cacheDao.upsertMarketSnapshots(topCachedSnapshots)
-                cacheDao.upsertMarketOverview(
-                    CachedMarketOverviewEntity(
-                        id = 1,
-                        totalIndex = enrichedOverview.totalIndex,
-                        totalIndexChange = enrichedOverview.totalIndexChange,
-                        totalIndexChangePct = enrichedOverview.totalIndexChangePct,
-                        equalWeightedIndex = enrichedOverview.equalWeightedIndex,
-                        equalWeightedChange = enrichedOverview.equalWeightedChange,
-                        equalWeightedChangePct = enrichedOverview.equalWeightedChangePct,
-                        totalTrades = enrichedOverview.totalTrades,
-                        totalVolume = enrichedOverview.totalVolume,
-                        totalValueRial = enrichedOverview.totalValueRial,
-                        marketStateTitle = enrichedOverview.marketStateTitle,
-                        lastUpdateTime = enrichedOverview.lastUpdateTime,
-                        lastDateLabel = enrichedOverview.lastDateLabel,
-                        advancersCount = enrichedOverview.advancersCount,
-                        declinersCount = enrichedOverview.declinersCount,
-                        netMarketIndividualFlowRial = enrichedOverview.netMarketIndividualFlowRial,
-                        updatedAtMillis = nowMillis
-                    )
-                )
-                val flowEntities = finalStocks.take(400).map { s ->
-                    CachedFlowHistoryEntity(
-                        insCode = s.insCode,
-                        dateInt = todayDateInt,
-                        netIndividualMoneyRial = s.clientFlow.netIndividualMoneyRial,
-                        buyerPowerRatio = s.clientFlow.buyerPowerRatio,
-                        updatedAtMillis = nowMillis
-                    )
-                }
-                cacheDao.upsertFlowHistory(flowEntities)
-                cacheDao.pruneOldFlowHistory(todayDateInt - 14)
+                    val flowEntities = finalStocks.take(400).map { s ->
+                        CachedFlowHistoryEntity(
+                            insCode = s.insCode,
+                            dateInt = todayDateInt,
+                            netIndividualMoneyRial = s.clientFlow.netIndividualMoneyRial,
+                            buyerPowerRatio = s.clientFlow.buyerPowerRatio,
+                            updatedAtMillis = nowMillis
+                        )
+                    }
+                    cacheDao.upsertFlowHistory(flowEntities)
+                    cacheDao.pruneOldFlowHistory(todayDateInt - 14)
 
-                val (bucketInt, bucketLabel) = MarketClock.currentTehranIntradayBucket(nowMillis)
-                val intradayEntities = finalStocks.take(400).map { s ->
-                    CachedIntradayFlowEntity(
-                        insCode = s.insCode,
-                        dateInt = todayDateInt,
-                        timeInt = bucketInt,
-                        timeLabel = bucketLabel,
-                        buyerPowerRatio = s.clientFlow.buyerPowerRatio,
-                        netIndividualMoneyRial = s.clientFlow.netIndividualMoneyRial,
-                        buyerPerCapitaRial = s.clientFlow.buyerPerCapitaRial,
-                        sellerPerCapitaRial = s.clientFlow.sellerPerCapitaRial,
-                        lastPrice = s.lastPrice
-                    )
+                    val (bucketInt, bucketLabel) = MarketClock.currentTehranIntradayBucket(nowMillis)
+                    val intradayEntities = finalStocks.take(400).map { s ->
+                        CachedIntradayFlowEntity(
+                            insCode = s.insCode,
+                            dateInt = todayDateInt,
+                            timeInt = bucketInt,
+                            timeLabel = bucketLabel,
+                            buyerPowerRatio = s.clientFlow.buyerPowerRatio,
+                            netIndividualMoneyRial = s.clientFlow.netIndividualMoneyRial,
+                            buyerPerCapitaRial = s.clientFlow.buyerPerCapitaRial,
+                            sellerPerCapitaRial = s.clientFlow.sellerPerCapitaRial,
+                            lastPrice = s.lastPrice
+                        )
+                    }
+                    cacheDao.upsertIntradayFlows(intradayEntities)
+                    cacheDao.pruneOldIntradayFlows(todayDateInt - 3)
                 }
-                cacheDao.upsertIntradayFlows(intradayEntities)
-                cacheDao.pruneOldIntradayFlows(todayDateInt - 3)
             }
         }
 
+        val marketSentiment = SignalAndRadarEngine.evaluateMarketSentiment(
+            overview = enrichedOverview,
+            snapshots = finalStocks,
+            isFallbackSnapshot = false
+        )
         MarketFeedBundle(
             overview = enrichedOverview,
             stocks = finalStocks,
@@ -704,8 +1056,178 @@ class MarketRepository(
             blockTrades = blockTrades,
             sourceMode = if (activeCustomApiConfig.isCustomActive) DataSourceMode.CUSTOM_API else DataSourceMode.LIVE_TSETMC,
             isDeltaUpdate = wasDelta,
-            marketRegime = marketRegime
+            marketRegime = marketRegime,
+            marketSentiment = marketSentiment
         )
+    }
+
+    data class SentimentRefreshResult(
+        val sentiment: MarketSentimentSummary,
+        val overview: MarketOverview,
+        val marketRegime: MarketRegimeAssessment,
+        val updatedStocks: List<StockSnapshot>
+    )
+
+    /**
+     * Lightweight, dedicated Market Sentiment fetch against the live stock market API
+     * (GetMarketWatch + GetMarketOverview + GetMarketMap fallback) to refresh rising vs. falling
+     * symbol counts without waiting for news/options/candle backfills.
+     */
+    suspend fun fetchLiveMarketSentimentSnapshot(
+        existingStocks: List<StockSnapshot>,
+        existingOverview: MarketOverview,
+        useSandbox: Boolean
+    ): SentimentRefreshResult = withContext(Dispatchers.IO) {
+        if (useSandbox) {
+            val sandbox = loadSandboxFeed()
+            val sentiment = sandbox.marketSentiment ?: SignalAndRadarEngine.evaluateMarketSentiment(
+                overview = sandbox.overview,
+                snapshots = sandbox.stocks,
+                isFallbackSnapshot = true
+            )
+            return@withContext SentimentRefreshResult(
+                sentiment = sentiment,
+                overview = sandbox.overview,
+                marketRegime = sandbox.marketRegime ?: SignalAndRadarEngine.evaluateMarketRegime(sandbox.overview, sandbox.stocks),
+                updatedStocks = sandbox.stocks
+            )
+        }
+
+        val currentCustomCfg = activeCustomApiConfig
+        if (currentCustomCfg.mode == CustomApiMode.DIRECT_JSON_FEED) {
+            val payload = fetchFromDirectCustomJsonFeed(currentCustomCfg)
+            val rawByCode = payload.items.associateBy { it.insCode }
+            val updatedStocks = updateStocksWithFreshRawBreadth(existingStocks, rawByCode)
+            val adv = payload.items.count { item ->
+                val y = item.yesterdayPrice
+                val p = if (item.lastPrice > 0L) item.lastPrice else item.closingPrice
+                y > 0L && p > y
+            }
+            val dec = payload.items.count { item ->
+                val y = item.yesterdayPrice
+                val p = if (item.lastPrice > 0L) item.lastPrice else item.closingPrice
+                y > 0L && p < y
+            }
+            val nextOverview = payload.overview.copy(
+                advancersCount = if (adv + dec > 0) adv else existingOverview.advancersCount,
+                declinersCount = if (adv + dec > 0) dec else existingOverview.declinersCount
+            )
+            val regime = SignalAndRadarEngine.evaluateMarketRegime(nextOverview, updatedStocks)
+            latestMarketRegime = regime
+            val sentiment = SignalAndRadarEngine.evaluateMarketSentiment(nextOverview, updatedStocks, isFallbackSnapshot = false)
+            return@withContext SentimentRefreshResult(sentiment, nextOverview, regime, updatedStocks)
+        }
+
+        val validPaperTypes = listOf(1, 2, 3, 4, 6, 8)
+            .mapIndexed { idx, pType -> "paperTypes%5B$idx%5D=$pType" }
+            .joinToString("&")
+
+        val rawItems = coroutineScope {
+            val watchDef = async {
+                tsetmcCdnSemaphore.withPermit {
+                    runCatching {
+                        val json = api.getMarketWatchUrl(
+                            "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&$validPaperTypes&showTraded=false&withBestLimits=false&hEven=0&RefID=0"
+                        ).string()
+                        TsetmcJsonParser.parseMarketWatchWithMeta(json, defaultBoardFlow = 0).items
+                    }.getOrDefault(emptyList())
+                }
+            }
+            val bourseOvDef = async {
+                tsetmcCdnSemaphore.withPermit { runCatching { api.getMarketOverview(1).string() }.getOrNull() }
+            }
+            val faraOvDef = async {
+                tsetmcCdnSemaphore.withPermit { runCatching { api.getMarketOverview(2).string() }.getOrNull() }
+            }
+            val indexesDef = async {
+                tsetmcCdnSemaphore.withPermit { runCatching { api.getSelectedIndexes().string() }.getOrNull() }
+            }
+
+            var collected = watchDef.await()
+            if (collected.size < 100 || isZeroResetMarketPayload(collected)) {
+                val mapFallback = tsetmcCdnSemaphore.withPermit {
+                    runCatching {
+                        TsetmcJsonParser.parseMarketMap(api.getMarketMap(market = 0, size = 1500).string(), defaultBoardFlow = 0)
+                    }.getOrDefault(emptyList())
+                }
+                if (mapFallback.size > collected.size || (!isZeroResetMarketPayload(mapFallback) && isZeroResetMarketPayload(collected))) {
+                    collected = mapFallback
+                }
+            }
+
+            val parsedOv = TsetmcJsonParser.parseMarketOverview(
+                bourseJson = bourseOvDef.await(),
+                farabourseJson = faraOvDef.await(),
+                indexesJson = indexesDef.await()
+            )
+            collected to parsedOv
+        }
+
+        val (freshItems, freshOverview) = rawItems
+        val isZeroReset = isZeroResetMarketPayload(freshItems) && !hasEffectivePriceChangesPayload(freshItems)
+        if (isZeroReset && existingStocks.size >= 40) {
+            val mergedOverview = existingOverview.copy(
+                totalIndex = if (freshOverview.totalIndex > 0.0) freshOverview.totalIndex else existingOverview.totalIndex,
+                equalWeightedIndex = if (freshOverview.equalWeightedIndex > 0.0) freshOverview.equalWeightedIndex else existingOverview.equalWeightedIndex
+            )
+            val regime = SignalAndRadarEngine.evaluateMarketRegime(mergedOverview, existingStocks)
+            latestMarketRegime = regime
+            val sentiment = SignalAndRadarEngine.evaluateMarketSentiment(
+                overview = mergedOverview,
+                snapshots = existingStocks,
+                isFallbackSnapshot = true
+            )
+            return@withContext SentimentRefreshResult(sentiment, mergedOverview, regime, existingStocks)
+        }
+
+        val rawByCode = freshItems.associateBy { it.insCode }
+        val updatedStocks = updateStocksWithFreshRawBreadth(existingStocks, rawByCode)
+        val adv = updatedStocks.count { (if (it.lastChangePct != 0.0) it.lastChangePct else it.closingChangePct) > 0.0 }
+        val dec = updatedStocks.count { (if (it.lastChangePct != 0.0) it.lastChangePct else it.closingChangePct) < 0.0 }
+        val updatedOverview = existingOverview.copy(
+            totalIndex = if (freshOverview.totalIndex > 0.0) freshOverview.totalIndex else existingOverview.totalIndex,
+            totalIndexChange = if (freshOverview.totalIndex > 0.0 && (freshOverview.totalIndexChange != 0.0 || freshOverview.totalIndex != existingOverview.totalIndex)) freshOverview.totalIndexChange else existingOverview.totalIndexChange,
+            totalIndexChangePct = if (freshOverview.totalIndex > 0.0 && (freshOverview.totalIndexChangePct != 0.0 || freshOverview.totalIndex != existingOverview.totalIndex)) freshOverview.totalIndexChangePct else existingOverview.totalIndexChangePct,
+            equalWeightedIndex = if (freshOverview.equalWeightedIndex > 0.0) freshOverview.equalWeightedIndex else existingOverview.equalWeightedIndex,
+            equalWeightedChange = if (freshOverview.equalWeightedIndex > 0.0 && (freshOverview.equalWeightedChange != 0.0 || freshOverview.equalWeightedIndex != existingOverview.equalWeightedIndex)) freshOverview.equalWeightedChange else existingOverview.equalWeightedChange,
+            equalWeightedChangePct = if (freshOverview.equalWeightedIndex > 0.0 && (freshOverview.equalWeightedChangePct != 0.0 || freshOverview.equalWeightedIndex != existingOverview.equalWeightedIndex)) freshOverview.equalWeightedChangePct else existingOverview.equalWeightedChangePct,
+            totalTrades = if (freshOverview.totalTrades > 0L) freshOverview.totalTrades else existingOverview.totalTrades,
+            totalVolume = if (freshOverview.totalVolume > 0L) freshOverview.totalVolume else existingOverview.totalVolume,
+            totalValueRial = if (freshOverview.totalValueRial > 0L) freshOverview.totalValueRial else existingOverview.totalValueRial,
+            lastUpdateTime = if (freshOverview.lastUpdateTime != "--:--") freshOverview.lastUpdateTime else existingOverview.lastUpdateTime,
+            lastDateLabel = if (freshOverview.lastDateLabel.isNotBlank()) freshOverview.lastDateLabel else existingOverview.lastDateLabel,
+            advancersCount = if (adv + dec > 0) adv else existingOverview.advancersCount,
+            declinersCount = if (adv + dec > 0) dec else existingOverview.declinersCount
+        )
+        val regime = SignalAndRadarEngine.evaluateMarketRegime(updatedOverview, updatedStocks)
+        latestMarketRegime = regime
+        val sentiment = SignalAndRadarEngine.evaluateMarketSentiment(
+            overview = updatedOverview,
+            snapshots = updatedStocks,
+            isFallbackSnapshot = false
+        )
+        SentimentRefreshResult(sentiment, updatedOverview, regime, updatedStocks)
+    }
+
+    private fun updateStocksWithFreshRawBreadth(
+        existingStocks: List<StockSnapshot>,
+        rawByCode: Map<String, RawMarketItem>
+    ): List<StockSnapshot> {
+        if (rawByCode.isEmpty() || existingStocks.isEmpty()) return existingStocks
+        return existingStocks.map { stock ->
+            val raw = rawByCode[stock.insCode] ?: return@map stock
+            val effLast = if (raw.lastPrice > 0L) raw.lastPrice else stock.lastPrice
+            val effClose = if (raw.closingPrice > 0L) raw.closingPrice else stock.closingPrice
+            val effYesterday = if (raw.yesterdayPrice > 0L) raw.yesterdayPrice else stock.yesterdayPrice
+            stock.copy(
+                lastPrice = effLast,
+                closingPrice = effClose,
+                yesterdayPrice = effYesterday,
+                volume = if (raw.volume > 0L) raw.volume else stock.volume,
+                valueRial = if (raw.valueRial > 0L) raw.valueRial else stock.valueRial,
+                tradeCount = if (raw.tradeCount > 0) raw.tradeCount else stock.tradeCount
+            )
+        }
     }
 
     private data class AuxStreamResult(
@@ -906,7 +1428,8 @@ class MarketRepository(
     }
 
     private suspend fun fetchLiveFromTsetmcCdn(
-        cachedInfoMap: Map<String, CachedSymbolInfoEntity>
+        cachedInfoMap: Map<String, CachedSymbolInfoEntity>,
+        hasHealthyFullMarketCache: Boolean = false
     ): LiveFetchPayload = coroutineScope {
         val currentCustomCfg = activeCustomApiConfig
         if (currentCustomCfg.mode == CustomApiMode.DIRECT_JSON_FEED) {
@@ -929,16 +1452,27 @@ class MarketRepository(
         }
 
         fun ingest(items: List<RawMarketItem>, overwrite: Boolean = false) {
+            val incomingHasRealActivity = !isZeroResetMarketPayload(items)
+            val incomingHasChanges = hasEffectivePriceChangesPayload(items)
             items.forEach { item ->
                 if (item.lastPrice > 0L || item.closingPrice > 0L || item.yesterdayPrice > 0L) {
-                    if (overwrite) {
+                    val existing = mergedMap[item.insCode]
+                    val shouldReplace = when {
+                        existing == null -> true
+                        !isActiveRawItem(existing) && isActiveRawItem(item) -> true
+                        !hasEffectivePriceChange(existing) && hasEffectivePriceChange(item) -> true
+                        overwrite && (incomingHasRealActivity || incomingHasChanges || !isActiveRawItem(existing)) -> true
+                        else -> false
+                    }
+                    if (shouldReplace) {
                         mergedMap[item.insCode] = item
-                    } else {
-                        mergedMap.putIfAbsent(item.insCode, item)
                     }
                 }
             }
         }
+
+        fun needsMoreData(): Boolean =
+            mergedMap.size < 400 || isZeroResetMarketPayload(mergedMap.values.toList())
 
         var lastDiagnosticError: String? = null
         var deltaApplied = false
@@ -956,7 +1490,7 @@ class MarketRepository(
                 }.getOrNull() ?: return@withPermit false
                 if (batch.items.isEmpty()) return@withPermit false
                 ingest(batch.items, overwrite = overwriteOnDelta)
-                if (overwriteOnDelta) deltaApplied = true
+                if (overwriteOnDelta && !isZeroResetMarketPayload(batch.items)) deltaApplied = true
                 if (batch.refId > 0L) lastWatchRefId = batch.refId
                 if (batch.maxHEven > 0) lastWatchHEven = batch.maxHEven
                 true
@@ -984,24 +1518,24 @@ class MarketRepository(
             overwriteOnDelta = canUseDelta
         )
 
-        // Stage 2: If Stage 1 returned partial/empty or delta wasn't enough, retry unfiltered GetMarketWatch (no paperTypes filter)
-        if (mergedMap.size < 400) {
+        // Stage 2a: Lightweight GetMarketWatch with canonical paperTypes and without heavy bestLimits
+        if (needsMoreData()) {
             fetchWatchUrlSafely(
-                url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&showTraded=false&withBestLimits=true&hEven=0&RefID=0",
+                url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&$validPaperTypes&showTraded=false&withBestLimits=false&hEven=0&RefID=0",
                 defaultFlow = 0
             )
         }
 
-        // Stage 3: Lightweight GetMarketWatch without best limits (much smaller payload, avoids read timeouts)
-        if (mergedMap.size < 400) {
+        // Stage 2b: Lightweight unfiltered GetMarketWatch without paperTypes/bestLimits fallback
+        if (needsMoreData()) {
             fetchWatchUrlSafely(
                 url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&showTraded=false&withBestLimits=false&hEven=0&RefID=0",
                 defaultFlow = 0
             )
         }
 
-        // Stage 4: Classic old.tsetmc.com MarketWatchInit mirror (only when using Official TSETMC)
-        if (mergedMap.size < 400 && currentCustomCfg.mode == CustomApiMode.OFFICIAL_TSETMC) {
+        // Stage 3: Classic old.tsetmc.com MarketWatchInit mirror (only when using Official TSETMC)
+        if (needsMoreData() && currentCustomCfg.mode == CustomApiMode.OFFICIAL_TSETMC) {
             runCatching {
                 val mirrorText = api.getMarketWatchUrl("https://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0").string()
                 val mirrorItems = TsetmcJsonParser.parseMarketWatchInitText(mirrorText)
@@ -1011,25 +1545,25 @@ class MarketRepository(
             }
         }
 
-        // Stage 5: Board-by-board throttled GetMarketWatch for secondary halls if still below full roster
-        if (mergedMap.size < 400) {
+        // Stage 4: Board-by-board throttled GetMarketWatch for secondary halls if still below full roster or zeroed
+        if (needsMoreData()) {
             listOf(1, 2, 4, 3).map { boardFlow ->
                 async {
                     fetchWatchUrlSafely(
-                        url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=$boardFlow&industrialGroup=&showTraded=false&withBestLimits=false&hEven=0&RefID=0",
+                        url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=$boardFlow&industrialGroup=&$validPaperTypes&showTraded=false&withBestLimits=false&hEven=0&RefID=0",
                         defaultFlow = boardFlow
                     )
                 }
             }.awaitAll()
         }
 
-        // Stage 6: GetMarketMap fallback throttled across halls
-        if (mergedMap.size < 400) {
-            listOf(0, 1, 2, 3, 4).map { marketId ->
+        // Stage 5: GetMarketMap fallback throttled across main halls with reliable TSETMC size=1500
+        if (needsMoreData()) {
+            listOf(0, 1, 2).map { marketId ->
                 async {
                     tsetmcCdnSemaphore.withPermit {
                         marketId to runCatching {
-                            api.getMarketMap(market = marketId, size = 3000).string()
+                            api.getMarketMap(market = marketId, size = 1500).string()
                         }.onFailure { err ->
                             if (lastDiagnosticError == null) lastDiagnosticError = TsetmcApiService.describeThrowable(err)
                         }.getOrNull()
@@ -1042,19 +1576,21 @@ class MarketRepository(
             }
         }
 
-        // Stage 7: High-cap TradeTop fallback (throttled)
-        if (mergedMap.size < 400) {
+        // Stage 6: TradeTop across valid board flows (1=Bourse, 2=Farabourse, 4=Payeh) with top=500
+        if (needsMoreData()) {
             val topSpecs = listOf(
-                "PDrCotVal" to 0,
-                "QTotCap" to 0,
-                "QTotTran" to 0,
+                "MostVisited" to 1,
+                "MostVisited" to 2,
+                "MostVisited" to 4,
                 "PDrCotVal" to 1,
-                "PDrCotVal" to 2
+                "PDrCotVal" to 2,
+                "QTotCap" to 1,
+                "QTotCap" to 2
             )
             topSpecs.map { (kind, flow) ->
                 async {
                     tsetmcCdnSemaphore.withPermit {
-                        flow to runCatching { api.getTradeTop(kind, flow, 2000).string() }.getOrNull()
+                        flow to runCatching { api.getTradeTop(kind, flow, 500).string() }.getOrNull()
                     }
                 }
             }.awaitAll().forEach { (flow, json) ->
@@ -1064,23 +1600,107 @@ class MarketRepository(
             }
         }
 
-        // Stage 8: Final flagship roster rescue (throttled to 2 concurrent)
-        if (mergedMap.size < 15) {
-            val flagshipSemaphore = Semaphore(2)
-            flagshipRoster
-                .filter { it.insCode !in mergedMap }
-                .map { meta ->
+        val baseFlows: MutableMap<String, ClientTypeFlow> = flowDeferred.await().getOrNull()?.let {
+            runCatching { TsetmcJsonParser.parseClientTypeAll(it) }.getOrDefault(emptyMap())
+        }?.toMutableMap() ?: HashMap()
+
+        // Stage 7: Broad-breadth recovery when bulk feeds failed (< 40 symbols) OR were zero-reset without an existing healthy full-market cache.
+        // Never leave only 20 flagship stocks (12/3) as the sole source of market breadth!
+        val mergedValuesSnapshot = mergedMap.values.toList()
+        val bulkZeroResetNoChanges = isZeroResetMarketPayload(mergedValuesSnapshot) && !hasEffectivePriceChangesPayload(mergedValuesSnapshot)
+        if (mergedMap.size < 40 || (bulkZeroResetNoChanges && !hasHealthyFullMarketCache)) {
+            if (mergedMap.size >= 40) {
+                val flagshipOrder = flagshipRoster.mapIndexed { idx, m -> m.insCode to idx }.toMap()
+                val candidates = mergedMap.values
+                    .filter {
+                        it.board in setOf(MarketBoard.BOURSE, MarketBoard.FARABOURSE, MarketBoard.ETF) &&
+                            (!isActiveRawItem(it) || !hasEffectivePriceChange(it))
+                    }
+                    .sortedWith(
+                        compareBy<RawMarketItem> { flagshipOrder[it.insCode] ?: Int.MAX_VALUE }
+                            .thenByDescending { item ->
+                                val f = baseFlows[item.insCode]
+                                if (f != null) f.buyIndividualVolume + f.buyLegalVolume else 0L
+                            }
+                            .thenByDescending { it.baseVolume }
+                    )
+                    .take(120)
+
+                val dailySemaphore = Semaphore(8)
+                candidates.map { baseItem ->
                     async {
-                        flagshipSemaphore.withPermit {
-                            fetchSingleLiveRawItem(
-                                insCode = meta.insCode,
-                                fallbackMeta = meta,
-                                includeOrderBook = false,
-                                cachedInfo = cachedInfoMap[meta.insCode]
-                            )
+                        dailySemaphore.withPermit {
+                            val candles = runCatching {
+                                TsetmcJsonParser.parseDailyHistory(api.getDailyHistory(baseItem.insCode, 4).string())
+                            }.getOrDefault(emptyList())
+                            hydrateRawItemFromCandles(baseItem, candles)
+                        }
+                    }
+                }.awaitAll().filterNotNull().let { ingest(it, overwrite = true) }
+            } else {
+                // Bulk market watch failed (< 40 symbols): rescue flagshipRoster + up to 80 extra liquid symbols from cachedInfoMap & baseFlows
+                val flagshipSemaphore = Semaphore(4)
+                flagshipRoster
+                    .filter { meta ->
+                        val cur = mergedMap[meta.insCode]
+                        cur == null || !isActiveRawItem(cur)
+                    }
+                    .map { meta ->
+                        async {
+                            flagshipSemaphore.withPermit {
+                                fetchSingleLiveRawItem(
+                                    insCode = meta.insCode,
+                                    fallbackMeta = meta,
+                                    includeOrderBook = false,
+                                    cachedInfo = cachedInfoMap[meta.insCode]
+                                )
+                            }
+                        }
+                    }.awaitAll().filterNotNull().let { ingest(it) }
+
+                val alreadyHave = mergedMap.keys.toHashSet()
+                val extraFromCached = cachedInfoMap.values
+                    .asSequence()
+                    .filter { it.insCode !in alreadyHave }
+                    .sortedByDescending {
+                        val f = baseFlows[it.insCode]
+                        if (f != null && hasClientFlowActivity(f)) (f.buyIndividualVolume + f.buyLegalVolume) * 1000L else it.baseVolume
+                    }
+                    .map { it.insCode }
+                    .take(80)
+                    .toList()
+                val extraFromFlows = if (extraFromCached.size < 80) {
+                    baseFlows.entries
+                        .asSequence()
+                        .filter { it.key !in alreadyHave && it.key !in extraFromCached && hasClientFlowActivity(it.value) }
+                        .sortedByDescending { it.value.buyIndividualVolume + it.value.buyLegalVolume }
+                        .map { it.key }
+                        .take(80 - extraFromCached.size)
+                        .toList()
+                } else emptyList()
+
+                val extraSemaphore = Semaphore(6)
+                (extraFromCached + extraFromFlows).map { insCode ->
+                    async {
+                        extraSemaphore.withPermit {
+                            val cachedInfo = cachedInfoMap[insCode]
+                            if (cachedInfo != null) {
+                                val candles = runCatching {
+                                    TsetmcJsonParser.parseDailyHistory(api.getDailyHistory(insCode, 4).string())
+                                }.getOrDefault(emptyList())
+                                hydrateRawItemFromCachedAndCandles(cachedInfo, candles)
+                            } else {
+                                fetchSingleLiveRawItem(
+                                    insCode = insCode,
+                                    fallbackMeta = null,
+                                    includeOrderBook = false,
+                                    cachedInfo = null
+                                )
+                            }
                         }
                     }
                 }.awaitAll().filterNotNull().let { ingest(it) }
+            }
         }
 
         if (mergedMap.isEmpty()) {
@@ -1091,9 +1711,29 @@ class MarketRepository(
         liveMarketCache.clear()
         liveMarketCache.putAll(mergedMap)
 
-        val flows: Map<String, ClientTypeFlow> = flowDeferred.await().getOrNull()?.let {
-            runCatching { TsetmcJsonParser.parseClientTypeAll(it) }.getOrDefault(emptyMap())
-        } ?: emptyMap()
+        val activeItems = mergedMap.values.filter { isActiveRawItem(it) || hasEffectivePriceChange(it) }
+        val hasActiveFlows = activeItems.count { item ->
+            hasClientFlowActivity(baseFlows[item.insCode])
+        } > 3
+        if (!hasActiveFlows && activeItems.isNotEmpty()) {
+            val histSemaphore = Semaphore(3)
+            activeItems
+                .sortedByDescending { it.valueRial }
+                .take(20)
+                .map { item ->
+                    async {
+                        histSemaphore.withPermit {
+                            val latestFlow = runCatching {
+                                TsetmcJsonParser.parseLatestClientTypeFromHistory(api.getClientTypeHistory(item.insCode).string())
+                            }.getOrNull()
+                            item.insCode to latestFlow
+                        }
+                    }
+                }.awaitAll().forEach { (code, flow) ->
+                    if (flow != null) baseFlows[code] = flow
+                }
+        }
+        val flows: Map<String, ClientTypeFlow> = baseFlows
 
         val rawOverview = TsetmcJsonParser.parseMarketOverview(
             bourseJson = bourseOvDeferred.await().getOrNull(),
@@ -1106,12 +1746,15 @@ class MarketRepository(
         val fallbackVal = if (rawOverview.totalValueRial > 0L) rawOverview.totalValueRial else mergedItems.sumOf { it.valueRial }
         val fallbackTime = if (rawOverview.lastUpdateTime != "--:--") rawOverview.lastUpdateTime
         else mergedItems.firstOrNull { it.lastUpdateTime.isNotBlank() }?.lastUpdateTime ?: "--:--"
+        val fallbackDate = if (rawOverview.lastDateLabel.isNotBlank()) rawOverview.lastDateLabel
+        else mergedItems.firstOrNull { it.lastUpdateDate.isNotBlank() }?.lastUpdateDate ?: ""
 
         val overview = rawOverview.copy(
             totalTrades = fallbackTrades,
             totalVolume = fallbackVol,
             totalValueRial = fallbackVal,
-            lastUpdateTime = fallbackTime
+            lastUpdateTime = fallbackTime,
+            lastDateLabel = fallbackDate
         )
 
         LiveFetchPayload(mergedItems, flows, overview, deltaApplied)
@@ -1137,9 +1780,10 @@ class MarketRepository(
                             includeOrderBook = true,
                             cachedInfo = cached
                         ) ?: return@withPermit null
-                        val flow = runCatching {
+                        val rawFlow = runCatching {
                             TsetmcJsonParser.parseSingleClientType(api.getSymbolClientType(insCode).string())
                         }.getOrNull() ?: ClientTypeFlow()
+                        val flow = enrichClientFlowValues(rawFlow, raw)
                         val spark = updateSparkline(
                             raw.insCode,
                             raw.yesterdayPrice.toDouble(),
@@ -1171,9 +1815,10 @@ class MarketRepository(
                             ?: cached?.let { FlagshipMeta(it.insCode, it.symbol, it.name, it.sectorName, MarketBoard.BOURSE) }
                         val raw = fetchSingleLiveRawItem(insCode, fallback, includeOrderBook = true, cachedInfo = cached)
                             ?: return@withPermit null
-                        val flow = runCatching {
+                        val rawFlow = runCatching {
                             TsetmcJsonParser.parseSingleClientType(api.getSymbolClientType(insCode).string())
                         }.getOrNull() ?: ClientTypeFlow()
+                        val flow = enrichClientFlowValues(rawFlow, raw)
                         val spark = updateSparkline(raw.insCode, raw.yesterdayPrice.toDouble(), raw.closingPrice.toDouble(), raw.lastPrice.toDouble())
                         val snap = SignalAndRadarEngine.buildSnapshot(
                             raw = raw,
@@ -1204,7 +1849,7 @@ class MarketRepository(
             runCatching { TsetmcJsonParser.parseInstrumentInfo(api.getInstrumentInfo(insCode).string()) }.getOrNull()
         }
         val dailyDef = async {
-            runCatching { TsetmcJsonParser.parseDailyHistory(api.getDailyHistory(insCode, 5).string()) }.getOrDefault(emptyList())
+            runCatching { TsetmcJsonParser.parseDailyHistory(api.getDailyHistory(insCode, 10).string()) }.getOrDefault(emptyList())
         }
         val limitsDef = if (includeOrderBook) {
             async {
@@ -1215,21 +1860,49 @@ class MarketRepository(
         val price = priceDef.await()
         val info = infoDef?.await()
         val daily = dailyDef.await()
-        val latestCandle = daily.lastOrNull()
-        val prevCandle = if (daily.size >= 2) daily[daily.lastIndex - 1] else null
+        val lastActiveIdx = daily.indexOfLast { it.volume > 0L || it.tradeCount > 0 }.let {
+            if (it >= 0) it else daily.lastIndex
+        }
+        val latestCandle = daily.getOrNull(lastActiveIdx)
+        val prevCandle = if (lastActiveIdx >= 1) daily.getOrNull(lastActiveIdx - 1) else null
+        val isPriceZeroReset = price == null || (price.volume == 0L && price.tradeCount == 0 && price.valueRial == 0L)
 
-        val last = price?.lastPrice?.takeIf { it > 0L }
-            ?: latestCandle?.last?.toLong()?.takeIf { it > 0L }
-            ?: return@coroutineScope null
-        val closing = price?.closingPrice?.takeIf { it > 0L }
-            ?: latestCandle?.close?.toLong()?.takeIf { it > 0L }
-            ?: last
-        val yesterday = price?.yesterdayPrice?.takeIf { it > 0L }
-            ?: prevCandle?.close?.toLong()?.takeIf { it > 0L }
-            ?: closing
-        val open = price?.openPrice?.takeIf { it > 0L } ?: latestCandle?.open?.toLong() ?: last
-        val minP = price?.minPrice?.takeIf { it > 0L } ?: latestCandle?.low?.toLong() ?: last
-        val maxP = price?.maxPrice?.takeIf { it > 0L } ?: latestCandle?.high?.toLong() ?: last
+        val last = if (isPriceZeroReset && latestCandle != null && latestCandle.last > 0.0) {
+            latestCandle.last.toLong()
+        } else {
+            price?.lastPrice?.takeIf { it > 0L }
+                ?: latestCandle?.last?.toLong()?.takeIf { it > 0L }
+                ?: return@coroutineScope null
+        }
+        val closing = if (isPriceZeroReset && latestCandle != null && latestCandle.close > 0.0) {
+            latestCandle.close.toLong()
+        } else {
+            price?.closingPrice?.takeIf { it > 0L }
+                ?: latestCandle?.close?.toLong()?.takeIf { it > 0L }
+                ?: last
+        }
+        val yesterday = if (isPriceZeroReset && prevCandle != null && prevCandle.close > 0.0) {
+            prevCandle.close.toLong()
+        } else {
+            price?.yesterdayPrice?.takeIf { it > 0L }
+                ?: prevCandle?.close?.toLong()?.takeIf { it > 0L }
+                ?: closing
+        }
+        val open = if (isPriceZeroReset && latestCandle != null && latestCandle.open > 0.0) {
+            latestCandle.open.toLong()
+        } else {
+            price?.openPrice?.takeIf { it > 0L } ?: latestCandle?.open?.toLong() ?: last
+        }
+        val minP = if (isPriceZeroReset && latestCandle != null && latestCandle.low > 0.0) {
+            latestCandle.low.toLong()
+        } else {
+            price?.minPrice?.takeIf { it > 0L } ?: latestCandle?.low?.toLong() ?: last
+        }
+        val maxP = if (isPriceZeroReset && latestCandle != null && latestCandle.high > 0.0) {
+            latestCandle.high.toLong()
+        } else {
+            price?.maxPrice?.takeIf { it > 0L } ?: latestCandle?.high?.toLong() ?: last
+        }
         val vol = price?.volume?.takeIf { it > 0L } ?: latestCandle?.volume ?: 0L
         val valRial = price?.valueRial?.takeIf { it > 0L } ?: latestCandle?.value ?: 0L
         val trades = price?.tradeCount?.takeIf { it > 0 } ?: latestCandle?.tradeCount ?: 0
@@ -1255,7 +1928,11 @@ class MarketRepository(
             closing.toDouble() / resolvedEps
         } else null
 
-        val dateInt = price?.dateInt?.takeIf { it > 0 } ?: latestCandle?.dateInt ?: 0
+        val dateInt = if (isPriceZeroReset && latestCandle != null && latestCandle.dateInt > 0) {
+            latestCandle.dateInt
+        } else {
+            price?.dateInt?.takeIf { it > 0 } ?: latestCandle?.dateInt ?: 0
+        }
         val timeInt = price?.timeInt ?: 0
 
         RawMarketItem(
@@ -1285,6 +1962,68 @@ class MarketRepository(
             maxAllowedPrice = info?.maxAllowedPrice ?: cachedInfo?.maxAllowedPrice ?: 0L,
             orderBook = limitsDef?.await() ?: emptyList()
         )
+    }
+
+    private fun hydrateRawItemFromCandles(
+        base: RawMarketItem,
+        daily: List<DailyCandle>
+    ): RawMarketItem? {
+        if (daily.isEmpty()) return null
+        val lastActiveIdx = daily.indexOfLast { it.volume > 0L || it.tradeCount > 0 }.let {
+            if (it >= 0) it else daily.lastIndex
+        }
+        val latest = daily.getOrNull(lastActiveIdx) ?: return null
+        val prev = if (lastActiveIdx >= 1) daily.getOrNull(lastActiveIdx - 1) else null
+        val last = latest.last.toLong().takeIf { it > 0L } ?: latest.close.toLong().takeIf { it > 0L } ?: return null
+        val closing = latest.close.toLong().takeIf { it > 0L } ?: last
+        val yesterday = prev?.close?.toLong()?.takeIf { it > 0L } ?: base.yesterdayPrice.takeIf { it > 0L } ?: closing
+        val updatedPe = if (base.eps != null && base.eps > 0.0 && closing > 0L) closing.toDouble() / base.eps else base.pe
+        return base.copy(
+            openPrice = latest.open.toLong().takeIf { it > 0L } ?: last,
+            lastPrice = last,
+            closingPrice = closing,
+            yesterdayPrice = yesterday,
+            minPrice = latest.low.toLong().takeIf { it > 0L } ?: last,
+            maxPrice = latest.high.toLong().takeIf { it > 0L } ?: last,
+            volume = latest.volume.takeIf { it > 0L } ?: base.volume,
+            valueRial = latest.value.takeIf { it > 0L } ?: base.valueRial,
+            tradeCount = latest.tradeCount.takeIf { it > 0 } ?: base.tradeCount,
+            pe = updatedPe,
+            lastUpdateDate = if (latest.dateInt > 0) TsetmcJsonParser.formatDateInt(latest.dateInt) else base.lastUpdateDate
+        )
+    }
+
+    private fun hydrateRawItemFromCachedAndCandles(
+        info: CachedSymbolInfoEntity,
+        daily: List<DailyCandle>
+    ): RawMarketItem? {
+        val board = runCatching { MarketBoard.valueOf(info.boardName) }.getOrDefault(MarketBoard.BOURSE)
+        val placeholder = RawMarketItem(
+            insCode = info.insCode,
+            isin = info.isin,
+            symbol = info.symbol,
+            name = info.name,
+            sectorName = info.sectorName,
+            board = board,
+            openPrice = 0L,
+            lastPrice = 0L,
+            closingPrice = 0L,
+            yesterdayPrice = 0L,
+            minPrice = 0L,
+            maxPrice = 0L,
+            tradeCount = 0,
+            volume = 0L,
+            valueRial = 0L,
+            baseVolume = info.baseVolume,
+            eps = info.eps,
+            pe = null,
+            sectorPe = info.sectorPe,
+            totalShares = info.totalShares,
+            minAllowedPrice = info.minAllowedPrice,
+            maxAllowedPrice = info.maxAllowedPrice,
+            orderBook = emptyList()
+        )
+        return hydrateRawItemFromCandles(placeholder, daily)
     }
 
     suspend fun fetchSymbolFullAnalysis(
@@ -1475,28 +2214,53 @@ class MarketRepository(
                 }
             }
 
+            val useLivePrice = livePrice != null && (livePrice.volume > 0L || snapshot.volume == 0L)
+            val resolvedVol = if (useLivePrice && livePrice != null) livePrice.volume else snapshot.volume
+            val resolvedVal = if (useLivePrice && livePrice != null) livePrice.valueRial else snapshot.valueRial
+            val resolvedClosing = if (useLivePrice && livePrice != null) livePrice.closingPrice else snapshot.closingPrice
+            val resolvedLast = if (useLivePrice && livePrice != null) livePrice.lastPrice else snapshot.lastPrice
+            val resolvedYesterday = if (useLivePrice && livePrice != null) livePrice.yesterdayPrice else snapshot.yesterdayPrice
+            val liveClientHasActivity = liveClient != null && (
+                liveClient.buyIndividualVolume > 0L ||
+                    liveClient.sellIndividualVolume > 0L ||
+                    liveClient.buyIndividualValue > 0L ||
+                    liveClient.sellIndividualValue > 0L
+                )
+            val resolvedFlow = if (liveClientHasActivity && liveClient != null) {
+                enrichClientFlowValues(
+                    flow = liveClient,
+                    volume = resolvedVol,
+                    valueRial = resolvedVal,
+                    closingPrice = resolvedClosing,
+                    lastPrice = resolvedLast,
+                    yesterdayPrice = resolvedYesterday
+                )
+            } else {
+                snapshot.clientFlow
+            }
+
             val updatedSnapshot = snapshot.copy(
-                openPrice = livePrice?.openPrice ?: snapshot.openPrice,
-                lastPrice = updatedLast,
-                closingPrice = updatedClosing,
-                yesterdayPrice = livePrice?.yesterdayPrice ?: snapshot.yesterdayPrice,
-                minPrice = livePrice?.minPrice ?: snapshot.minPrice,
-                maxPrice = livePrice?.maxPrice ?: snapshot.maxPrice,
-                tradeCount = livePrice?.tradeCount ?: snapshot.tradeCount,
-                volume = livePrice?.volume ?: snapshot.volume,
-                valueRial = livePrice?.valueRial ?: snapshot.valueRial,
+                openPrice = if (useLivePrice && livePrice != null) livePrice.openPrice else snapshot.openPrice,
+                lastPrice = resolvedLast,
+                closingPrice = resolvedClosing,
+                yesterdayPrice = resolvedYesterday,
+                minPrice = if (useLivePrice && livePrice != null) livePrice.minPrice else snapshot.minPrice,
+                maxPrice = if (useLivePrice && livePrice != null) livePrice.maxPrice else snapshot.maxPrice,
+                tradeCount = if (useLivePrice && livePrice != null) livePrice.tradeCount else snapshot.tradeCount,
+                volume = resolvedVol,
+                valueRial = resolvedVal,
                 baseVolume = instInfo?.baseVolume?.takeIf { it > 0 } ?: snapshot.baseVolume,
                 eps = updatedEps,
                 pe = updatedPe,
                 sectorPe = instInfo?.sectorPe ?: snapshot.sectorPe,
                 totalShares = instInfo?.totalShares?.takeIf { it > 0 } ?: snapshot.totalShares,
                 sectorName = instInfo?.sectorName?.ifBlank { snapshot.sectorName } ?: snapshot.sectorName,
-                lastUpdateDate = livePrice?.dateInt?.takeIf { it > 0 }?.let { TsetmcJsonParser.formatDateInt(it) } ?: snapshot.lastUpdateDate,
-                lastUpdateTime = livePrice?.timeInt?.takeIf { it > 0 }?.let { TsetmcJsonParser.formatTimeInt(it) } ?: snapshot.lastUpdateTime,
+                lastUpdateDate = if (useLivePrice && livePrice != null && livePrice.dateInt > 0) TsetmcJsonParser.formatDateInt(livePrice.dateInt) else snapshot.lastUpdateDate,
+                lastUpdateTime = if (useLivePrice && livePrice != null && livePrice.timeInt > 0) TsetmcJsonParser.formatTimeInt(livePrice.timeInt) else snapshot.lastUpdateTime,
                 minAllowedPrice = instInfo?.minAllowedPrice?.takeIf { it > 0 } ?: snapshot.minAllowedPrice,
                 maxAllowedPrice = instInfo?.maxAllowedPrice?.takeIf { it > 0 } ?: snapshot.maxAllowedPrice,
                 orderBook = if (limits.isNotEmpty()) limits else snapshot.orderBook,
-                clientFlow = liveClient ?: snapshot.clientFlow,
+                clientFlow = resolvedFlow,
                 avgVolume30 = avgVol30,
                 etfCancelNav = resolvedCancelNav,
                 etfNavBubblePct = resolvedBubblePct
@@ -1640,6 +2404,11 @@ class MarketRepository(
         val combinedStocks = (finalStocks + optionSnaps)
         val anomalies = SignalAndRadarEngine.detectPreNewsAnomalies(finalStocks, sandboxNews)
         val optionsSummary = OptionsAndEtfAnalyzer.summarizeOptions(sandboxOptions)
+        val sentiment = SignalAndRadarEngine.evaluateMarketSentiment(
+            overview = overview,
+            snapshots = combinedStocks,
+            isFallbackSnapshot = true
+        )
         return MarketFeedBundle(
             overview = overview,
             stocks = combinedStocks,
@@ -1650,7 +2419,8 @@ class MarketRepository(
             optionsSummary = optionsSummary,
             blockTrades = OfflineSandboxMarketProvider.buildSandboxBlockTrades(),
             sourceMode = DataSourceMode.OFFLINE_SANDBOX,
-            marketRegime = regime
+            marketRegime = regime,
+            marketSentiment = sentiment
         )
     }
 

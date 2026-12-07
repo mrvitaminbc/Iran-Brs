@@ -54,6 +54,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.outlined.Analytics
@@ -109,12 +111,22 @@ fun CustomScreenerHeaderCard(
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Icon(Icons.Outlined.FilterAlt, contentDescription = null, tint = ElectricCyan)
-                    Text("فیلترساز اختصاصی معامله‌گر", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "فیلترساز اختصاصی معامله‌گر",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 OutlinedButton(
                     onClick = { showBuilderDialog = true },
@@ -122,7 +134,7 @@ fun CustomScreenerHeaderCard(
                 ) {
                     Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("ساخت فیلتر", style = MaterialTheme.typography.labelMedium)
+                    Text("ساخت فیلتر", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                 }
             }
 
@@ -206,57 +218,70 @@ fun CustomScreenerHeaderCard(
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "نتیجه بک‌تست (${backtestResult.testedSymbolsCount} نماد • ${backtestResult.totalSignals} سیگنال)",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = ElectricCyan
+                                color = ElectricCyan,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
                             Text(
                                 text = "برتری: ${TseFormatter.percent(backtestResult.excessReturnPct)}",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = excessColor
+                                color = excessColor,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column {
-                                Text("نرخ برد", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("نرخ برد", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     "${TseFormatter.decimal(backtestResult.winRatePct, 0)}٪",
                                     fontFamily = JetBrainsMonoFamily,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (backtestResult.winRatePct >= 50.0) fin.bullish else fin.warning
+                                    color = if (backtestResult.winRatePct >= 50.0) fin.bullish else fin.warning,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
-                            Column {
-                                Text("میانگین خالص", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("میانگین خالص", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     TseFormatter.percent(backtestResult.avgReturnPct),
                                     fontFamily = JetBrainsMonoFamily,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (backtestResult.avgReturnPct >= 0.0) fin.bullish else fin.bearish
+                                    color = if (backtestResult.avgReturnPct >= 0.0) fin.bullish else fin.bearish,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
-                            Column {
-                                Text("بازده معیار", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("بازده معیار", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     TseFormatter.percent(backtestResult.benchmarkReturnPct),
                                     fontFamily = JetBrainsMonoFamily,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text("حداکثر افت", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                                Text("حداکثر افت", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     "-${TseFormatter.decimal(backtestResult.maxDrawdownPct, 1)}٪",
                                     fontFamily = JetBrainsMonoFamily,
                                     fontWeight = FontWeight.Bold,
-                                    color = fin.warning
+                                    color = fin.warning,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -452,30 +477,41 @@ fun OptionsSentimentHeaderCard(
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("تابلوی اختیار معامله (Put/Call)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "تابلوی اختیار معامله (Put/Call)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
                 Text(
                     text = "PCR: ${TseFormatter.decimal(summary.putCallRatio, 2)}",
                     fontFamily = JetBrainsMonoFamily,
                     fontWeight = FontWeight.Bold,
-                    color = pcrColor
+                    color = pcrColor,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
             Text(
                 text = "${summary.sentimentLabel} • نمایش $filteredCount از ${summary.contracts.size} قرارداد",
                 style = MaterialTheme.typography.bodySmall,
-                color = pcrColor
+                color = pcrColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column {
-                    Text("ارزش کل Call", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(TseFormatter.marketValueCompact(summary.callValueRial), fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, color = fin.bullish)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("ارزش کل Call", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(TseFormatter.marketValueCompact(summary.callValueRial), fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, color = fin.bullish, maxLines = 1, softWrap = false)
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("ارزش کل Put", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(TseFormatter.marketValueCompact(summary.putValueRial), fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, color = fin.bearish)
+                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                    Text("ارزش کل Put", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(TseFormatter.marketValueCompact(summary.putValueRial), fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, color = fin.bearish, maxLines = 1, softWrap = false)
                 }
             }
             OutlinedTextField(
@@ -569,18 +605,29 @@ fun OptionContractCard(
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(contract.symbol, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = contract.symbol,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .background(accent.copy(alpha = 0.16f))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
-                        Text(if (isCall) "CALL" else "PUT", fontSize = 10.sp, color = accent, fontWeight = FontWeight.Bold)
+                        Text(if (isCall) "CALL" else "PUT", fontSize = 10.sp, color = accent, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
                 Text(
@@ -588,18 +635,22 @@ fun OptionContractCard(
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 11.sp,
                     color = ElectricCyan,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "دارایی پایه: ${contract.underlyingSymbol} • سررسید: ${contract.expiryDate}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 if (onOpenUnderlying != null) {
@@ -614,32 +665,63 @@ fun OptionContractCard(
                             text = "سهم پایه",
                             fontSize = 10.sp,
                             color = ElectricCyan,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("اعمال: ${TseFormatter.price(contract.strikePrice)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp)
-                Text("پرمیوم: ${TseFormatter.price(contract.premiumPrice)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, color = accent)
-                Text("ارزش: ${TseFormatter.marketValueCompact(contract.valueRial)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "اعمال: ${TseFormatter.price(contract.strikePrice)}",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "پرمیوم: ${TseFormatter.price(contract.premiumPrice)}",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 11.sp,
+                    color = accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "ارزش: ${TseFormatter.marketValueCompact(contract.valueRial)}",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f)
+                )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "موقعیت باز: ${TseFormatter.volumeShort(contract.openInterest)} • حجم: ${TseFormatter.volumeShort(contract.volume)}",
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = "عمق بازار و جزئیات ←",
                     style = MaterialTheme.typography.labelSmall,
                     color = ElectricCyan,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
@@ -670,18 +752,29 @@ fun BlockTradeCard(
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(item.symbol, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = item.symbol,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .background(ElectricCyan.copy(alpha = 0.14f))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
-                        Text(item.tag, fontSize = 10.sp, color = ElectricCyan, fontWeight = FontWeight.Bold)
+                        Text(item.tag, fontSize = 10.sp, color = ElectricCyan, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
                 Text(
@@ -689,14 +782,22 @@ fun BlockTradeCard(
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    color = chgColor
+                    color = chgColor,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
-            Text(item.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("قیمت: ${TseFormatter.price(item.price)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp)
-                Text("حجم: ${TseFormatter.volumeShort(item.volume)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp)
-                Text("ارزش: ${TseFormatter.marketValueCompact(item.valueRial)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, color = ElectricCyan, fontWeight = FontWeight.Bold)
+            Text(
+                text = item.name,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("قیمت: ${TseFormatter.price(item.price)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text("حجم: ${TseFormatter.volumeShort(item.volume)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                Text("ارزش: ${TseFormatter.marketValueCompact(item.valueRial)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, color = ElectricCyan, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
             }
         }
     }
@@ -728,16 +829,25 @@ fun EtfBubbleHeaderCard(
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("تابلوی حباب و آربیتراژ صندوق‌ها (ETF)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "تابلوی حباب و آربیتراژ صندوق‌ها (ETF)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
                 Text(
                     text = "میانگین: ${TseFormatter.percent(avgBubble)}",
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (avgBubble <= 0.0) fin.bullish else fin.warning
+                    color = if (avgBubble <= 0.0) fin.bullish else fin.warning,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
             Text(
@@ -794,18 +904,29 @@ fun EtfBubbleScannerCard(
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stock.symbol, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stock.symbol,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .background(ElectricCyan.copy(alpha = 0.14f))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
-                        Text(category.titleFa, fontSize = 10.sp, color = ElectricCyan, fontWeight = FontWeight.Bold)
+                        Text(category.titleFa, fontSize = 10.sp, color = ElectricCyan, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
                 Text(
@@ -816,29 +937,40 @@ fun EtfBubbleScannerCard(
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    color = navColor
+                    color = navColor,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
             Text(
                 text = "${stock.name} • کارمزد رفت‌وبرگشت: ${TseFormatter.decimal(feeClass.roundTripPct, 2)}٪",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("تابلو: ${TseFormatter.price(stock.lastPrice)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("تابلو: ${TseFormatter.price(stock.lastPrice)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Text(
                     text = "NAV: ${stock.etfCancelNav?.let { TseFormatter.price(it) } ?: "--"}",
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 11.sp,
-                    color = ElectricCyan
+                    color = ElectricCyan,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = TseFormatter.percent(stock.lastChangePct),
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (stock.lastChangePct >= 0.0) fin.bullish else fin.bearish
+                    color = if (stock.lastChangePct >= 0.0) fin.bullish else fin.bearish,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(0.75f)
                 )
             }
         }

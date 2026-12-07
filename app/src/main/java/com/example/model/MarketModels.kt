@@ -45,19 +45,24 @@ data class ClientTypeFlow(
     val buyIndividualValue: Long = 0L,
     val buyLegalValue: Long = 0L,
     val sellIndividualValue: Long = 0L,
-    val sellLegalValue: Long = 0L
+    val sellLegalValue: Long = 0L,
+    val cachedBuyerPowerRatio: Double? = null,
+    val cachedBuyerPerCapitaRial: Double? = null,
+    val cachedSellerPerCapitaRial: Double? = null
 ) {
     val buyerPerCapitaRial: Double
-        get() = if (buyIndividualCount > 0) buyIndividualValue.toDouble() / buyIndividualCount else 0.0
+        get() = cachedBuyerPerCapitaRial
+            ?: if (buyIndividualCount > 0) buyIndividualValue.toDouble() / buyIndividualCount else 0.0
 
     val sellerPerCapitaRial: Double
-        get() = if (sellIndividualCount > 0) sellIndividualValue.toDouble() / sellIndividualCount else 0.0
+        get() = cachedSellerPerCapitaRial
+            ?: if (sellIndividualCount > 0) sellIndividualValue.toDouble() / sellIndividualCount else 0.0
 
     val buyerPowerRatio: Double
-        get() {
+        get() = cachedBuyerPowerRatio ?: run {
             val buyPerCapita = if (buyIndividualCount > 0) buyIndividualVolume.toDouble() / buyIndividualCount else 0.0
             val sellPerCapita = if (sellIndividualCount > 0) sellIndividualVolume.toDouble() / sellIndividualCount else 0.0
-            return if (sellPerCapita > 0.0) buyPerCapita / sellPerCapita else if (buyPerCapita > 0.0) 2.5 else 1.0
+            if (sellPerCapita > 0.0) buyPerCapita / sellPerCapita else if (buyPerCapita > 0.0) 2.5 else 1.0
         }
 
     val netIndividualMoneyRial: Long
@@ -690,4 +695,32 @@ data class RelativeStrengthSeries(
     val labelFa: String
 )
 
+data class BoardSentimentBreakdown(
+    val board: MarketBoard,
+    val totalCount: Int,
+    val risingCount: Int,
+    val fallingCount: Int,
+    val unchangedCount: Int
+) {
+    val risingSharePct: Double
+        get() = if (totalCount > 0) (risingCount.toDouble() / totalCount.toDouble()) * 100.0 else 0.0
+}
 
+data class MarketSentimentSummary(
+    val risingCount: Int,
+    val fallingCount: Int,
+    val unchangedCount: Int,
+    val totalSymbolsCount: Int,
+    val tradedSymbolsCount: Int,
+    val buyQueueCount: Int,
+    val sellQueueCount: Int,
+    val advancingValueRial: Long,
+    val decliningValueRial: Long,
+    val netIndividualFlowRial: Long,
+    val sentimentScore: Int,
+    val sentimentLabelFa: String,
+    val breadthRatioPct: Double,
+    val boardBreakdowns: List<BoardSentimentBreakdown>,
+    val sourceTimestampLabel: String = "",
+    val isFallbackSnapshot: Boolean = false
+)

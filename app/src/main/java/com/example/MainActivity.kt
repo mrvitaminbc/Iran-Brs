@@ -295,12 +295,14 @@ fun TseSignalAppRoot(
     val quickSearchResults by viewModel.quickSearchResults.collectAsStateWithLifecycle()
     val marketFilter by viewModel.marketFilter.collectAsStateWithLifecycle()
     val selectedSector by viewModel.selectedSector.collectAsStateWithLifecycle()
+    val marketSort by viewModel.marketSort.collectAsStateWithLifecycle()
     val signalFilter by viewModel.signalFilter.collectAsStateWithLifecycle()
     val refreshSeconds by viewModel.refreshIntervalSeconds.collectAsStateWithLifecycle()
     val darkTheme by viewModel.darkThemeEnabled.collectAsStateWithLifecycle()
     val backgroundAlertsEnabled by viewModel.backgroundAlertsEnabled.collectAsStateWithLifecycle()
     val useSandbox by viewModel.useSandboxMode.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
+    val isRefreshingSentiment by viewModel.isRefreshingSentiment.collectAsStateWithLifecycle()
     val screenerBacktestResult by viewModel.screenerBacktestResult.collectAsStateWithLifecycle()
     val isRunningScreenerBacktest by viewModel.isRunningScreenerBacktest.collectAsStateWithLifecycle()
     val backupStatusMessage by viewModel.backupStatusMessage.collectAsStateWithLifecycle()
@@ -473,7 +475,11 @@ fun TseSignalAppRoot(
                                 onOpenSettings = { selectedTab = 4 },
                                 modifier = contentModifier,
                                 pinnedCodes = pinnedCodes,
-                                onTogglePin = viewModel::togglePinnedSymbol
+                                onTogglePin = viewModel::togglePinnedSymbol,
+                                activeSort = marketSort,
+                                onSortSelect = viewModel::selectMarketSort,
+                                isRefreshingSentiment = isRefreshingSentiment,
+                                onRefreshSentiment = viewModel::refreshMarketSentiment
                             )
                             1 -> WatchlistAndAiScreen(
                                 marketState = marketState,

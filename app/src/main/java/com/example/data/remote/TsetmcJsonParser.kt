@@ -10,6 +10,7 @@ import com.example.model.OrderBookLevel
 import com.example.model.ShareChangeEvent
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.roundToLong
 
 data class RawMarketItem(
     val insCode: String,
@@ -103,19 +104,44 @@ object TsetmcJsonParser {
 
     private fun parseClientTypeObject(obj: JSONObject): ClientTypeFlow {
         return ClientTypeFlow(
-            buyIndividualVolume = obj.optLongAny("buyIVolume", "buy_I_Volume"),
-            buyLegalVolume = obj.optLongAny("buyNVolume", "buy_N_Volume"),
-            sellIndividualVolume = obj.optLongAny("sellIVolume", "sell_I_Volume"),
-            sellLegalVolume = obj.optLongAny("sellNVolume", "sell_N_Volume"),
-            buyIndividualCount = obj.optIntAny("buyICount", "buy_CountI"),
-            buyLegalCount = obj.optIntAny("buyNCount", "buy_CountN"),
-            sellIndividualCount = obj.optIntAny("sellICount", "sell_CountI"),
-            sellLegalCount = obj.optIntAny("sellNCount", "sell_CountN"),
-            buyIndividualValue = obj.optLongAny("buyIValue", "buy_I_Value"),
-            buyLegalValue = obj.optLongAny("buyNValue", "buy_N_Value"),
-            sellIndividualValue = obj.optLongAny("sellIValue", "sell_I_Value"),
-            sellLegalValue = obj.optLongAny("sellNValue", "sell_N_Value")
+            buyIndividualVolume = obj.optLongAny("buyIVolume", "buy_I_Volume", "Buy_I_Volume", "buyIVol"),
+            buyLegalVolume = obj.optLongAny("buyNVolume", "buy_N_Volume", "Buy_N_Volume", "buyNVol"),
+            sellIndividualVolume = obj.optLongAny("sellIVolume", "sell_I_Volume", "Sell_I_Volume", "sellIVol"),
+            sellLegalVolume = obj.optLongAny("sellNVolume", "sell_N_Volume", "Sell_N_Volume", "sellNVol"),
+            buyIndividualCount = obj.optIntAny("buyICount", "buy_CountI", "Buy_CountI", "buyI_Count", "buyCountI"),
+            buyLegalCount = obj.optIntAny("buyNCount", "buy_CountN", "Buy_CountN", "buyN_Count", "buyCountN"),
+            sellIndividualCount = obj.optIntAny("sellICount", "sell_CountI", "Sell_CountI", "sellI_Count", "sellCountI"),
+            sellLegalCount = obj.optIntAny("sellNCount", "sell_CountN", "Sell_CountN", "sellN_Count", "sellCountN"),
+            buyIndividualValue = obj.optLongAny("buyIValue", "buy_I_Value", "Buy_I_Value", "buyIVal"),
+            buyLegalValue = obj.optLongAny("buyNValue", "buy_N_Value", "Buy_N_Value", "buyNVal"),
+            sellIndividualValue = obj.optLongAny("sellIValue", "sell_I_Value", "Sell_I_Value", "sellIVal"),
+            sellLegalValue = obj.optLongAny("sellNValue", "sell_N_Value", "Sell_N_Value", "sellNVal")
         )
+    }
+
+    fun parseLatestClientTypeFromHistory(rawJson: String): ClientTypeFlow? {
+        val trimmed = rawJson.trim()
+        if (trimmed.isEmpty()) return null
+        val arr = if (trimmed.startsWith("[")) {
+            JSONArray(trimmed)
+        } else {
+            val root = JSONObject(trimmed)
+            root.optJSONArrayAny("clientType", "clientTypeHistory", "data") ?: return null
+        }
+        var bestDate = -1
+        var bestFlow: ClientTypeFlow? = null
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val dEven = obj.optIntAny("recDate", "dEven")
+            val flow = parseClientTypeObject(obj)
+            val hasActivity = flow.buyIndividualVolume > 0L || flow.sellIndividualVolume > 0L ||
+                flow.buyIndividualValue > 0L || flow.sellIndividualValue > 0L
+            if (hasActivity && dEven >= bestDate) {
+                bestDate = dEven
+                bestFlow = flow
+            }
+        }
+        return bestFlow
     }
 
     fun parseMarketWatchWithMeta(rawJson: String, defaultBoardFlow: Int = 0): MarketWatchBatchResult {
@@ -133,7 +159,7 @@ object TsetmcJsonParser {
             return MarketWatchBatchResult(items, 0L, maxH)
         }
         val root = JSONObject(trimmed)
-        val array = root.optJSONArrayAny("marketwatch", "marketWatch", "data")
+        val array = root.optJSONArrayAny("marketwatch", "marketWatch", "marketWatchList", "data")
             ?: return MarketWatchBatchResult(emptyList(), 0L, 0)
         val items = parseInstrumentList(array, defaultBoardFlow = defaultBoardFlow)
         val refId = root.optLongAny("refid", "refId", "RefID")
@@ -365,7 +391,7 @@ object TsetmcJsonParser {
             return parseInstrumentList(JSONArray(trimmed), defaultBoardFlow = defaultBoardFlow)
         }
         val root = JSONObject(trimmed)
-        val directArray = root.optJSONArrayAny("marketMap", "data")
+        val directArray = root.optJSONArrayAny("marketMap", "marketMapData", "data")
         if (directArray != null) {
             return parseInstrumentList(directArray, defaultBoardFlow = defaultBoardFlow)
         }
@@ -415,10 +441,10 @@ object TsetmcJsonParser {
                 .ifBlank { nestedInst?.optStringAny("lVal18AFC", "lVal18", "l18", "lva", "symbol").orEmpty() }
                 .ifBlank { obj.optStringAny("lVal30", "lvc", "name", "title") }
                 .trim()
-            val isin = obj.optStringAny("isin", "cIsin", "instrumentID", "instrumentId")
-                .ifBlank { nestedInst?.optStringAny("cIsin", "instrumentID", "isin").orEmpty() }
-            var insCode = obj.optStringAny("insCode", "inscode", "id", "code", "tseId")
-                .ifBlank { nestedInst?.optStringAny("insCode", "inscode", "id").orEmpty() }
+            val isin = obj.optStringAny("isin", "cIsin", "insID", "instrumentID", "instrumentId")
+                .ifBlank { nestedInst?.optStringAny("cIsin", "insID", "instrumentID", "isin").orEmpty() }
+            var insCode = obj.optStringAny("insCode", "inscode", "InsCode", "id", "code", "tseId")
+                .ifBlank { nestedInst?.optStringAny("insCode", "inscode", "InsCode", "id").orEmpty() }
             if (insCode.isBlank() && allowSyntheticInsCode && rawSymbol.isNotBlank()) {
                 insCode = isin.ifBlank { "custom_${kotlin.math.abs(rawSymbol.hashCode())}" }
             }
@@ -432,7 +458,9 @@ object TsetmcJsonParser {
             val rawClosing = obj.optLongAny("pClosing", "pc", "priceClose", "closingPrice", "close", "finalPrice")
             val rawLast = obj.optLongAny("pDrCotVal", "pl", "priceLast", "lastPrice", "last", "price", "currentPrice")
             val rawYesterday = obj.optLongAny("priceYesterday", "py", "yesterdayPrice", "prevClose", "previousClose")
-            val pct = obj.optDoubleOrNull("percent", "priceChangePercent", "pChange", "changePct", "changePercent")
+            val pctLast = obj.optDoubleOrNull("plp", "lastChangePercent", "pDrCotValPercent")
+            val pctClose = obj.optDoubleOrNull("percent", "percentChange", "priceChangePercent", "pChange", "pcp", "changePct", "changePercent")
+            val rawPriceChange = obj.optLongAny("priceChange", "change")
 
             val basePrice = when {
                 rawLast > 0L -> rawLast
@@ -446,12 +474,17 @@ object TsetmcJsonParser {
             }
             val yesterday = when {
                 rawYesterday > 0L -> rawYesterday
-                pct != null && resolvedClosing > 0L -> (resolvedClosing / (1.0 + pct / 100.0)).toLong()
+                pctLast != null && last > 0L && (1.0 + pctLast / 100.0) > 0.05 ->
+                    (last / (1.0 + pctLast / 100.0)).roundToLong()
+                pctClose != null && resolvedClosing > 0L && (1.0 + pctClose / 100.0) > 0.05 ->
+                    (resolvedClosing / (1.0 + pctClose / 100.0)).roundToLong()
+                rawPriceChange != 0L && resolvedClosing > rawPriceChange ->
+                    resolvedClosing - rawPriceChange
                 else -> resolvedClosing
             }
             val open = obj.optLongAny("priceFirst", "pf", "openPrice", "open").let { if (it > 0) it else last }
-            val minP = obj.optLongAny("priceMin", "pmin", "minPrice", "low").let { if (it > 0) it else last }
-            val maxP = obj.optLongAny("priceMax", "pmax", "maxPrice", "high").let { if (it > 0) it else last }
+            val minP = obj.optLongAny("priceMin", "pmin", "pmn", "minPrice", "low").let { if (it > 0) it else last }
+            val maxP = obj.optLongAny("priceMax", "pmax", "pmx", "maxPrice", "high").let { if (it > 0) it else last }
             val trades = obj.optIntAny("zTotTran", "ztt", "tradeCount", "trades")
             val vol = obj.optLongAny("qTotTran5J", "qTotTran", "qtj", "tradeVolume", "volume")
             val value = obj.optLongAny("qTotCap", "vTotTran", "qtc", "tradeValue", "value", "valueRial")
@@ -750,14 +783,14 @@ object TsetmcJsonParser {
                         val valIdx = idx.optDoubleAny("xDrNivJIdx004")
                         val chg = idx.optDoubleAny("indexChange")
                         val pct = idx.optDoubleAny("xVarIdxJRfV")
-                        if (title.contains("شاخص کل") && !title.contains("هم وزن") && totalIndex == 0.0) {
-                            totalIndex = valIdx
-                            totalChange = chg
-                            totalChangePct = pct
-                        } else if (title.contains("هم وزن") && equalIndex == 0.0) {
-                            equalIndex = valIdx
-                            equalChange = chg
-                            equalChangePct = pct
+                        if (title.contains("شاخص کل") && !title.contains("هم وزن")) {
+                            if (totalIndex == 0.0) totalIndex = valIdx
+                            if (totalChange == 0.0) totalChange = chg
+                            if (totalChangePct == 0.0) totalChangePct = pct
+                        } else if (title.contains("هم وزن")) {
+                            if (equalIndex == 0.0) equalIndex = valIdx
+                            if (equalChange == 0.0) equalChange = chg
+                            if (equalChangePct == 0.0) equalChangePct = pct
                         }
                     }
                 }

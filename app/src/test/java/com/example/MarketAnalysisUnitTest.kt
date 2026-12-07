@@ -799,4 +799,528 @@ class MarketAnalysisUnitTest {
         assertTrue(option.board == com.example.model.MarketBoard.OPTIONS)
         assertTrue(option.lastPrice == 845L)
     }
+
+    @Test
+    fun `zero-reset holiday payload detector distinguishes overnight resets from active sessions`() {
+        assertTrue(com.example.data.repository.MarketRepository.isZeroResetMarketPayload(emptyList()))
+
+        val zeroResetBatch = (1..250).map { idx ->
+            com.example.data.remote.RawMarketItem(
+                insCode = "100$idx",
+                isin = "IRO1ZERO00$idx",
+                symbol = "نماد$idx",
+                name = "شرکت $idx",
+                sectorName = "فلزات",
+                board = com.example.model.MarketBoard.BOURSE,
+                openPrice = 0L,
+                lastPrice = 10_000L,
+                closingPrice = 10_000L,
+                yesterdayPrice = 10_000L,
+                minPrice = 0L,
+                maxPrice = 0L,
+                tradeCount = 0,
+                volume = 0L,
+                valueRial = 0L,
+                baseVolume = 1_000_000L,
+                eps = null,
+                pe = null,
+                minAllowedPrice = 9_500L,
+                maxAllowedPrice = 10_500L,
+                orderBook = emptyList()
+            )
+        }
+        assertTrue(com.example.data.repository.MarketRepository.isZeroResetMarketPayload(zeroResetBatch))
+
+        val activeBatch = zeroResetBatch.mapIndexed { idx, item ->
+            if (idx < 30) item.copy(tradeCount = 150, volume = 500_000L, valueRial = 5_000_000_000L) else item
+        }
+        assertTrue(!com.example.data.repository.MarketRepository.isZeroResetMarketPayload(activeBatch))
+    }
+
+    @Test
+    fun `cached ClientTypeFlow overrides preserve buyerPowerRatio and MarketSortHelper sorts all modes accurately`() {
+        val cachedFlow = com.example.model.ClientTypeFlow(
+            buyIndividualValue = 95_000_000_000L,
+            sellIndividualValue = 0L,
+            cachedBuyerPowerRatio = 2.65,
+            cachedBuyerPerCapitaRial = 420_000_000.0,
+            cachedSellerPerCapitaRial = 158_000_000.0
+        )
+        assertTrue(cachedFlow.buyerPowerRatio == 2.65)
+        assertTrue(cachedFlow.buyerPerCapitaRial == 420_000_000.0)
+        assertTrue(cachedFlow.netIndividualMoneyRial == 95_000_000_000L)
+
+        fun buildItem(
+            id: String,
+            symbol: String,
+            last: Long,
+            yesterday: Long,
+            volume: Long,
+            value: Long,
+            eps: Double?,
+            netFlow: Long,
+            bp: Double
+        ): com.example.model.StockSnapshot {
+            val raw = com.example.data.remote.RawMarketItem(
+                insCode = id,
+                isin = "IRO1TEST$id",
+                symbol = symbol,
+                name = symbol,
+                sectorName = "فلزات اساسی",
+                board = com.example.model.MarketBoard.BOURSE,
+                openPrice = yesterday,
+                lastPrice = last,
+                closingPrice = last,
+                yesterdayPrice = yesterday,
+                minPrice = minOf(last, yesterday),
+                maxPrice = maxOf(last, yesterday),
+                tradeCount = 500,
+                volume = volume,
+                valueRial = value,
+                baseVolume = 1_000_000L,
+                eps = eps,
+                pe = eps?.takeIf { it > 0 }?.let { last / it },
+                minAllowedPrice = (yesterday * 0.95).toLong(),
+                maxAllowedPrice = (yesterday * 1.05).toLong(),
+                orderBook = emptyList()
+            )
+            val flow = com.example.model.ClientTypeFlow(
+                buyIndividualValue = if (netFlow >= 0) netFlow else 0L,
+                sellIndividualValue = if (netFlow < 0) -netFlow else 0L,
+                cachedBuyerPowerRatio = bp
+            )
+            return SignalAndRadarEngine.buildSnapshot(raw, flow, listOf(yesterday.toDouble(), last.toDouble()))
+        }
+
+        val sTopGainer = buildItem("1", "فولاد", 10_500L, 10_000L, 2_000_000L, 21_000_000_000L, 2_000.0, 5_000_000_000L, 1.4)
+        val sBiggestLoser = buildItem("2", "خودرو", 9_500L, 10_000L, 10_000_000L, 95_000_000_000L, -100.0, -30_000_000_000L, 0.6)
+        val sSmartMoney = buildItem("3", "فملی", 10_150L, 10_000L, 5_000_000L, 50_000_000_000L, 2_500.0, 40_000_000_000L, 2.9)
+        val list = listOf(sTopGainer, sBiggestLoser, sSmartMoney)
+
+        val byGainers = com.example.ui.viewmodel.MarketSortHelper.sortStocks(list, com.example.ui.viewmodel.MarketSortOption.GAINERS_DESC)
+        assertTrue(byGainers.first().symbol == "فولاد" && byGainers.last().symbol == "خودرو")
+
+        val byLosers = com.example.ui.viewmodel.MarketSortHelper.sortStocks(list, com.example.ui.viewmodel.MarketSortOption.LOSERS_ASC)
+        assertTrue(byLosers.first().symbol == "خودرو" && byLosers.last().symbol == "فولاد")
+
+        val byVolume = com.example.ui.viewmodel.MarketSortHelper.sortStocks(list, com.example.ui.viewmodel.MarketSortOption.VOLUME_DESC)
+        assertTrue(byVolume.first().symbol == "خودرو")
+
+        val bySmartMoney = com.example.ui.viewmodel.MarketSortHelper.sortStocks(list, com.example.ui.viewmodel.MarketSortOption.SMART_MONEY_DESC)
+        assertTrue(bySmartMoney.first().symbol == "فملی")
+
+        val byBuyerPower = com.example.ui.viewmodel.MarketSortHelper.sortStocks(list, com.example.ui.viewmodel.MarketSortOption.BUYER_POWER_DESC)
+        assertTrue(byBuyerPower.first().symbol == "فملی")
+
+        val byPe = com.example.ui.viewmodel.MarketSortHelper.sortStocks(list, com.example.ui.viewmodel.MarketSortOption.PE_ASC)
+        // فملی P/E = 4.06, فولاد P/E = 5.25, خودرو negative EPS/P/E goes last
+        assertTrue(byPe[0].symbol == "فملی" && byPe[1].symbol == "فولاد" && byPe[2].symbol == "خودرو")
+
+        val bySymbol = com.example.ui.viewmodel.MarketSortHelper.sortStocks(list, com.example.ui.viewmodel.MarketSortOption.SYMBOL_ASC)
+        assertTrue(bySymbol.map { it.symbol } == listOf("خودرو", "فملی", "فولاد"))
+    }
+
+    @Test
+    fun `enrichClientFlowValues computes Rial individual flow and per-capita from GetClientTypeAll volumes`() {
+        val raw = com.example.data.remote.RawMarketItem(
+            insCode = "46348559193224090",
+            isin = "IRO1FOLD0001",
+            symbol = "فولاد",
+            name = "فولاد مبارکه",
+            sectorName = "فلزات اساسی",
+            board = com.example.model.MarketBoard.BOURSE,
+            openPrice = 6_000L,
+            lastPrice = 6_200L,
+            closingPrice = 6_100L,
+            yesterdayPrice = 6_000L,
+            minPrice = 5_950L,
+            maxPrice = 6_250L,
+            tradeCount = 5000,
+            volume = 20_000_000L,
+            valueRial = 122_000_000_000L, // avgPrice = 6,100 Rials
+            baseVolume = 10_000_000L,
+            eps = 900.0,
+            pe = 6.7,
+            minAllowedPrice = 5_820L,
+            maxAllowedPrice = 6_180L,
+            orderBook = emptyList()
+        )
+        // Simulate TSETMC GetClientTypeAll (volumes & counts only, Rial values omitted as 0)
+        val volumeOnlyFlow = com.example.model.ClientTypeFlow(
+            buyIndividualVolume = 15_000_000L,
+            buyLegalVolume = 5_000_000L,
+            sellIndividualVolume = 8_000_000L,
+            sellLegalVolume = 12_000_000L,
+            buyIndividualCount = 150,
+            buyLegalCount = 5,
+            sellIndividualCount = 400,
+            sellLegalCount = 8
+        )
+        val enriched = com.example.data.repository.MarketRepository.enrichClientFlowValues(volumeOnlyFlow, raw)
+        assertTrue(enriched.buyIndividualValue == 15_000_000L * 6_100L)
+        assertTrue(enriched.sellIndividualValue == 8_000_000L * 6_100L)
+        assertTrue(enriched.netIndividualMoneyRial == 7_000_000L * 6_100L)
+        assertTrue(enriched.buyerPerCapitaRial > 0.0)
+        assertTrue(enriched.sellerPerCapitaRial > 0.0)
+        assertTrue(enriched.buyerPowerRatio > 4.0)
+    }
+
+    @Test
+    fun `market regime does not falsely diagnose bearish pressure when market is positive or breadth is missing`() {
+        val positiveNoBreadthOverview = com.example.model.MarketOverview(
+            totalIndex = 2_850_000.0,
+            totalIndexChange = 32_000.0,
+            totalIndexChangePct = 1.14,
+            equalWeightedIndex = 880_000.0,
+            equalWeightedChange = 0.0,
+            equalWeightedChangePct = 0.0,
+            totalTrades = 320_000L,
+            totalVolume = 9_500_000_000L,
+            totalValueRial = 68_000_000_000_000L,
+            marketStateTitle = "بازار مثبت",
+            lastUpdateTime = "12:30:00",
+            advancersCount = 0,
+            declinersCount = 0,
+            netMarketIndividualFlowRial = 4_500_000_000_000L
+        )
+        val regimeNoBreadth = SignalAndRadarEngine.evaluateMarketRegime(positiveNoBreadthOverview, emptyList())
+        assertTrue(
+            "Positive market with 0/0 breadth must never be BEARISH_PRESSURE, was ${regimeNoBreadth.kind}",
+            regimeNoBreadth.kind != com.example.model.MarketRegimeKind.BEARISH_PRESSURE
+        )
+        assertTrue(
+            regimeNoBreadth.kind == com.example.model.MarketRegimeKind.MODERATE_BULLISH ||
+                regimeNoBreadth.kind == com.example.model.MarketRegimeKind.STRONG_BULLISH
+        )
+
+        val positiveBroadOverview = positiveNoBreadthOverview.copy(
+            advancersCount = 460,
+            declinersCount = 210,
+            equalWeightedChange = 8_200.0,
+            equalWeightedChangePct = 0.94
+        )
+        val bullRegime = SignalAndRadarEngine.evaluateMarketRegime(positiveBroadOverview, emptyList())
+        assertTrue(bullRegime.kind == com.example.model.MarketRegimeKind.STRONG_BULLISH)
+
+        // Stage-8 partial batch: 20 active flagship stocks out of 1,500 rows must still count as zero-reset
+        val largeZeroedWith20Active = (1..1500).map { idx ->
+            com.example.data.remote.RawMarketItem(
+                insCode = "900$idx",
+                isin = "IRO1T$idx",
+                symbol = "سهم$idx",
+                name = "شرکت $idx",
+                sectorName = "فلزات",
+                board = com.example.model.MarketBoard.BOURSE,
+                openPrice = 10_000L,
+                lastPrice = 10_000L,
+                closingPrice = 10_000L,
+                yesterdayPrice = 10_000L,
+                minPrice = 10_000L,
+                maxPrice = 10_000L,
+                tradeCount = if (idx <= 20) 500 else 0,
+                volume = if (idx <= 20) 1_000_000L else 0L,
+                valueRial = if (idx <= 20) 10_000_000_000L else 0L,
+                baseVolume = 500_000L,
+                eps = null,
+                pe = null,
+                minAllowedPrice = 9_500L,
+                maxAllowedPrice = 10_500L,
+                orderBook = emptyList()
+            )
+        }
+        assertTrue(com.example.data.repository.MarketRepository.isZeroResetMarketPayload(largeZeroedWith20Active))
+    }
+
+    @Test
+    fun `resolveEffectiveRawItems preserves full market breadth even when only 20 flagship items have volume`() {
+        val rawItems = (1..800).map { idx ->
+            val yesterday = 10_000L
+            val last = when {
+                idx <= 420 -> 10_300L
+                idx <= 690 -> 9_700L
+                else -> 10_000L
+            }
+            com.example.data.remote.RawMarketItem(
+                insCode = "ins_$idx",
+                isin = "IRO1T$idx",
+                symbol = "نماد$idx",
+                name = "شرکت $idx",
+                sectorName = "فلزات",
+                board = com.example.model.MarketBoard.BOURSE,
+                openPrice = yesterday,
+                lastPrice = last,
+                closingPrice = last,
+                yesterdayPrice = yesterday,
+                minPrice = 9_500L,
+                maxPrice = 10_500L,
+                tradeCount = if (idx <= 20) 450 else 0,
+                volume = if (idx <= 20) 2_000_000L else 0L,
+                valueRial = if (idx <= 20) 20_000_000_000L else 0L,
+                baseVolume = 500_000L,
+                eps = 500.0,
+                pe = 20.0,
+                minAllowedPrice = 9_500L,
+                maxAllowedPrice = 10_500L,
+                orderBook = emptyList()
+            )
+        }
+        val flows = (1..400).associate { idx ->
+            "ins_$idx" to com.example.model.ClientTypeFlow(
+                buyIndividualVolume = 500_000L,
+                sellIndividualVolume = 200_000L,
+                buyIndividualCount = 25,
+                sellIndividualCount = 15
+            )
+        }
+
+        val resolved = com.example.data.repository.MarketRepository.resolveEffectiveRawItems(rawItems, flows)
+        assertTrue(resolved.size == 800)
+        assertTrue(com.example.data.repository.MarketRepository.hasEffectivePriceChangesPayload(resolved))
+    }
+
+    @Test
+    fun `full market cache readiness and persistence guard protect against 20 stock shrunk cache`() {
+        fun buildTestSnapshot(
+            symbol: String,
+            changePct: Double,
+            volume: Long,
+            netIndividualRial: Long
+        ): com.example.model.StockSnapshot {
+            val yesterday = 10_000L
+            val last = (yesterday * (1.0 + changePct / 100.0)).toLong()
+            val raw = com.example.data.remote.RawMarketItem(
+                insCode = "code_$symbol",
+                isin = "IRO1$symbol",
+                symbol = symbol,
+                name = symbol,
+                sectorName = "فلزات",
+                board = com.example.model.MarketBoard.BOURSE,
+                openPrice = yesterday,
+                lastPrice = last,
+                closingPrice = last,
+                yesterdayPrice = yesterday,
+                minPrice = minOf(yesterday, last),
+                maxPrice = maxOf(yesterday, last),
+                tradeCount = if (volume > 0L) 200 else 0,
+                volume = volume,
+                valueRial = volume * last,
+                baseVolume = 1_000_000L,
+                eps = 500.0,
+                pe = 20.0,
+                minAllowedPrice = 9_500L,
+                maxAllowedPrice = 10_500L,
+                orderBook = emptyList()
+            )
+            val flow = com.example.model.ClientTypeFlow(
+                buyIndividualValue = if (netIndividualRial >= 0L) netIndividualRial else 0L,
+                sellIndividualValue = if (netIndividualRial < 0L) -netIndividualRial else 0L
+            )
+            return SignalAndRadarEngine.buildSnapshot(raw, flow, listOf(yesterday.toDouble(), last.toDouble()))
+        }
+
+        val twentyFlagships = (1..20).map { idx ->
+            buildTestSnapshot(
+                symbol = "فولاد$idx",
+                changePct = if (idx <= 12) 2.1 else if (idx <= 15) -1.5 else 0.0,
+                volume = 5_000_000L,
+                netIndividualRial = 12_000_000_000L
+            )
+        }
+        // A shrunk 20-stock cache (12 positive / 3 negative) must NEVER be accepted as full-market ready
+        assertTrue(
+            !com.example.data.repository.MarketRepository.isFullMarketCacheReady(
+                stocks = twentyFlagships,
+                advancersCount = 12,
+                declinersCount = 3
+            )
+        )
+        // And it must NEVER overwrite an existing full-market (>= 60 stocks) cache OR another existing shrunk cache
+        assertTrue(
+            !com.example.data.repository.MarketRepository.shouldPersistMarketSnapshot(
+                finalStocks = twentyFlagships,
+                advancers = 12,
+                decliners = 3,
+                existingCachedSnapshotCount = 720
+            )
+        )
+        assertTrue(
+            !com.example.data.repository.MarketRepository.shouldPersistMarketSnapshot(
+                finalStocks = twentyFlagships,
+                advancers = 12,
+                decliners = 3,
+                existingCachedSnapshotCount = 20
+            )
+        )
+
+        val fullMarketStocks = (1..120).map { idx ->
+            buildTestSnapshot(
+                symbol = "سهم$idx",
+                changePct = if (idx <= 70) 1.8 else -1.2,
+                volume = 3_000_000L,
+                netIndividualRial = if (idx == 1) 5_000_000_000L else 0L
+            )
+        }
+        assertTrue(
+            com.example.data.repository.MarketRepository.isFullMarketCacheReady(
+                stocks = fullMarketStocks,
+                advancersCount = 70,
+                declinersCount = 50
+            )
+        )
+        assertTrue(
+            com.example.data.repository.MarketRepository.shouldPersistMarketSnapshot(
+                finalStocks = fullMarketStocks,
+                advancers = 70,
+                decliners = 50,
+                existingCachedSnapshotCount = 20
+            )
+        )
+    }
+
+    @Test
+    fun `evaluateMarketSentiment accurately aggregates rising vs falling symbols, board breakdown, and score`() {
+        fun makeStock(
+            id: Int,
+            board: com.example.model.MarketBoard,
+            changePct: Double,
+            valueRial: Long
+        ): com.example.model.StockSnapshot {
+            val yesterday = 10_000L
+            val last = (yesterday * (1.0 + changePct / 100.0)).toLong()
+            val raw = com.example.data.remote.RawMarketItem(
+                insCode = "sent_$id",
+                isin = "IRO1S$id",
+                symbol = "نماد$id",
+                name = "شرکت $id",
+                sectorName = "خودرو",
+                board = board,
+                openPrice = yesterday,
+                lastPrice = last,
+                closingPrice = last,
+                yesterdayPrice = yesterday,
+                minPrice = minOf(yesterday, last),
+                maxPrice = maxOf(yesterday, last),
+                tradeCount = 100,
+                volume = (valueRial / last.coerceAtLeast(1L)),
+                valueRial = valueRial,
+                baseVolume = 500_000L,
+                eps = 400.0,
+                pe = 12.0,
+                minAllowedPrice = 9_500L,
+                maxAllowedPrice = 10_500L,
+                orderBook = emptyList()
+            )
+            return SignalAndRadarEngine.buildSnapshot(
+                raw = raw,
+                flow = com.example.model.ClientTypeFlow(),
+                sparkline = listOf(yesterday.toDouble(), last.toDouble())
+            )
+        }
+
+        val bullishStocks = buildList {
+            repeat(40) { i -> add(makeStock(i, com.example.model.MarketBoard.BOURSE, 2.5, 20_000_000_000L)) }
+            repeat(15) { i -> add(makeStock(100 + i, com.example.model.MarketBoard.FARABOURSE, 1.8, 10_000_000_000L)) }
+            repeat(5) { i -> add(makeStock(200 + i, com.example.model.MarketBoard.ETF, 0.0, 2_000_000_000L)) }
+            repeat(10) { i -> add(makeStock(300 + i, com.example.model.MarketBoard.BOURSE, -1.4, 5_000_000_000L)) }
+        }
+        val bullishOverview = com.example.model.MarketOverview(
+            totalIndex = 2_850_000.0,
+            totalIndexChange = 42_000.0,
+            totalIndexChangePct = 1.5,
+            equalWeightedIndex = 890_000.0,
+            equalWeightedChange = 14_000.0,
+            equalWeightedChangePct = 1.6,
+            totalTrades = 650_000L,
+            totalVolume = 14_000_000_000L,
+            totalValueRial = 1_000_000_000_000L,
+            marketStateTitle = "بازار باز",
+            lastUpdateTime = "12:15",
+            lastDateLabel = "1403/09/18",
+            advancersCount = 55,
+            declinersCount = 10,
+            netMarketIndividualFlowRial = 35_000_000_000L
+        )
+        val bullishSentiment = SignalAndRadarEngine.evaluateMarketSentiment(bullishOverview, bullishStocks)
+        assertTrue(bullishSentiment.risingCount == 55)
+        assertTrue(bullishSentiment.fallingCount == 10)
+        assertTrue(bullishSentiment.unchangedCount == 5)
+        assertTrue(bullishSentiment.totalSymbolsCount == 70)
+        assertTrue(bullishSentiment.advancingValueRial > bullishSentiment.decliningValueRial)
+        assertTrue("Expected bullish sentiment >= 65, got ${bullishSentiment.sentimentScore}", bullishSentiment.sentimentScore >= 65)
+        assertTrue(bullishSentiment.boardBreakdowns.size == 3)
+        val bourseRow = bullishSentiment.boardBreakdowns.first { it.board == com.example.model.MarketBoard.BOURSE }
+        assertTrue(bourseRow.risingCount == 40 && bourseRow.fallingCount == 10)
+
+        val bearishStocks = (1..50).map { i ->
+            makeStock(
+                id = 500 + i,
+                board = com.example.model.MarketBoard.BOURSE,
+                changePct = if (i <= 10) 1.0 else -2.8,
+                valueRial = 12_000_000_000L
+            )
+        }
+        val bearishOverview = bullishOverview.copy(
+            totalIndexChangePct = -1.9,
+            equalWeightedChangePct = -2.2,
+            advancersCount = 10,
+            declinersCount = 40,
+            netMarketIndividualFlowRial = -40_000_000_000L
+        )
+        val bearishSentiment = SignalAndRadarEngine.evaluateMarketSentiment(bearishOverview, bearishStocks)
+        assertTrue(bearishSentiment.risingCount == 10 && bearishSentiment.fallingCount == 40)
+        assertTrue("Expected bearish sentiment <= 35, got ${bearishSentiment.sentimentScore}", bearishSentiment.sentimentScore <= 35)
+
+        val fallbackOverview = bullishOverview.copy(advancersCount = 412, declinersCount = 218)
+        val fallbackSentiment = SignalAndRadarEngine.evaluateMarketSentiment(fallbackOverview, emptyList(), isFallbackSnapshot = true)
+        assertTrue(fallbackSentiment.risingCount == 412)
+        assertTrue(fallbackSentiment.fallingCount == 218)
+        assertTrue(fallbackSentiment.isFallbackSnapshot)
+    }
+
+    @Test
+    fun `squarified treemap layout partitions bounds proportionally without overlap`() {
+        val inputs = listOf(
+            com.example.ui.components.HeatmapCellInput("1", "فولاد", "۱۰ همت", 2.8, 100.0, 100L, 10L, "فلزات", false),
+            com.example.ui.components.HeatmapCellInput("2", "فملی", "۶ همت", 1.9, 60.0, 60L, 5L, "فلزات", false),
+            com.example.ui.components.HeatmapCellInput("3", "خودرو", "۴ همت", -2.5, 40.0, 40L, -8L, "خودرو", false),
+            com.example.ui.components.HeatmapCellInput("4", "شپنا", "۲ همت", 0.3, 20.0, 20L, 2L, "پالایشی", false),
+            com.example.ui.components.HeatmapCellInput("5", "وبملت", "۱ همت", -0.8, 10.0, 10L, -1L, "بانک", false)
+        )
+        val w = 400f
+        val h = 280f
+        val rects = com.example.ui.components.SquarifiedTreemapLayout.layout(inputs, w, h)
+        assertTrue(rects.size == inputs.size)
+
+        var areaSum = 0.0
+        rects.forEach { r ->
+            assertTrue(r.width > 0f && r.height > 0f)
+            assertTrue(r.left >= -0.01f && r.top >= -0.01f)
+            assertTrue(r.left + r.width <= w + 0.5f)
+            assertTrue(r.top + r.height <= h + 0.5f)
+            areaSum += r.width.toDouble() * r.height.toDouble()
+        }
+        assertTrue("Expected total treemap area ~${w * h}, got $areaSum", kotlin.math.abs(areaSum - (w * h)) < 5.0)
+
+        for (i in rects.indices) {
+            for (j in i + 1 until rects.size) {
+                val a = rects[i]
+                val b = rects[j]
+                val overlapX = a.left + 0.5f < b.left + b.width && b.left + 0.5f < a.left + a.width
+                val overlapY = a.top + 0.5f < b.top + b.height && b.top + 0.5f < a.top + a.height
+                assertTrue("Cells ${a.input.id} and ${b.input.id} overlapped", !(overlapX && overlapY))
+            }
+        }
+
+        val firstArea = rects.first { it.input.id == "1" }.let { it.width * it.height }
+        val lastArea = rects.first { it.input.id == "5" }.let { it.width * it.height }
+        assertTrue(firstArea > lastArea * 8f)
+
+        val bullColor = com.example.ui.components.MarketHeatmapPalette.colorForChangePct(3.5)
+        val bearColor = com.example.ui.components.MarketHeatmapPalette.colorForChangePct(-3.5)
+        assertTrue(bullColor.green > bullColor.red)
+        assertTrue(bearColor.red > bearColor.green)
+    }
 }
+
+
+

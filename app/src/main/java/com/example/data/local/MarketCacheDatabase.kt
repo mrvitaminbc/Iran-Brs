@@ -270,6 +270,9 @@ interface MarketCacheDao {
     @Query("SELECT * FROM cached_market_snapshot ORDER BY valueRial DESC")
     suspend fun getCachedMarketSnapshots(): List<CachedMarketSnapshotEntity>
 
+    @Query("SELECT COUNT(*) FROM cached_market_snapshot")
+    suspend fun getCachedMarketSnapshotCount(): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMarketSnapshots(items: List<CachedMarketSnapshotEntity>)
 
