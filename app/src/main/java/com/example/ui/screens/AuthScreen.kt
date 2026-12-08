@@ -59,7 +59,6 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.firebase.attemptAutoSignIn
 import com.example.data.firebase.onGoogleSignInClicked
-import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.LocalFinancialColors
 
 @Composable
@@ -241,7 +240,7 @@ fun AuthScreen(
                         },
                         enabled = !busy,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ElectricCyan,
+                            containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         ),
                         shape = RoundedCornerShape(14.dp),

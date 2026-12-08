@@ -81,7 +81,6 @@ import com.example.ui.components.StockTickerCard
 import com.example.ui.components.TseFormatter
 import com.example.ui.components.pressBounceClickable
 import com.example.ui.components.responsiveCardGrid
-import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
 import com.example.ui.viewmodel.MarketUiState
@@ -113,6 +112,7 @@ fun SignalsScreen(
     onOpenSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val fin = LocalFinancialColors.current
     when (marketState) {
         is MarketUiState.Loading -> {
             ShimmerMarketLoadingView(
@@ -217,20 +217,14 @@ fun SignalsScreen(
                                         .background(
                                             Brush.horizontalGradient(
                                                 colors = listOf(
-                                                    fin.cyanAccent.copy(alpha = 0.20f),
-                                                    fin.indigoAccent.copy(alpha = 0.16f),
-                                                    fin.violetAccent.copy(alpha = 0.18f)
+                                                    fin.blueSurface,
+                                                    fin.violetSurface
                                                 )
                                             )
                                         )
                                         .border(
                                             width = 1.dp,
-                                            brush = Brush.linearGradient(
-                                                colors = listOf(
-                                                    fin.cyanAccent.copy(alpha = 0.60f),
-                                                    fin.violetAccent.copy(alpha = 0.50f)
-                                                )
-                                            ),
+                                            color = fin.blueBorder,
                                             shape = RoundedCornerShape(18.dp)
                                         )
                                         .padding(horizontal = 14.dp, vertical = 12.dp)
@@ -243,13 +237,13 @@ fun SignalsScreen(
                                             modifier = Modifier
                                                 .size(40.dp)
                                                 .clip(RoundedCornerShape(12.dp))
-                                                .background(fin.cyanAccent.copy(alpha = 0.20f)),
+                                                .background(fin.blueAccent.copy(alpha = 0.16f)),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Filled.Analytics,
                                                 contentDescription = null,
-                                                tint = fin.cyanAccent,
+                                                tint = fin.blueAccent,
                                                 modifier = Modifier.size(22.dp)
                                             )
                                         }
@@ -257,6 +251,7 @@ fun SignalsScreen(
                                             Text(
                                                 text = "اسکنر پیشرفته سیگنال، فیلتر و آپشن",
                                                 style = MaterialTheme.typography.titleMedium,
+                                                color = MaterialTheme.colorScheme.onSurface,
                                                 fontWeight = FontWeight.Bold
                                             )
                                             Text(
@@ -270,12 +265,14 @@ fun SignalsScreen(
 
                                 SecondaryScrollableTabRow(
                                     selectedTabIndex = activeMode,
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    containerColor = fin.blueSurface,
+                                    contentColor = fin.blueAccent,
                                     edgePadding = 8.dp,
                                     divider = {},
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(14.dp))
+                                        .border(0.8.dp, fin.blueBorder.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
                                 ) {
                                     modeTitles.forEachIndexed { idx, title ->
                                         Tab(
@@ -306,13 +303,21 @@ fun SignalsScreen(
                                         )
                                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             items(SignalFilter.entries) { filter ->
+                                                val (chipBg, chipFg) = when (filter) {
+                                                    SignalFilter.ALL -> fin.blueSurface to fin.blueAccent
+                                                    SignalFilter.GOLDEN -> fin.yellowSurface to fin.yellowAccent
+                                                    SignalFilter.STRONG_BUY -> fin.tealSurface to fin.bullish
+                                                    SignalFilter.BUY -> fin.blueSurface to fin.blueAccent
+                                                    SignalFilter.SELL -> fin.orangeSurface to fin.orangeAccent
+                                                    SignalFilter.STRONG_SELL -> fin.bearishContainer to fin.bearish
+                                                }
                                                 FilterChip(
                                                     selected = filter == activeFilter,
                                                     onClick = { onFilterSelect(filter) },
                                                     label = { Text(filter.titleFa, style = MaterialTheme.typography.labelMedium) },
                                                     colors = FilterChipDefaults.filterChipColors(
-                                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                        selectedLabelColor = MaterialTheme.colorScheme.primary
+                                                        selectedContainerColor = chipBg,
+                                                        selectedLabelColor = chipFg
                                                     ),
                                                     modifier = Modifier.testTag("signal_filter_${filter.name.lowercase()}")
                                                 )
@@ -593,10 +598,19 @@ private fun SignalScreenerCard(
         label = "signal_expand_chevron"
     )
 
+    val (cardSurface, cardSurfaceEnd, cardBorder) = when {
+        sig.signalType == SignalType.STRONG_BUY || sig.convictionGrade == "A+" ->
+            Triple(fin.tealSurface, fin.tealSurfaceEnd, fin.tealBorder)
+        isBull ->
+            Triple(fin.blueSurface, fin.blueSurfaceEnd, fin.blueBorder)
+        else ->
+            Triple(fin.orangeSurface, fin.orangeSurfaceEnd, fin.orangeBorder)
+    }
+
     ElevatedCard(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = cardSurface
         ),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
         modifier = modifier
@@ -605,9 +619,7 @@ private fun SignalScreenerCard(
             .clip(RoundedCornerShape(18.dp))
             .border(
                 width = 1.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(accent.copy(alpha = 0.62f), fin.cyanAccent.copy(alpha = 0.35f))
-                ),
+                color = cardBorder,
                 shape = RoundedCornerShape(18.dp)
             )
             .pressBounceClickable(onClick = onClick)
@@ -618,8 +630,8 @@ private fun SignalScreenerCard(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            accent.copy(alpha = 0.09f),
-                            MaterialTheme.colorScheme.surfaceContainerLow
+                            cardSurface,
+                            cardSurfaceEnd
                         )
                     )
                 )
@@ -657,9 +669,9 @@ private fun SignalScreenerCard(
                                 modifier = Modifier.weight(1f, fill = false)
                             )
                             val gradeColor = when (sig.convictionGrade) {
-                                "A+" -> ElectricCyan
+                                "A+" -> fin.blueAccent
                                 "A" -> fin.bullish
-                                "B" -> fin.warning
+                                "B" -> fin.yellowAccent
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             }
                             Box(
@@ -721,7 +733,7 @@ private fun SignalScreenerCard(
                         text = "فنی:${sig.technicalScore} | پول:${sig.smartMoneyScore} | حجم:${sig.volumeSurgeScore} | بنیادی:${sig.fundamentalScore}" +
                             if (stock.sectorRank in 1..3) " • گروه پیشرو #${stock.sectorRank}" else "",
                         style = MaterialTheme.typography.bodySmall,
-                        color = ElectricCyan,
+                        color = fin.blueAccent,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -737,14 +749,14 @@ private fun SignalScreenerCard(
                         Text(
                             text = inlineTags.joinToString(" • "),
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (stock.isLowLiquidity || stock.isBuyQueue || stock.dumpScore >= 60) fin.warning else fin.bullish
+                            color = if (stock.isLowLiquidity || stock.isBuyQueue || stock.dumpScore >= 60) fin.orangeAccent else fin.bullish
                         )
                     }
                     if (!stock.latestNewsTitle.isNullOrBlank()) {
                         val newsColor = when {
                             stock.newsImpactDelta > 0 -> fin.bullish
                             stock.newsImpactDelta < 0 -> fin.bearish
-                            else -> ElectricCyan
+                            else -> fin.blueAccent
                         }
                         Text(
                             text = "خبر/کدال: ${stock.latestNewsTitle}",
@@ -818,7 +830,7 @@ private fun SignalScreenerCard(
                             text = "ارزش معاملات: ${TseFormatter.marketValueCompact(stock.valueRial)}",
                             fontFamily = JetBrainsMonoFamily,
                             fontSize = 11.sp,
-                            color = ElectricCyan,
+                            color = fin.blueAccent,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -836,20 +848,20 @@ private fun SignalScreenerCard(
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
-                                MaterialTheme.colorScheme.surfaceContainerHigh,
-                                fin.cyanAccent.copy(alpha = 0.10f)
+                                fin.blueSurface,
+                                fin.yellowSurface.copy(alpha = 0.72f)
                             )
                         )
                     )
-                    .border(0.5.dp, fin.border.copy(alpha = 0.65f), RoundedCornerShape(11.dp))
+                    .border(0.8.dp, fin.blueBorder.copy(alpha = 0.65f), RoundedCornerShape(11.dp))
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 TradePlanMetric("ورود", TseFormatter.price(sig.entryPrice), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
                 TradePlanMetric("حد ضرر", TseFormatter.price(sig.stopLoss), fin.bearish, Modifier.weight(1f))
                 TradePlanMetric("هدف ۱", TseFormatter.price(sig.target1), fin.bullish, Modifier.weight(1f))
-                TradePlanMetric("هدف ۲", TseFormatter.price(sig.target2), ElectricCyan, Modifier.weight(1f))
-                TradePlanMetric("R:R", TseFormatter.decimal(sig.riskRewardRatio, 1), fin.warning, Modifier.weight(0.75f))
+                TradePlanMetric("هدف ۲", TseFormatter.price(sig.target2), fin.blueAccent, Modifier.weight(1f))
+                TradePlanMetric("R:R", TseFormatter.decimal(sig.riskRewardRatio, 1), fin.yellowAccent, Modifier.weight(0.75f))
             }
         }
     }

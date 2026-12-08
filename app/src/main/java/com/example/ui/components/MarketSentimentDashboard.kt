@@ -122,10 +122,11 @@ fun MarketSentimentDashboardCard(
 
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = fin.blueSurface,
+        tonalElevation = 1.dp,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, borderBrush, RoundedCornerShape(20.dp))
+            .border(1.dp, fin.blueBorder, RoundedCornerShape(20.dp))
             .testTag("market_sentiment_card")
     ) {
         Column(
@@ -133,8 +134,8 @@ fun MarketSentimentDashboardCard(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            sentimentAccent.copy(alpha = 0.08f),
-                            MaterialTheme.colorScheme.surface
+                            fin.blueSurface,
+                            fin.blueSurfaceEnd
                         )
                     )
                 )
@@ -217,7 +218,8 @@ fun MarketSentimentDashboardCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
+                    .border(0.8.dp, fin.blueBorder.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -346,12 +348,28 @@ fun MarketSentimentDashboardCard(
                 }
             }
 
-            // Value Flow & Queue Summary Chips
+            // Value Flow & Queue Summary Chips (with equity vs fixed-income ETF separation)
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                SentimentMetricPill(
+                    text = "پول حقیقی سهام: ${TseFormatter.rialToTomansCompact(sentiment.equityNetIndividualFlowRial)}",
+                    accentColor = if (sentiment.equityNetIndividualFlowRial >= 0L) fin.bullish else fin.bearish
+                )
+                if (sentiment.fixedIncomeNetFlowRial != 0L) {
+                    SentimentMetricPill(
+                        text = "درآمد ثابت: ${TseFormatter.rialToTomansCompact(sentiment.fixedIncomeNetFlowRial)}",
+                        accentColor = if (sentiment.fixedIncomeNetFlowRial >= 0L) fin.blueAccent else fin.orangeAccent
+                    )
+                }
+                if (sentiment.goldCommodityNetFlowRial != 0L) {
+                    SentimentMetricPill(
+                        text = "صندوق طلا: ${TseFormatter.rialToTomansCompact(sentiment.goldCommodityNetFlowRial)}",
+                        accentColor = if (sentiment.goldCommodityNetFlowRial >= 0L) fin.yellowAccent else fin.bearish
+                    )
+                }
                 SentimentMetricPill(
                     text = "ارزش مثبت: ${TseFormatter.marketValueCompact(sentiment.advancingValueRial)}",
                     accentColor = fin.bullish
@@ -362,13 +380,9 @@ fun MarketSentimentDashboardCard(
                 )
                 SentimentMetricPill(
                     text = "صف خرید ${sentiment.buyQueueCount} | فروش ${sentiment.sellQueueCount}",
-                    accentColor = fin.cyanAccent,
+                    accentColor = fin.orangeAccent,
                     onClick = onViewBuyQueues,
                     modifier = Modifier.testTag("sentiment_queue_chip")
-                )
-                SentimentMetricPill(
-                    text = "پول حقیقی: ${TseFormatter.rialToTomansCompact(sentiment.netIndividualFlowRial)}",
-                    accentColor = if (sentiment.netIndividualFlowRial >= 0L) fin.bullish else fin.bearish
                 )
             }
 
@@ -624,7 +638,8 @@ private fun BoardBreakdownRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f))
+            .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
+            .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {

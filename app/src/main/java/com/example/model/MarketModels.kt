@@ -299,7 +299,10 @@ data class StockSnapshot(
     val macroBetaKind: MacroBetaKind = MacroBetaKind.DOMESTIC_RIAL,
     val macroAlignmentNote: String? = null,
     val dividendYieldPct: Double? = null,
-    val hasUpcomingAssemblyOrHalt: Boolean = false
+    val hasUpcomingAssemblyOrHalt: Boolean = false,
+    val intradayMoneyVelocityRialPerMin: Double = 0.0,
+    val queueDrainRatePctPerMin: Double = 0.0,
+    val momentumFlowTag: String? = null
 ) {
     val lastChangePct: Double
         get() = if (yesterdayPrice > 0) ((lastPrice - yesterdayPrice).toDouble() / yesterdayPrice) * 100.0 else 0.0
@@ -717,6 +720,9 @@ data class MarketSentimentSummary(
     val advancingValueRial: Long,
     val decliningValueRial: Long,
     val netIndividualFlowRial: Long,
+    val equityNetIndividualFlowRial: Long = netIndividualFlowRial,
+    val fixedIncomeNetFlowRial: Long = 0L,
+    val goldCommodityNetFlowRial: Long = 0L,
     val sentimentScore: Int,
     val sentimentLabelFa: String,
     val breadthRatioPct: Double,
@@ -724,3 +730,62 @@ data class MarketSentimentSummary(
     val sourceTimestampLabel: String = "",
     val isFallbackSnapshot: Boolean = false
 )
+
+data class IntradayTapeSample(
+    val timestampMillis: Long,
+    val netIndividualMoneyRial: Long,
+    val topBidVolume: Long,
+    val topAskVolume: Long,
+    val isBuyQueue: Boolean,
+    val isSellQueue: Boolean
+)
+
+enum class PortfolioAlertKind(val titleFa: String, val isWarning: Boolean) {
+    PRE_DUMP_RISK("ریسک پیش‌ریزش / خروج پول", true),
+    NEAR_BREAKEVEN("نزدیک به قیمت سر‌به‌سر", false),
+    CORPORATE_EVENT("رویداد کدال / مجمع", true),
+    PROFIT_SURGE("جهش سود و ورود پول", false)
+}
+
+data class PortfolioSmartAlertItem(
+    val insCode: String,
+    val symbol: String,
+    val kind: PortfolioAlertKind,
+    val messageFa: String,
+    val severityScore: Int
+)
+
+data class HoldingValuationItem(
+    val holding: PortfolioHolding,
+    val liveStock: StockSnapshot?,
+    val feeClass: TseAssetFeeClass,
+    val currentPrice: Long,
+    val breakEvenPrice: Long,
+    val costBasisWithFeeRial: Long,
+    val marketValueGrossRial: Long,
+    val netLiquidationValueRial: Long,
+    val grossPnlRial: Long,
+    val netPnlRial: Long,
+    val netPnlPct: Double,
+    val todayChangePct: Double,
+    val todayPnlRial: Long,
+    val portfolioWeightPct: Double
+) {
+    val hasLiveQuote: Boolean
+        get() = liveStock != null
+}
+
+data class PortfolioValuationSummary(
+    val totalCostWithFeeRial: Long,
+    val totalMarketValueRial: Long,
+    val totalNetLiquidationRial: Long,
+    val totalGrossPnlRial: Long,
+    val totalNetPnlRial: Long,
+    val totalNetPnlPct: Double,
+    val totalTodayPnlRial: Long,
+    val totalTodayPnlPct: Double,
+    val winnersCount: Int,
+    val losersCount: Int,
+    val items: List<HoldingValuationItem>
+)
+

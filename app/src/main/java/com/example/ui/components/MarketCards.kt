@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -7,6 +8,9 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -77,7 +81,6 @@ import com.example.domain.SignalAndRadarEngine
 import com.example.model.MacroBetaKind
 import com.example.model.SignalType
 import com.example.model.StockSnapshot
-import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
 
@@ -142,28 +145,29 @@ fun StockTickerCard(
         label = "quick_drawer_chevron"
     )
 
-    val signalBorderBrush = when (stock.signal.signalType) {
-        SignalType.STRONG_BUY, SignalType.BUY -> Brush.linearGradient(
-            colors = listOf(fin.bullish.copy(alpha = 0.55f), fin.cyanAccent.copy(alpha = 0.35f))
-        )
-        SignalType.STRONG_SELL, SignalType.SELL -> Brush.linearGradient(
-            colors = listOf(fin.bearish.copy(alpha = 0.50f), fin.warning.copy(alpha = 0.28f))
-        )
-        SignalType.NEUTRAL -> Brush.linearGradient(
-            colors = listOf(fin.indigoAccent.copy(alpha = 0.35f), fin.border)
-        )
+    val isHighConviction = stock.signal.signalType == SignalType.STRONG_BUY ||
+        stock.signal.signalType == SignalType.STRONG_SELL ||
+        stock.signal.convictionGrade == "A+"
+
+    val (cardTopColor, cardBottomColor, cardBorderColor) = when {
+        stock.signal.signalType == SignalType.STRONG_BUY ||
+            (isHighConviction && stock.signal.signalType == SignalType.BUY) ->
+            Triple(fin.tealSurface, fin.tealSurfaceEnd, fin.tealBorder)
+        stock.pumpScore >= 55 || stock.momentumFlowTag != null || stock.isQueueBreakDetected ->
+            Triple(fin.orangeSurface, fin.orangeSurfaceEnd, fin.orangeBorder)
+        stock.macroBetaKind == MacroBetaKind.GOLD_COMMODITY || stock.etfNavBubblePct != null || stock.lastChangePct in -0.5..0.5 ->
+            Triple(fin.yellowSurface, fin.yellowSurfaceEnd, fin.yellowBorder)
+        stock.signal.signalType == SignalType.STRONG_SELL ||
+            stock.dumpScore >= 55 ||
+            (isHighConviction && stock.signal.signalType == SignalType.SELL) ->
+            Triple(fin.bearishContainer, fin.orangeSurfaceEnd, fin.orangeBorder)
+        else ->
+            Triple(fin.blueSurface, fin.blueSurfaceEnd, fin.blueBorder)
     }
-    val cardTintBrush = when (stock.signal.signalType) {
-        SignalType.STRONG_BUY, SignalType.BUY -> Brush.verticalGradient(
-            colors = listOf(fin.bullish.copy(alpha = 0.08f), MaterialTheme.colorScheme.surfaceContainerLow)
-        )
-        SignalType.STRONG_SELL, SignalType.SELL -> Brush.verticalGradient(
-            colors = listOf(fin.bearish.copy(alpha = 0.08f), MaterialTheme.colorScheme.surfaceContainerLow)
-        )
-        SignalType.NEUTRAL -> Brush.verticalGradient(
-            colors = listOf(fin.indigoAccent.copy(alpha = 0.04f), MaterialTheme.colorScheme.surfaceContainerLow)
-        )
-    }
+    val signalBorderColor = cardBorderColor
+    val cardTintBrush = Brush.verticalGradient(
+        colors = listOf(cardTopColor, cardBottomColor)
+    )
 
     ElevatedCard(
         modifier = modifier
@@ -176,13 +180,13 @@ fun StockTickerCard(
                 )
             )
             .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, signalBorderBrush, RoundedCornerShape(16.dp))
+            .border(if (isHighConviction) 1.3.dp else 1.dp, signalBorderColor, RoundedCornerShape(16.dp))
             .pressBounceClickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = cardTopColor
         ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp, pressedElevation = 6.dp)
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp, pressedElevation = 5.dp)
     ) {
         Column(
             modifier = Modifier
@@ -258,15 +262,23 @@ fun StockTickerCard(
                         .background(flashBg)
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
-                    Text(
-                        text = TseFormatter.price(stock.lastPrice),
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    AnimatedContent(
+                        targetState = stock.lastPrice,
+                        transitionSpec = {
+                            fadeIn(animationSpec = tween(160)) togetherWith fadeOut(animationSpec = tween(120))
+                        },
+                        label = "stock_price_ticker"
+                    ) { priceVal ->
+                        Text(
+                            text = TseFormatter.price(priceVal),
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                     Text(
                         text = TseFormatter.percent(stock.lastChangePct),
                         fontFamily = JetBrainsMonoFamily,
@@ -279,128 +291,109 @@ fun StockTickerCard(
                 }
             }
 
-            // 2. Wrapping Metadata Badges Strip (zero clipping or collision regardless of chip count)
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(
+            // 2. Concise High-Signal Badge Row (max 2 badges for clean visual scanning)
+            Spacer(modifier = Modifier.height(7.dp))
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .background(fin.indigoAccent.copy(alpha = 0.14f))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
+                        .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = stock.board.titleFa,
                         fontSize = 10.sp,
-                        color = fin.indigoAccent,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         softWrap = false
                     )
                 }
-                val macroBg = when (stock.macroBetaKind) {
-                    MacroBetaKind.USD_EXPORT_LINKED -> ElectricCyan.copy(alpha = 0.14f)
-                    MacroBetaKind.GOLD_COMMODITY -> fin.warningContainer
-                    MacroBetaKind.FIXED_INCOME -> fin.bullishContainer
-                    MacroBetaKind.DOMESTIC_RIAL -> MaterialTheme.colorScheme.surfaceVariant
+
+                // Pick single highest-priority smart badge to prevent pill clutter
+                val highlightBadge: Triple<String, Color, Color>? = when {
+                    stock.momentumFlowTag != null -> {
+                        val isBullTag = stock.intradayMoneyVelocityRialPerMin >= 0.0 || stock.momentumFlowTag.contains("فروش")
+                        val fg = if (isBullTag) fin.bullish else fin.bearish
+                        val bg = if (isBullTag) fin.bullishContainer else fin.bearishContainer
+                        Triple(stock.momentumFlowTag, fg, bg)
+                    }
+                    stock.isFakeOrderBookSuspected -> Triple("اردر مشکوک", fin.bearish, fin.bearishContainer)
+                    stock.isCodeToCodeBullish -> Triple("کدبه‌کد", fin.bullish, fin.bullishContainer)
+                    stock.isQueueBreakDetected -> Triple("صف‌شکنی", fin.orangeAccent, fin.orangeSurface)
+                    stock.pumpScore >= 55 -> Triple("پامپ ${stock.pumpScore}٪", fin.orangeAccent, fin.orangeSurface)
+                    stock.dumpScore >= 55 -> Triple("دامپ ${stock.dumpScore}٪", fin.yellowAccent, fin.yellowSurface)
+                    stock.etfNavBubblePct != null -> {
+                        val bubble = stock.etfNavBubblePct
+                        val isDiscount = bubble <= -1.0
+                        val isBubble = bubble >= 1.5
+                        val navBg = if (isDiscount) fin.bullishContainer else if (isBubble) fin.yellowSurface else MaterialTheme.colorScheme.surfaceVariant
+                        val navFg = if (isDiscount) fin.bullish else if (isBubble) fin.yellowAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                        val navText = if (bubble >= 0) "حباب +${TseFormatter.decimal(bubble, 1)}٪" else "تخفیف ${TseFormatter.decimal(bubble, 1)}٪"
+                        Triple(navText, navFg, navBg)
+                    }
+                    else -> {
+                        val macroBg = when (stock.macroBetaKind) {
+                            MacroBetaKind.USD_EXPORT_LINKED -> fin.blueSurface
+                            MacroBetaKind.GOLD_COMMODITY -> fin.yellowSurface
+                            MacroBetaKind.FIXED_INCOME -> fin.tealSurface
+                            MacroBetaKind.DOMESTIC_RIAL -> MaterialTheme.colorScheme.surfaceVariant
+                        }
+                        val macroFg = when (stock.macroBetaKind) {
+                            MacroBetaKind.USD_EXPORT_LINKED -> fin.blueAccent
+                            MacroBetaKind.GOLD_COMMODITY -> fin.yellowAccent
+                            MacroBetaKind.FIXED_INCOME -> fin.bullish
+                            MacroBetaKind.DOMESTIC_RIAL -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        Triple(stock.macroBetaKind.shortFa, macroFg, macroBg)
+                    }
                 }
-                val macroFg = when (stock.macroBetaKind) {
-                    MacroBetaKind.USD_EXPORT_LINKED -> ElectricCyan
-                    MacroBetaKind.GOLD_COMMODITY -> fin.warning
-                    MacroBetaKind.FIXED_INCOME -> fin.bullish
-                    MacroBetaKind.DOMESTIC_RIAL -> MaterialTheme.colorScheme.onSurfaceVariant
+                if (highlightBadge != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(highlightBadge.third)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = highlightBadge.first,
+                            fontSize = 10.sp,
+                            color = highlightBadge.second,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            softWrap = false
+                        )
+                    }
                 }
+            }
+
+            // 2b. Micro Buyer vs Seller Pressure Bar (visual instant read)
+            val totalIndFlow = (stock.clientFlow.buyIndividualValue + stock.clientFlow.sellIndividualValue).coerceAtLeast(1L)
+            val buyShareFraction by animateFloatAsState(
+                targetValue = (stock.clientFlow.buyIndividualValue.toFloat() / totalIndFlow.toFloat()).coerceIn(0.05f, 0.95f),
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "card_buy_pressure"
+            )
+            Spacer(modifier = Modifier.height(7.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(fin.bearish.copy(alpha = 0.55f))
+            ) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(macroBg)
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = stock.macroBetaKind.shortFa,
-                        fontSize = 10.sp,
-                        color = macroFg,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-                if (stock.pumpScore >= 55) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(ElectricCyan.copy(alpha = 0.16f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text("پامپ ${stock.pumpScore}٪", fontSize = 10.sp, color = ElectricCyan, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                    }
-                } else if (stock.dumpScore >= 55) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(fin.warningContainer)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text("دامپ ${stock.dumpScore}٪", fontSize = 10.sp, color = fin.warning, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                    }
-                }
-                if (stock.isCodeToCodeBullish) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(fin.bullishContainer)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text("کدبه‌کد", fontSize = 10.sp, color = fin.bullish, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                    }
-                } else if (stock.isQueueBreakDetected) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(ElectricCyan.copy(alpha = 0.16f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text("صف‌شکنی", fontSize = 10.sp, color = ElectricCyan, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                    }
-                }
-                stock.etfNavBubblePct?.let { bubble ->
-                    val isDiscount = bubble <= -1.0
-                    val isBubble = bubble >= 1.5
-                    val navBg = if (isDiscount) fin.bullishContainer else if (isBubble) fin.warningContainer else MaterialTheme.colorScheme.surfaceVariant
-                    val navFg = if (isDiscount) fin.bullish else if (isBubble) fin.warning else MaterialTheme.colorScheme.onSurfaceVariant
-                    val navText = if (bubble >= 0) "حباب +${TseFormatter.decimal(bubble, 1)}٪" else "تخفیف ${TseFormatter.decimal(bubble, 1)}٪"
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(navBg)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(navText, fontSize = 10.sp, color = navFg, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                    }
-                }
-                if (stock.isFakeOrderBookSuspected) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(fin.bearishContainer)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text("اردر مشکوک", fontSize = 10.sp, color = fin.bearish, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                    }
-                }
-                stock.dividendYieldPct?.takeIf { it >= 3.0 }?.let { dpsPct ->
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(fin.bullishContainer)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text("DPS ~${TseFormatter.decimal(dpsPct, 0)}٪", fontSize = 10.sp, color = fin.bullish, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                    }
-                }
+                        .fillMaxWidth(buyShareFraction)
+                        .height(3.dp)
+                        .background(fin.bullish)
+                )
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -410,15 +403,8 @@ fun StockTickerCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                fin.indigoAccent.copy(alpha = 0.10f)
-                            )
-                        )
-                    )
-                    .border(0.5.dp, fin.border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
+                    .border(0.6.dp, signalBorderColor.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
                     .padding(horizontal = 8.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -446,7 +432,7 @@ fun StockTickerCard(
                 MetricMicroItem(
                     label = if (useAvg30) "حجم/م۳۰" else "حجم/مبنا",
                     value = "${TseFormatter.decimal(volRatio, 1)}x",
-                    valueColor = if (volRatio >= 1.8) ElectricCyan else MaterialTheme.colorScheme.onSurface,
+                    valueColor = if (volRatio >= 1.8) fin.blueAccent else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
                 if (stock.computedPe != null) {
@@ -495,7 +481,7 @@ fun StockTickerCard(
                         Icon(
                             imageVector = if (isWatchlisted) Icons.Filled.Star else Icons.Outlined.StarBorder,
                             contentDescription = if (isWatchlisted) "حذف از دیده‌بان" else "افزودن به دیده‌بان",
-                            tint = if (isWatchlisted) fin.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (isWatchlisted) fin.yellowAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(19.dp)
                         )
                     }
@@ -510,7 +496,7 @@ fun StockTickerCard(
                             Icon(
                                 imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                                 contentDescription = if (isPinned) "برداشتن پین" else "پین دسترسی سریع",
-                                tint = if (isPinned) ElectricCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = if (isPinned) fin.blueAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(17.dp)
                             )
                         }
@@ -529,7 +515,7 @@ fun StockTickerCard(
                     Text(
                         text = if (isQuickExpanded) "بستن خلاصه" else "سفارش‌ها و اهداف",
                         style = MaterialTheme.typography.labelSmall,
-                        color = ElectricCyan,
+                        color = fin.blueAccent,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         softWrap = false
@@ -537,7 +523,7 @@ fun StockTickerCard(
                     Icon(
                         imageVector = Icons.Outlined.ExpandMore,
                         contentDescription = if (isQuickExpanded) "بستن خلاصه سریع" else "نمایش خلاصه سریع سفارش و تارگت",
-                        tint = ElectricCyan,
+                        tint = fin.blueAccent,
                         modifier = Modifier
                             .size(18.dp)
                             .rotate(chevronRotation)
@@ -583,8 +569,8 @@ fun StockTickerCard(
                     ) {
                         MetricMicroItem("حد ضرر", TseFormatter.price(stock.signal.stopLoss), fin.bearish, Modifier.weight(1f))
                         MetricMicroItem("هدف ۱", TseFormatter.price(stock.signal.target1), fin.bullish, Modifier.weight(1f))
-                        MetricMicroItem("R:R", TseFormatter.decimal(stock.signal.riskRewardRatio, 1), fin.warning, Modifier.weight(1f))
-                        MetricMicroItem("درجه", stock.signal.convictionGrade, ElectricCyan, Modifier.weight(1f))
+                        MetricMicroItem("R:R", TseFormatter.decimal(stock.signal.riskRewardRatio, 1), fin.yellowAccent, Modifier.weight(1f))
+                        MetricMicroItem("درجه", stock.signal.convictionGrade, fin.blueAccent, Modifier.weight(1f))
                     }
                     stock.signal.reasons.firstOrNull()?.let { firstReason ->
                         Text(
@@ -710,7 +696,7 @@ fun DataSourceStatusBanner(
                 Text(
                     text = if (hasWarning) "تلاش مجدد" else "اتصال زنده",
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (hasWarning) fg else ElectricCyan,
+                    color = if (hasWarning) fg else fin.blueAccent,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
@@ -740,7 +726,7 @@ fun DataSourceStatusBanner(
                     Text(
                         text = "API شخصی",
                         style = MaterialTheme.typography.labelSmall,
-                        color = ElectricCyan,
+                        color = fin.blueAccent,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))

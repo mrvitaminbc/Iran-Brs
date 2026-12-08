@@ -9,12 +9,15 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,10 +25,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
@@ -33,6 +41,7 @@ import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Newspaper
@@ -40,6 +49,8 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,9 +63,12 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -93,7 +107,9 @@ import com.example.data.firebase.signOut
 import com.example.data.local.LocalUserDataRepository
 import com.example.data.local.MarketCacheDatabase
 import com.example.data.local.UserPreferencesRepository
+import com.example.domain.PortfolioValuationEngine
 import com.example.model.StockSnapshot
+import com.example.ui.components.PulsingLiveDot
 import com.example.ui.components.TseFormatter
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.MarketPulseScreen
@@ -102,11 +118,11 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SignalsScreen
 import com.example.ui.screens.SymbolDetailScreen
 import com.example.ui.screens.WatchlistAndAiScreen
-import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
 import com.example.ui.theme.TseSignalTheme
 import com.example.ui.viewmodel.DetailUiState
+import com.example.ui.viewmodel.MarketUiState
 import com.example.ui.viewmodel.MarketViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
@@ -344,35 +360,170 @@ fun TseSignalAppRoot(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showQuickSearch by rememberSaveable { mutableStateOf(false) }
 
+    val readyStocks = (marketState as? MarketUiState.Ready)?.stocks.orEmpty()
+    val portfolioSummary = remember(portfolios, activePortfolioId, readyStocks) {
+        val activePortfolio = portfolios.firstOrNull { it.id == activePortfolioId } ?: portfolios.firstOrNull()
+        val holdings = activePortfolio?.holdings.orEmpty()
+        if (holdings.isEmpty()) null else PortfolioValuationEngine.evaluateHoldings(holdings, readyStocks)
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
 
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
-            floatingActionButton = {
-                SmallFloatingActionButton(
-                    onClick = { showQuickSearch = true },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.testTag("global_quick_search_button")
+            topBar = {
+                val fin = LocalFinancialColors.current
+                val currentTab = tabs[selectedTab.coerceIn(0, tabs.lastIndex)]
+                val (barLeft, barRight, barBorder) = when (selectedTab) {
+                    1 -> Triple(fin.yellowSurface, fin.orangeSurfaceEnd, fin.yellowBorder)
+                    2 -> Triple(fin.tealSurface, fin.blueSurfaceEnd, fin.tealBorder)
+                    3 -> Triple(fin.orangeSurface, fin.violetSurfaceEnd, fin.orangeBorder)
+                    4 -> Triple(fin.violetSurface, fin.blueSurfaceEnd, fin.violetBorder)
+                    else -> Triple(fin.blueSurface, fin.violetSurfaceEnd, fin.blueBorder)
+                }
+                Surface(
+                    color = barLeft,
+                    tonalElevation = 2.dp
                 ) {
-                    Icon(Icons.Outlined.Search, contentDescription = "جستجوی سریع نماد")
+                    Column(
+                        modifier = Modifier.background(
+                            androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                colors = listOf(barLeft, barRight)
+                            )
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .windowInsetsPadding(WindowInsets.statusBars)
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                PulsingLiveDot(
+                                    color = if (sessionStatus.phase.shouldAutoPoll) fin.bullish else fin.yellowAccent,
+                                    active = sessionStatus.phase.shouldAutoPoll
+                                )
+                                Column {
+                                    Text(
+                                        text = stringResource(currentTab.titleRes),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${sessionStatus.phase.titleFa} • ${sessionStatus.tehranTimeLabel}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            if (portfolioSummary != null) {
+                                val todayUp = portfolioSummary.totalTodayPnlRial >= 0L
+                                val pillAccent = if (todayUp) fin.bullish else fin.bearish
+                                val pillBg = if (todayUp) fin.bullishContainer else fin.bearishContainer
+                                Row(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(pillBg)
+                                        .border(0.9.dp, pillAccent.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                                        .clickable { selectedTab = 1 }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        .testTag("top_portfolio_summary_pill"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.AccountBalanceWallet,
+                                        contentDescription = "مشاهده پرتفوی من",
+                                        tint = pillAccent,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = TseFormatter.percent(portfolioSummary.totalTodayPnlPct),
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = pillAccent,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
+                                    .border(
+                                        0.9.dp,
+                                        fin.blueBorder,
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable { showQuickSearch = true }
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                                    .testTag("global_quick_search_button"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Search,
+                                    contentDescription = "جستجوی سریع نماد",
+                                    tint = fin.blueAccent,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Text(
+                                    text = "جستجو",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        HorizontalDivider(
+                            thickness = 1.dp,
+                            color = barBorder.copy(alpha = 0.65f)
+                        )
+                    }
                 }
             },
             bottomBar = {
                 if (!useRail) {
+                    val fin = LocalFinancialColors.current
                     Column {
                         HorizontalDivider(
                             thickness = 1.dp,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                            color = fin.blueBorder.copy(alpha = 0.55f)
                         )
                         NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            tonalElevation = 6.dp,
+                            containerColor = fin.blueSurfaceEnd,
+                            tonalElevation = 4.dp,
                             windowInsets = WindowInsets.navigationBars
                         ) {
                             tabs.forEachIndexed { idx, tab ->
                                 val selected = selectedTab == idx
+                                val (tabBg, tabFg) = when (idx) {
+                                    0 -> fin.blueSurface to fin.blueAccent
+                                    1 -> fin.yellowSurface to fin.yellowAccent
+                                    2 -> fin.tealSurface to fin.bullish
+                                    3 -> fin.orangeSurface to fin.orangeAccent
+                                    else -> fin.violetSurface to fin.violetAccent
+                                }
                                 NavigationBarItem(
                                     selected = selected,
                                     onClick = { selectedTab = idx },
@@ -393,9 +544,9 @@ fun TseSignalAppRoot(
                                         )
                                     },
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedIconColor = tabFg,
+                                        selectedTextColor = tabFg,
+                                        indicatorColor = tabBg,
                                         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     ),
@@ -407,15 +558,33 @@ fun TseSignalAppRoot(
                 }
             }
         ) { innerPadding ->
+            val fin = LocalFinancialColors.current
             Row(
                 modifier = Modifier
                     .fillMaxSize()
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            colors = listOf(
+                                fin.blueSurfaceEnd.copy(alpha = 0.55f),
+                                MaterialTheme.colorScheme.background,
+                                fin.orangeSurfaceEnd.copy(alpha = 0.28f),
+                                fin.tealSurfaceEnd.copy(alpha = 0.35f)
+                            )
+                        )
+                    )
                     .padding(innerPadding)
             ) {
                 if (useRail) {
-                    NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                    NavigationRail(containerColor = fin.blueSurfaceEnd) {
                         tabs.forEachIndexed { idx, tab ->
                             val selected = selectedTab == idx
+                            val (tabBg, tabFg) = when (idx) {
+                                0 -> fin.blueSurface to fin.blueAccent
+                                1 -> fin.yellowSurface to fin.yellowAccent
+                                2 -> fin.tealSurface to fin.bullish
+                                3 -> fin.orangeSurface to fin.orangeAccent
+                                else -> fin.violetSurface to fin.violetAccent
+                            }
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { selectedTab = idx },
@@ -427,9 +596,9 @@ fun TseSignalAppRoot(
                                 },
                                 label = { Text(stringResource(tab.titleRes), maxLines = 1) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedIconColor = tabFg,
+                                    selectedTextColor = tabFg,
+                                    indicatorColor = tabBg,
                                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 ),
@@ -498,7 +667,9 @@ fun TseSignalAppRoot(
                                 onCreatePortfolio = viewModel::createPortfolio,
                                 onDeletePortfolio = viewModel::deletePortfolio,
                                 onUpsertPortfolioHolding = viewModel::upsertPortfolioHolding,
+                                onUpsertMyPortfolioHolding = viewModel::upsertMyPortfolioHolding,
                                 onRemovePortfolioHolding = viewModel::removePortfolioHolding,
+                                onEnablePortfolioAlerts = viewModel::enablePortfolioSmartAlerts,
                                 onRequestAiBriefing = viewModel::requestMarketAiBriefing,
                                 onCompareSymbolsAi = viewModel::requestPeerComparisonAi,
                                 onUpdatePortfolioSettings = viewModel::setPortfolioSettings,
@@ -593,11 +764,27 @@ fun TseSignalAppRoot(
         QuickSymbolSearchDialog(
             query = quickSearchQuery,
             results = quickSearchResults,
+            watchlistCodes = watchlistCodes,
             onQueryChange = viewModel::updateQuickSearchQuery,
             onSelectStock = { stock ->
                 showQuickSearch = false
                 viewModel.updateQuickSearchQuery("")
                 viewModel.openSymbolDetail(stock)
+            },
+            onToggleWatchlist = { stock ->
+                viewModel.toggleWatchlist(stock.insCode)
+            },
+            onAddToPortfolio = { stock, shares, buyPrice ->
+                viewModel.upsertMyPortfolioHolding(
+                    portfolioId = activePortfolioId,
+                    symbolInput = stock.symbol,
+                    matchedStock = stock,
+                    shares = shares,
+                    buyPrice = buyPrice,
+                    mergeAverage = true
+                )
+                showQuickSearch = false
+                viewModel.updateQuickSearchQuery("")
             },
             onDismiss = { showQuickSearch = false }
         )
@@ -608,90 +795,219 @@ fun TseSignalAppRoot(
 private fun QuickSymbolSearchDialog(
     query: String,
     results: List<StockSnapshot>,
+    watchlistCodes: Set<String>,
     onQueryChange: (String) -> Unit,
     onSelectStock: (StockSnapshot) -> Unit,
+    onToggleWatchlist: (StockSnapshot) -> Unit,
+    onAddToPortfolio: (StockSnapshot, Long, Long) -> Unit,
     onDismiss: () -> Unit
 ) {
     val fin = LocalFinancialColors.current
+    var portfolioTarget by remember { mutableStateOf<StockSnapshot?>(null) }
+    var quickSharesText by remember { mutableStateOf("") }
+    var quickPriceText by remember { mutableStateOf("") }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("جستجوی سریع نماد", fontWeight = FontWeight.Bold) },
+        title = {
+            Text(
+                text = portfolioTarget?.let { "افزودن فوری ${it.symbol} به پرتفوی من" }
+                    ?: "جستجوی سریع و اقدام فوری",
+                fontWeight = FontWeight.Bold
+            )
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    placeholder = { Text("نام نماد یا شرکت (مثلاً فولاد، فملی)...", style = MaterialTheme.typography.bodySmall) },
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { onQueryChange("") }) {
-                                Icon(Icons.Outlined.Close, contentDescription = "پاک کردن")
-                            }
+            val targetStock = portfolioTarget
+            if (targetStock != null) {
+                val parsedShares = com.example.domain.PortfolioValuationEngine.parsePositiveLongInput(quickSharesText)
+                val parsedPrice = com.example.domain.PortfolioValuationEngine.parsePositiveLongInput(quickPriceText)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "${targetStock.symbol} • قیمت لحظه‌ای: ${TseFormatter.price(targetStock.lastPrice)} ریال",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = fin.blueAccent
+                    )
+                    OutlinedTextField(
+                        value = quickSharesText,
+                        onValueChange = { quickSharesText = it },
+                        label = { Text("تعداد سهام") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("quick_portfolio_shares_input")
+                    )
+                    OutlinedTextField(
+                        value = quickPriceText,
+                        onValueChange = { quickPriceText = it },
+                        label = { Text("قیمت خرید هر سهم (ریال)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("quick_portfolio_price_input")
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TextButton(
+                            onClick = { portfolioTarget = null },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("بازگشت")
                         }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("quick_search_input")
-                )
-
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 320.dp)
-                ) {
-                    if (results.isEmpty()) {
-                        item {
-                            Text(
-                                text = "نمادی یافت نشد.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 16.dp)
-                            )
+                        Button(
+                            enabled = parsedShares != null && parsedPrice != null,
+                            onClick = {
+                                val sh = parsedShares ?: return@Button
+                                val px = parsedPrice ?: return@Button
+                                onAddToPortfolio(targetStock, sh, px)
+                            },
+                            modifier = Modifier
+                                .weight(1.4f)
+                                .testTag("quick_portfolio_save_button")
+                        ) {
+                            Text("ثبت در پرتفوی")
                         }
-                    } else {
-                        items(results, key = { it.insCode }) { stock ->
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onSelectStock(stock) }
-                                    .padding(vertical = 8.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(stock.symbol, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                        Text(
-                                            text = "${stock.name} • ${stock.sectorName}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1
-                                        )
-                                    }
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text(
-                                            text = TseFormatter.price(stock.lastPrice),
-                                            fontFamily = JetBrainsMonoFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp
-                                        )
-                                        Text(
-                                            text = TseFormatter.percent(stock.lastChangePct),
-                                            fontFamily = JetBrainsMonoFamily,
-                                            fontSize = 11.sp,
-                                            color = if (stock.lastChangePct >= 0) fin.bullish else fin.bearish
-                                        )
-                                    }
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        placeholder = { Text("نام نماد یا شرکت (مثلاً فولاد، فملی)...", style = MaterialTheme.typography.bodySmall) },
+                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { onQueryChange("") }) {
+                                    Icon(Icons.Outlined.Close, contentDescription = "پاک کردن")
                                 }
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(top = 6.dp),
-                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("quick_search_input")
+                    )
+
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 340.dp)
+                    ) {
+                        if (results.isEmpty()) {
+                            item {
+                                Text(
+                                    text = "نمادی یافت نشد.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 16.dp)
                                 )
+                            }
+                        } else {
+                            items(results, key = { it.insCode }) { stock ->
+                                val isWatched = stock.insCode in watchlistCodes
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onSelectStock(stock) }
+                                        .padding(vertical = 8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(stock.symbol, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                text = "${stock.name} • ${stock.sectorName}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text(
+                                                text = TseFormatter.price(stock.lastPrice),
+                                                fontFamily = JetBrainsMonoFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 12.sp
+                                            )
+                                            Text(
+                                                text = TseFormatter.percent(stock.lastChangePct),
+                                                fontFamily = JetBrainsMonoFamily,
+                                                fontSize = 11.sp,
+                                                color = if (stock.lastChangePct >= 0) fin.bullish else fin.bearish
+                                            )
+                                        }
+                                    }
+
+                                    // 3 Immediate Actions: Analyze | Watchlist | + Portfolio
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        FilledTonalButton(
+                                            onClick = { onSelectStock(stock) },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("quick_analyze_${stock.symbol}")
+                                        ) {
+                                            Icon(Icons.Outlined.Analytics, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Spacer(Modifier.width(3.dp))
+                                            Text("تحلیل", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                        }
+                                        FilledTonalButton(
+                                            onClick = { onToggleWatchlist(stock) },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("quick_watch_${stock.symbol}")
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isWatched) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                                                contentDescription = null,
+                                                tint = if (isWatched) fin.yellowAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(Modifier.width(3.dp))
+                                            Text(
+                                                text = if (isWatched) "در دیده‌بان" else "دیده‌بان",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        FilledTonalButton(
+                                            onClick = {
+                                                portfolioTarget = stock
+                                                quickSharesText = ""
+                                                quickPriceText = stock.lastPrice.takeIf { it > 0L }?.toString().orEmpty()
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("quick_portfolio_${stock.symbol}")
+                                        ) {
+                                            Icon(Icons.Outlined.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Spacer(Modifier.width(3.dp))
+                                            Text("+ پرتفوی", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                        }
+                                    }
+
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(top = 8.dp),
+                                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                                    )
+                                }
                             }
                         }
                     }

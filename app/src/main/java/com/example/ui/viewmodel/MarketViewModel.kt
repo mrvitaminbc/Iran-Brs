@@ -20,6 +20,7 @@ import com.example.domain.MarketSessionStatus
 import com.example.domain.OfflineBackupPayload
 import com.example.domain.OptionsAndEtfAnalyzer
 import com.example.domain.PortfolioBackupCodec
+import com.example.domain.PortfolioValuationEngine
 import com.example.domain.PositionSizingCalculator
 import com.example.domain.ScreenerEngine
 import com.example.domain.SignalAndRadarEngine
@@ -532,6 +533,23 @@ class MarketViewModel(
             }
         }
         viewModelScope.launch {
+            portfolios.collect { list ->
+                val mirror = appContext.getSharedPreferences("portfolio_alert_mirror", Context.MODE_PRIVATE)
+                val entries = list.flatMap { it.holdings }
+                    .filter { !it.insCode.startsWith("manual_") }
+                    .distinctBy { it.insCode }
+                    .map { h ->
+                        val feeClass = com.example.domain.TseCommissionCalculator.classify(
+                            MarketBoard.BOURSE, h.symbol, h.symbol
+                        )
+                        val be = com.example.domain.TseCommissionCalculator.breakEvenSellPrice(h.avgPrice, feeClass)
+                        "${h.insCode}|${h.symbol}|$be"
+                    }
+                    .toSet()
+                mirror.edit().putStringSet("portfolio_holdings", entries).apply()
+            }
+        }
+        viewModelScope.launch {
             prefsRepo.customApiConfig.collect { cfg ->
                 repository.updateCustomApiConfig(cfg)
             }
@@ -940,6 +958,84 @@ class MarketViewModel(
         }
     }
 
+    fun upsertMyPortfolioHolding(
+        portfolioId: String?,
+        symbolInput: String,
+        matchedStock: StockSnapshot?,
+        shares: Long,
+        buyPrice: Long,
+        mergeAverage: Boolean = false
+    ) {
+        val cleanSymbolInput = PortfolioValuationEngine.normalizePersianText(symbolInput)
+        if (cleanSymbolInput.isBlank() || shares <= 0L || buyPrice <= 0L) return
+
+        viewModelScope.launch {
+            val allStocks = (_marketState.value as? MarketUiState.Ready)?.stocks.orEmpty()
+            val resolvedStock = matchedStock
+                ?: PortfolioValuationEngine.findBestMatchingStock(cleanSymbolInput, allStocks)
+                ?: if (!_useSandboxMode.value) {
+                    runCatching { repository.searchLiveSymbol(cleanSymbolInput).firstOrNull() }.getOrNull()
+                } else null
+
+            val resolvedInsCode = resolvedStock?.insCode ?: "manual_$cleanSymbolInput"
+            val resolvedSymbol = resolvedStock?.symbol ?: cleanSymbolInput
+
+            val targetPortfolio = portfolioId?.let { id -> portfolios.value.firstOrNull { it.id == id } }
+                ?: _activePortfolioId.value?.let { id -> portfolios.value.firstOrNull { it.id == id } }
+                ?: portfolios.value.firstOrNull()
+
+            val ensuredId = if (targetPortfolio != null) {
+                targetPortfolio.id
+            } else {
+                val created = userRepository.createPortfolio(
+                    userId = currentUserId,
+                    name = "پرتفوی من",
+                    initialWatchlist = watchlistCodes.value.take(5)
+                )
+                created.getOrElse { err ->
+                    _syncErrorMessage.value = err.localizedMessage ?: "خطا در ایجاد پرتفوی"
+                    return@launch
+                }.also { newId ->
+                    _activePortfolioId.value = newId
+                }
+            }
+
+            val existingHoldings = targetPortfolio?.holdings.orEmpty()
+            val prevHolding = existingHoldings.firstOrNull {
+                it.insCode == resolvedInsCode ||
+                    PortfolioValuationEngine.normalizePersianText(it.symbol) == PortfolioValuationEngine.normalizePersianText(resolvedSymbol)
+            }
+            val finalHolding = if (mergeAverage && prevHolding != null) {
+                val combinedShares = (prevHolding.shares + shares).coerceAtLeast(1L)
+                val combinedCost = (prevHolding.shares.toDouble() * prevHolding.avgPrice) + (shares.toDouble() * buyPrice)
+                val weightedAvg = (combinedCost / combinedShares.toDouble()).toLong().coerceAtLeast(1L)
+                PortfolioHolding(
+                    insCode = resolvedInsCode,
+                    symbol = resolvedSymbol,
+                    shares = combinedShares,
+                    avgPrice = weightedAvg
+                )
+            } else {
+                PortfolioHolding(
+                    insCode = resolvedInsCode,
+                    symbol = resolvedSymbol,
+                    shares = shares,
+                    avgPrice = buyPrice
+                )
+            }
+
+            val updatedHoldings = existingHoldings.filterNot {
+                it.insCode == resolvedInsCode ||
+                    PortfolioValuationEngine.normalizePersianText(it.symbol) == PortfolioValuationEngine.normalizePersianText(resolvedSymbol)
+            } + finalHolding
+
+            userRepository.updatePortfolioHoldings(currentUserId, ensuredId, updatedHoldings)
+                .onFailure { err ->
+                    _syncErrorMessage.value = err.localizedMessage ?: "خطا در ثبت دارایی پرتفوی"
+                }
+        }
+    }
+
     fun upsertPortfolioHolding(
         portfolioId: String,
         insCode: String,
@@ -1004,6 +1100,59 @@ class MarketViewModel(
             } else {
                 MarketAlertWorker.cancel(appContext)
             }
+        }
+    }
+
+    fun enablePortfolioSmartAlerts(portfolioId: String? = _activePortfolioId.value) {
+        viewModelScope.launch {
+            val targetPortfolio = portfolioId?.let { id -> portfolios.value.firstOrNull { it.id == id } }
+                ?: _activePortfolioId.value?.let { id -> portfolios.value.firstOrNull { it.id == id } }
+                ?: portfolios.value.firstOrNull()
+                ?: return@launch
+
+            val readyStocks = (_marketState.value as? MarketUiState.Ready)?.stocks.orEmpty()
+            val byCode = readyStocks.associateBy { it.insCode }
+            val existingByCode = alertRules.value.associateBy { it.insCode }
+
+            targetPortfolio.holdings.forEach { holding ->
+                val matched = byCode[holding.insCode]
+                    ?: PortfolioValuationEngine.findBestMatchingStock(holding.symbol, readyStocks)
+                val resolvedCode = matched?.insCode ?: holding.insCode
+                if (resolvedCode.startsWith("manual_")) return@forEach
+
+                val existing = existingByCode[resolvedCode]
+                val feeClass = if (matched != null) {
+                    TseCommissionCalculator.classifyStock(matched)
+                } else {
+                    TseCommissionCalculator.classify(MarketBoard.BOURSE, holding.symbol, holding.symbol)
+                }
+                val breakEven = TseCommissionCalculator.breakEvenSellPrice(holding.avgPrice, feeClass)
+                val targetUp = existing?.targetPriceAbove?.takeIf { it > 0L }
+                    ?: (breakEven * 1.10).toLong().coerceAtLeast(breakEven + 10L)
+                val targetDown = existing?.targetPriceBelow?.takeIf { it > 0L }
+                    ?: (holding.avgPrice * 0.94).toLong().coerceAtLeast(1L)
+
+                val rule = AlertRuleEntity(
+                    insCode = resolvedCode,
+                    symbol = matched?.symbol ?: holding.symbol,
+                    minPumpScore = existing?.minPumpScore ?: 62,
+                    minSignalScore = existing?.minSignalScore ?: 70,
+                    notifyOnQueueBreak = true,
+                    enabled = true,
+                    lastTriggeredMillis = existing?.lastTriggeredMillis ?: 0L,
+                    targetPriceAbove = targetUp,
+                    targetPriceBelow = targetDown,
+                    minVolumeRatio = existing?.minVolumeRatio ?: 1.8,
+                    notifyOnBlockTrade = true
+                )
+                cacheDao.upsertAlertRule(rule)
+                userRepository.upsertAlertRule(currentUserId, rule)
+            }
+
+            if (!backgroundAlertsEnabled.value) {
+                userRepository.updateBackgroundAlertsEnabled(currentUserId, true)
+            }
+            MarketAlertWorker.schedule(appContext)
         }
     }
 

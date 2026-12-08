@@ -23,6 +23,7 @@ import com.example.model.CodalNotice
 import com.example.model.DailyCandle
 import com.example.model.EtfNavInfo
 import com.example.model.IntradayFlowPoint
+import com.example.model.IntradayTapeSample
 import com.example.model.MacroTicker
 import com.example.model.MarketBoard
 import com.example.model.MarketNewsItem
@@ -99,6 +100,7 @@ class MarketRepository(
     private val cachedSparklines = HashMap<String, MutableList<Double>>()
     private val liveMarketCache = ConcurrentHashMap<String, RawMarketItem>()
     private val previousOrderBooks = ConcurrentHashMap<String, List<OrderBookLevel>>()
+    private val recentTapeHistory = ConcurrentHashMap<String, List<IntradayTapeSample>>()
     private var lastWatchRefId: Long = 0L
     private var lastWatchHEven: Int = 0
     private var refreshCounter: Int = 0
@@ -824,6 +826,7 @@ class MarketRepository(
                     effectiveLast.toDouble()
                 )
                 val prevBook = previousOrderBooks[raw.insCode] ?: emptyList()
+                val tapeSamples = recentTapeHistory[raw.insCode].orEmpty()
                 val snap = SignalAndRadarEngine.buildSnapshot(
                     raw = enrichedRaw,
                     flow = flow,
@@ -832,11 +835,13 @@ class MarketRepository(
                     previousOrderBook = prevBook,
                     marketMedianValueRial = medianValueRial,
                     multiDayFlow = multiDaySummary,
-                    nowMillis = nowMillis
+                    nowMillis = nowMillis,
+                    recentTapeSamples = tapeSamples
                 )
                 if (enrichedRaw.orderBook.isNotEmpty()) {
                     previousOrderBooks[raw.insCode] = enrichedRaw.orderBook
                 }
+                recordTapeSample(raw.insCode, nowMillis, flow.netIndividualMoneyRial, enrichedRaw.orderBook, snap.isBuyQueue, snap.isSellQueue)
                 snap
             }
             .sortedByDescending { it.valueRial }
@@ -1820,14 +1825,18 @@ class MarketRepository(
                         }.getOrNull() ?: ClientTypeFlow()
                         val flow = enrichClientFlowValues(rawFlow, raw)
                         val spark = updateSparkline(raw.insCode, raw.yesterdayPrice.toDouble(), raw.closingPrice.toDouble(), raw.lastPrice.toDouble())
+                        val nowTs = System.currentTimeMillis()
                         val snap = SignalAndRadarEngine.buildSnapshot(
                             raw = raw,
                             flow = flow,
                             sparkline = spark,
                             avgVolume30 = cached?.avgVolume30 ?: 0L,
-                            previousOrderBook = previousOrderBooks[insCode] ?: emptyList()
+                            previousOrderBook = previousOrderBooks[insCode] ?: emptyList(),
+                            nowMillis = nowTs,
+                            recentTapeSamples = recentTapeHistory[insCode].orEmpty()
                         )
                         if (raw.orderBook.isNotEmpty()) previousOrderBooks[insCode] = raw.orderBook
+                        recordTapeSample(insCode, nowTs, flow.netIndividualMoneyRial, raw.orderBook, snap.isBuyQueue, snap.isSellQueue)
                         snap
                     }
                 }
@@ -2504,6 +2513,28 @@ class MarketRepository(
             if (list.size > 24) list.removeAt(0)
         }
         return list.toList()
+    }
+
+    private fun recordTapeSample(
+        insCode: String,
+        nowMillis: Long,
+        netIndividualMoneyRial: Long,
+        orderBook: List<OrderBookLevel>,
+        isBuyQueue: Boolean,
+        isSellQueue: Boolean
+    ) {
+        val sample = IntradayTapeSample(
+            timestampMillis = nowMillis,
+            netIndividualMoneyRial = netIndividualMoneyRial,
+            topBidVolume = orderBook.firstOrNull()?.bidVolume ?: 0L,
+            topAskVolume = orderBook.firstOrNull()?.askVolume ?: 0L,
+            isBuyQueue = isBuyQueue,
+            isSellQueue = isSellQueue
+        )
+        val updated = (recentTapeHistory[insCode].orEmpty() + sample)
+            .filter { nowMillis - it.timestampMillis <= 1_200_000L }
+            .takeLast(6)
+        recentTapeHistory[insCode] = updated
     }
 }
 

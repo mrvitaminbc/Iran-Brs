@@ -98,7 +98,6 @@ import com.example.model.CustomApiMode
 import com.example.model.CustomApiTestState
 import com.example.model.CustomApiUrlHelper
 import com.example.ui.components.PulsingLiveDot
-import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.LocalFinancialColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -278,18 +277,12 @@ fun SettingsScreen(
                     .clip(RoundedCornerShape(18.dp))
                     .background(
                         Brush.horizontalGradient(
-                            colors = listOf(
-                                fin.indigoAccent.copy(alpha = 0.24f),
-                                fin.cyanAccent.copy(alpha = 0.16f),
-                                fin.mintAccent.copy(alpha = 0.14f)
-                            )
+                            colors = listOf(fin.blueSurface, fin.orangeSurface)
                         )
                     )
                     .border(
                         width = 1.dp,
-                        brush = Brush.linearGradient(
-                            colors = listOf(fin.indigoAccent.copy(alpha = 0.65f), fin.cyanAccent.copy(alpha = 0.50f))
-                        ),
+                        color = fin.blueBorder,
                         shape = RoundedCornerShape(18.dp)
                     )
                     .padding(horizontal = 14.dp, vertical = 14.dp)
@@ -393,7 +386,7 @@ fun SettingsScreen(
                             onClick = { onToggleOfflineGoogleBypass(true) },
                             modifier = Modifier.testTag("switch_offline_google_banner_button")
                         ) {
-                            Text("فعال‌سازی حالت بدون گوگل (اینترنت ملی)", color = ElectricCyan)
+                            Text("فعال‌سازی حالت بدون گوگل (اینترنت ملی)", color = fin.blueAccent)
                         }
                     }
                 }
@@ -405,14 +398,14 @@ fun SettingsScreen(
             ElevatedCard(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.elevatedCardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    containerColor = fin.blueSurface
                 ),
                 elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .border(
                         width = if (customApiConfig.isCustomActive) 1.5.dp else 1.dp,
-                        color = if (customApiConfig.isCustomActive) fin.cyanAccent.copy(alpha = 0.65f) else fin.border,
+                        color = if (customApiConfig.isCustomActive) fin.blueAccent else fin.blueBorder,
                         shape = RoundedCornerShape(18.dp)
                     )
                     .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
@@ -792,12 +785,12 @@ fun SettingsScreen(
             ElevatedCard(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.elevatedCardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    containerColor = fin.tealSurface
                 ),
                 elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, fin.border, RoundedCornerShape(18.dp))
+                    .border(1.dp, fin.tealBorder, RoundedCornerShape(18.dp))
                     .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
                     .testTag("terminal_settings_card")
             ) {
@@ -939,12 +932,12 @@ fun SettingsScreen(
             ElevatedCard(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.elevatedCardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    containerColor = fin.violetSurface
                 ),
                 elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, fin.border, RoundedCornerShape(18.dp))
+                    .border(1.dp, fin.violetBorder, RoundedCornerShape(18.dp))
                     .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
                     .testTag("account_card")
             ) {
@@ -1080,12 +1073,12 @@ fun SettingsScreen(
             ElevatedCard(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.elevatedCardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    containerColor = fin.yellowSurface
                 ),
                 elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, fin.border, RoundedCornerShape(18.dp))
+                    .border(1.dp, fin.yellowBorder, RoundedCornerShape(18.dp))
                     .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
                     .testTag("backup_export_card")
             ) {
@@ -1111,7 +1104,7 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(ElectricCyan.copy(alpha = 0.12f))
+                                .background(fin.blueAccent.copy(alpha = 0.12f))
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -1119,7 +1112,7 @@ fun SettingsScreen(
                             Text(
                                 text = combinedStatus,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = ElectricCyan,
+                                color = fin.blueAccent,
                                 modifier = Modifier.weight(1f)
                             )
                             TextButton(onClick = {

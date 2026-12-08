@@ -61,21 +61,20 @@ import com.example.model.CodalNotice
 import com.example.model.MultiDayFlowSummary
 import com.example.model.StockSnapshot
 import com.example.ui.components.TseFormatter
-import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
 
 @Composable
 fun BacktestPerformanceCard(backtest: BacktestSummary, modifier: Modifier = Modifier) {
     val fin = LocalFinancialColors.current
-    val accent = if (backtest.winRatePct >= 55.0) fin.bullish else if (backtest.winRatePct >= 40.0) fin.warning else fin.bearish
+    val accent = if (backtest.winRatePct >= 55.0) fin.bullish else if (backtest.winRatePct >= 40.0) fin.orangeAccent else fin.bearish
 
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = fin.blueSurface,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+            .border(1.dp, fin.blueBorder, RoundedCornerShape(16.dp))
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -137,10 +136,10 @@ fun MultiDaySmartMoneyCard(summary: MultiDayFlowSummary, modifier: Modifier = Mo
 
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = fin.tealSurface,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.border, RoundedCornerShape(16.dp))
+            .border(1.dp, fin.tealBorder, RoundedCornerShape(16.dp))
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -176,7 +175,7 @@ fun MultiDaySmartMoneyCard(summary: MultiDayFlowSummary, modifier: Modifier = Mo
                 MiniStat(
                     "ورود متوالی",
                     "${summary.consecutiveInflowDays} روز",
-                    ElectricCyan
+                    fin.blueAccent
                 )
             }
         }
@@ -190,14 +189,14 @@ fun CodalNoticesCard(notices: List<CodalNotice>, modifier: Modifier = Modifier) 
 
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = fin.yellowSurface,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.border, RoundedCornerShape(16.dp))
+            .border(1.dp, fin.yellowBorder, RoundedCornerShape(16.dp))
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Outlined.Description, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(18.dp))
+                Icon(Icons.Outlined.Description, contentDescription = null, tint = fin.yellowAccent, modifier = Modifier.size(18.dp))
                 Text(
                     text = "اطلاعیه‌های کدال و ناظر بازار (${notices.size})",
                     style = MaterialTheme.typography.titleMedium,
@@ -212,12 +211,13 @@ fun CodalNoticesCard(notices: List<CodalNotice>, modifier: Modifier = Modifier) 
                 )
             } else {
                 notices.forEach { notice ->
-                    val tagColor = if (notice.isHighImpact || notice.isAssemblyOrCapitalEvent) fin.warning else ElectricCyan
+                    val tagColor = if (notice.isHighImpact || notice.isAssemblyOrCapitalEvent) fin.orangeAccent else fin.blueAccent
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
+                            .border(0.75.dp, fin.yellowBorder.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
                             .then(
                                 if (!notice.url.isNullOrBlank()) {
                                     Modifier.clickable { runCatching { uriHandler.openUri(notice.url) } }
@@ -245,14 +245,14 @@ fun CodalNoticesCard(notices: List<CodalNotice>, modifier: Modifier = Modifier) 
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(4.dp))
-                                            .background(fin.warning.copy(alpha = 0.16f))
+                                            .background(fin.orangeSurface)
                                             .padding(horizontal = 5.dp, vertical = 1.dp)
                                     ) {
                                         Text(
                                             text = "مجمع / سرمایه",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontSize = 9.sp,
-                                            color = fin.warning,
+                                            color = fin.orangeAccent,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
@@ -274,7 +274,7 @@ fun CodalNoticesCard(notices: List<CodalNotice>, modifier: Modifier = Modifier) 
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                                         contentDescription = "مشاهده در کدال",
-                                        tint = ElectricCyan,
+                                        tint = fin.blueAccent,
                                         modifier = Modifier.size(13.dp)
                                     )
                                 }
@@ -320,10 +320,10 @@ fun CorporateActionReopenCard(
 
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = fin.orangeSurface,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.border, RoundedCornerShape(16.dp))
+            .border(1.dp, fin.orangeBorder, RoundedCornerShape(16.dp))
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -339,7 +339,7 @@ fun CorporateActionReopenCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Outlined.Calculate, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(19.dp))
+                    Icon(Icons.Outlined.Calculate, contentDescription = null, tint = fin.orangeAccent, modifier = Modifier.size(19.dp))
                     Column {
                         Text(
                             text = "ماشین‌حساب قیمت تئوریک بازگشایی مجمع",
@@ -406,15 +406,15 @@ fun CorporateActionReopenCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(ElectricCyan.copy(alpha = 0.08f))
-                            .border(1.dp, ElectricCyan.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+                            .background(fin.blueSurface)
+                            .border(1.dp, fin.blueBorder, RoundedCornerShape(10.dp))
                             .padding(10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         MiniStat(
                             "قیمت تئوریک سهم",
                             "${TseFormatter.price(result.theoreticalPrice)} ریال",
-                            ElectricCyan
+                            fin.blueAccent
                         )
                         if (result.cashIncreasePct > 0.0) {
                             MiniStat(
@@ -455,6 +455,7 @@ fun AlertRuleEditorDialog(
         notifyQueue: Boolean
     ) -> Unit
 ) {
+    val fin = LocalFinancialColors.current
     var chosenInsCode by remember(initialInsCode) { mutableStateOf(existingRule?.insCode ?: initialInsCode) }
     var chosenSymbol by remember(initialSymbol) { mutableStateOf(existingRule?.symbol ?: initialSymbol) }
     var stockMenuExpanded by remember { mutableStateOf(false) }
@@ -482,7 +483,7 @@ fun AlertRuleEditorDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Outlined.NotificationsActive, contentDescription = null, tint = ElectricCyan)
+                Icon(Icons.Outlined.NotificationsActive, contentDescription = null, tint = fin.yellowAccent)
                 Text("تنظیم هشدار هوشمند ($chosenSymbol)", fontWeight = FontWeight.Bold)
             }
         },

@@ -61,7 +61,6 @@ import com.example.model.MarketRegimeAssessment
 import com.example.model.MarketRegimeKind
 import com.example.model.SectorRotationStat
 import com.example.model.StockSnapshot
-import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
 import kotlin.math.abs
@@ -101,35 +100,37 @@ fun MarketRegimeBannerCard(
     modifier: Modifier = Modifier
 ) {
     val fin = LocalFinancialColors.current
-    val (accent, icon) = when (regime.kind) {
-        MarketRegimeKind.STRONG_BULLISH -> fin.bullish to Icons.AutoMirrored.Outlined.TrendingUp
-        MarketRegimeKind.MODERATE_BULLISH -> ElectricCyan to Icons.AutoMirrored.Outlined.TrendingUp
-        MarketRegimeKind.RANGE_CHOPPY -> fin.warning to Icons.AutoMirrored.Outlined.TrendingFlat
-        MarketRegimeKind.BEARISH_PRESSURE -> fin.bearish to Icons.AutoMirrored.Outlined.TrendingDown
+    val (accent, cardBg, cardBgEnd, cardBorder) = when (regime.kind) {
+        MarketRegimeKind.STRONG_BULLISH -> listOf(fin.bullish, fin.tealSurface, fin.tealSurfaceEnd, fin.tealBorder)
+        MarketRegimeKind.MODERATE_BULLISH -> listOf(fin.blueAccent, fin.blueSurface, fin.blueSurfaceEnd, fin.blueBorder)
+        MarketRegimeKind.RANGE_CHOPPY -> listOf(fin.yellowAccent, fin.yellowSurface, fin.yellowSurfaceEnd, fin.yellowBorder)
+        MarketRegimeKind.BEARISH_PRESSURE -> listOf(fin.orangeAccent, fin.orangeSurface, fin.orangeSurfaceEnd, fin.orangeBorder)
     }
+    val regimeIcon = when (regime.kind) {
+        MarketRegimeKind.STRONG_BULLISH, MarketRegimeKind.MODERATE_BULLISH -> Icons.AutoMirrored.Outlined.TrendingUp
+        MarketRegimeKind.RANGE_CHOPPY -> Icons.AutoMirrored.Outlined.TrendingFlat
+        MarketRegimeKind.BEARISH_PRESSURE -> Icons.AutoMirrored.Outlined.TrendingDown
+    }
+    val regimeAccent = accent
+    val regimeSurface = cardBg
+    val regimeSurfaceEnd = cardBgEnd
+    val regimeBorder = cardBorder
 
     Surface(
-        shape = RoundedCornerShape(15.dp),
-        color = Color.Transparent,
+        shape = RoundedCornerShape(16.dp),
+        color = regimeSurface,
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(15.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(
                 Brush.horizontalGradient(
                     colors = listOf(
-                        accent.copy(alpha = 0.16f),
-                        fin.indigoAccent.copy(alpha = 0.08f),
-                        MaterialTheme.colorScheme.surface
+                        regimeSurface,
+                        regimeSurfaceEnd
                     )
                 )
             )
-            .border(
-                width = 1.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(accent.copy(alpha = 0.65f), fin.indigoAccent.copy(alpha = 0.45f))
-                ),
-                shape = RoundedCornerShape(15.dp)
-            )
+            .border(1.dp, regimeBorder, RoundedCornerShape(16.dp))
             .testTag("market_regime_banner")
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -143,12 +144,12 @@ fun MarketRegimeBannerCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                    Icon(regimeIcon, contentDescription = null, tint = regimeAccent, modifier = Modifier.size(18.dp))
                     Text(
                         text = "رژیم بازار: ${regime.kind.titleFa}",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = accent,
+                        color = regimeAccent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -156,7 +157,7 @@ fun MarketRegimeBannerCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(accent.copy(alpha = 0.16f))
+                        .background(regimeAccent.copy(alpha = 0.16f))
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
@@ -164,7 +165,7 @@ fun MarketRegimeBannerCard(
                         fontFamily = JetBrainsMonoFamily,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = accent,
+                        color = regimeAccent,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -221,11 +222,12 @@ fun PinnedQuickWatchlistBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Filled.PushPin, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(16.dp))
+                Icon(Icons.Filled.PushPin, contentDescription = null, tint = fin.yellowAccent, modifier = Modifier.size(16.dp))
                 Text(
                     text = "دسترسی سریع نمادهای پین‌شده (${pinnedStocks.size}/۵)",
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
         }
@@ -240,17 +242,18 @@ fun PinnedQuickWatchlistBar(
                 items(pinnedStocks, key = { it.insCode }) { stock ->
                     val isUp = stock.lastChangePct >= 0.0
                     val accent = if (isUp) fin.bullish else fin.bearish
+                    val cardSurface = if (isUp) fin.yellowSurface else fin.orangeSurface
+                    val cardSurfaceEnd = if (isUp) fin.yellowSurfaceEnd else fin.orangeSurfaceEnd
+                    val cardBorder = if (isUp) fin.yellowBorder else fin.orangeBorder
                     Surface(
                         shape = RoundedCornerShape(13.dp),
-                        color = MaterialTheme.colorScheme.surface,
+                        color = cardSurface,
                         modifier = Modifier
                             .width(154.dp)
                             .clip(RoundedCornerShape(13.dp))
                             .border(
                                 width = 1.dp,
-                                brush = Brush.linearGradient(
-                                    colors = listOf(accent.copy(alpha = 0.62f), fin.cyanAccent.copy(alpha = 0.40f))
-                                ),
+                                color = cardBorder,
                                 shape = RoundedCornerShape(13.dp)
                             )
                             .clickable { onOpenSymbol(stock) }
@@ -261,8 +264,8 @@ fun PinnedQuickWatchlistBar(
                                 .background(
                                     Brush.verticalGradient(
                                         colors = listOf(
-                                            accent.copy(alpha = 0.14f),
-                                            MaterialTheme.colorScheme.surface
+                                            cardSurface,
+                                            cardSurfaceEnd
                                         )
                                     )
                                 )
@@ -292,7 +295,7 @@ fun PinnedQuickWatchlistBar(
                                     Icon(
                                         imageVector = Icons.Filled.PushPin,
                                         contentDescription = "برداشتن پین ${stock.symbol}",
-                                        tint = ElectricCyan,
+                                        tint = fin.yellowAccent,
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -390,10 +393,10 @@ fun MarketTreemapHeatmapCard(
 
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = fin.blueSurface,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.border, RoundedCornerShape(16.dp))
+            .border(1.dp, fin.blueBorder, RoundedCornerShape(16.dp))
             .testTag("market_treemap_card")
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -423,13 +426,19 @@ fun MarketTreemapHeatmapCard(
                         selected = showSectors,
                         onClick = { showSectors = true },
                         label = { Text("صنایع", style = MaterialTheme.typography.labelSmall) },
-                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = ElectricCyan.copy(alpha = 0.2f))
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = fin.tealSurface,
+                            selectedLabelColor = fin.bullish
+                        )
                     )
                     FilterChip(
                         selected = !showSectors,
                         onClick = { showSectors = false },
                         label = { Text("نمادها", style = MaterialTheme.typography.labelSmall) },
-                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = ElectricCyan.copy(alpha = 0.2f))
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = fin.orangeSurface,
+                            selectedLabelColor = fin.orangeAccent
+                        )
                     )
                 }
             }
@@ -461,21 +470,21 @@ fun MarketTreemapHeatmapCard(
                             val rowSum = rowTotals[rIdx]
                             rowTiles.forEach { tile ->
                                 val itemWeight = (tile.valueRial.toFloat() / rowSum).coerceIn(0.14f, 0.72f)
-                                val intensity = (abs(tile.changePct) / 4.0).toFloat().coerceIn(0.18f, 0.85f)
-                                val baseCol = when {
-                                    tile.changePct > 0.25 -> fin.bullish
-                                    tile.changePct < -0.25 -> fin.bearish
-                                    else -> Color(0xFF64748B)
+                                val intensity = (abs(tile.changePct) / 4.0).toFloat().coerceIn(0.28f, 0.90f)
+                                val (tileBg, tileAccent) = when {
+                                    tile.changePct > 0.25 -> fin.bullish.copy(alpha = intensity * 0.26f + 0.14f) to fin.bullish
+                                    tile.changePct < -0.25 -> fin.bearish.copy(alpha = intensity * 0.26f + 0.14f) to fin.bearish
+                                    else -> fin.yellowSurface to fin.yellowAccent
                                 }
                                 Box(
                                     modifier = Modifier
                                         .weight(itemWeight)
                                         .fillMaxHeight()
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(baseCol.copy(alpha = intensity * 0.45f + 0.10f))
+                                        .background(tileBg)
                                         .border(
                                             width = if (tile.isSelected) 2.dp else 1.dp,
-                                            color = if (tile.isSelected) ElectricCyan else baseCol.copy(alpha = 0.55f),
+                                            color = if (tile.isSelected) fin.blueAccent else tileAccent.copy(alpha = 0.55f),
                                             shape = RoundedCornerShape(10.dp)
                                         )
                                         .clickable(onClick = tile.onClick)
@@ -490,7 +499,7 @@ fun MarketTreemapHeatmapCard(
                                             text = tile.title,
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             textAlign = TextAlign.Center
@@ -500,13 +509,13 @@ fun MarketTreemapHeatmapCard(
                                             fontFamily = JetBrainsMonoFamily,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White
+                                            color = tileAccent
                                         )
                                         Text(
                                             text = tile.subtitle,
                                             style = MaterialTheme.typography.bodySmall,
                                             fontSize = 9.sp,
-                                            color = Color.White.copy(alpha = 0.85f),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -610,6 +619,7 @@ private fun SortHeaderCell(
     modifier: Modifier = Modifier,
     alignStart: Boolean = false
 ) {
+    val fin = LocalFinancialColors.current
     val isActive = column == activeColumn
     Row(
         modifier = modifier
@@ -625,14 +635,14 @@ private fun SortHeaderCell(
             style = MaterialTheme.typography.labelSmall,
             fontSize = 10.sp,
             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-            color = if (isActive) ElectricCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (isActive) fin.blueAccent else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1
         )
         if (isActive) {
             Icon(
                 imageVector = if (ascending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward,
                 contentDescription = null,
-                tint = ElectricCyan,
+                tint = fin.blueAccent,
                 modifier = Modifier.size(12.dp)
             )
         }
@@ -660,9 +670,9 @@ fun MarketDataGridRow(
     }
 
     val rowBgTint = when {
-        stock.signal.score >= 65 -> fin.bullish.copy(alpha = 0.04f)
-        stock.signal.score <= 38 -> fin.bearish.copy(alpha = 0.04f)
-        else -> MaterialTheme.colorScheme.surface
+        stock.signal.score >= 65 -> fin.tealSurface.copy(alpha = 0.60f)
+        stock.signal.score <= 38 -> fin.orangeSurface.copy(alpha = 0.55f)
+        else -> fin.blueSurface.copy(alpha = 0.32f)
     }
 
     Column(
@@ -747,7 +757,7 @@ fun MarketDataGridRow(
                 text = "${TseFormatter.decimal(volRatio, 1)}x",
                 fontFamily = JetBrainsMonoFamily,
                 fontSize = 11.sp,
-                color = if (volRatio >= 1.8) ElectricCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (volRatio >= 1.8) fin.blueAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 softWrap = false,
@@ -797,7 +807,7 @@ fun MarketDataGridRow(
                 Icon(
                     imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                     contentDescription = if (isPinned) "حذف پین" else "پین نماد",
-                    tint = if (isPinned) ElectricCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (isPinned) fin.yellowAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp)
                 )
             }

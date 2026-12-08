@@ -2,11 +2,17 @@ package com.example.domain
 
 import com.example.model.CustomScreenerStrategy
 import com.example.model.EtfNavInfo
+import com.example.model.HoldingValuationItem
 import com.example.model.JournalPerformanceSummary
 import com.example.model.JournalTradeStatus
+import com.example.model.MarketBoard
 import com.example.model.OptionContractItem
 import com.example.model.OptionKind
 import com.example.model.OptionsMarketSummary
+import com.example.model.PortfolioAlertKind
+import com.example.model.PortfolioHolding
+import com.example.model.PortfolioSmartAlertItem
+import com.example.model.PortfolioValuationSummary
 import com.example.model.PositionSizingPlan
 import com.example.model.ScreenerCondition
 import com.example.model.ScreenerMetric
@@ -483,3 +489,229 @@ object OptionsAndEtfAnalyzer {
         )
     }
 }
+
+object PortfolioValuationEngine {
+
+    fun normalizePersianText(raw: String): String {
+        val sb = StringBuilder(raw.length)
+        raw.trim().forEach { ch ->
+            when (ch) {
+                'ي', 'ى' -> sb.append('ی')
+                'ك' -> sb.append('ک')
+                'ـ' -> Unit
+                in '۰'..'۹' -> sb.append(('0' + (ch - '۰')))
+                in '٠'..'٩' -> sb.append(('0' + (ch - '٠')))
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    fun parsePositiveLongInput(raw: String): Long? {
+        val cleaned = normalizePersianText(raw)
+            .replace(",", "")
+            .replace("،", "")
+            .replace("_", "")
+            .replace(" ", "")
+        if (cleaned.isEmpty()) return null
+        return cleaned.toLongOrNull()?.takeIf { it > 0L }
+    }
+
+    fun findBestMatchingStock(
+        symbolOrCode: String,
+        stocks: List<StockSnapshot>
+    ): StockSnapshot? {
+        val normQuery = normalizePersianText(symbolOrCode)
+        if (normQuery.isEmpty() || stocks.isEmpty()) return null
+        return stocks.firstOrNull { it.insCode == normQuery }
+            ?: stocks.firstOrNull { normalizePersianText(it.symbol).equals(normQuery, ignoreCase = true) }
+            ?: stocks.firstOrNull { normalizePersianText(it.symbol).contains(normQuery, ignoreCase = true) }
+            ?: stocks.firstOrNull { normalizePersianText(it.name).contains(normQuery, ignoreCase = true) }
+    }
+
+    fun evaluateHoldings(
+        holdings: List<PortfolioHolding>,
+        stocks: List<StockSnapshot>
+    ): PortfolioValuationSummary {
+        if (holdings.isEmpty()) {
+            return PortfolioValuationSummary(
+                totalCostWithFeeRial = 0L,
+                totalMarketValueRial = 0L,
+                totalNetLiquidationRial = 0L,
+                totalGrossPnlRial = 0L,
+                totalNetPnlRial = 0L,
+                totalNetPnlPct = 0.0,
+                totalTodayPnlRial = 0L,
+                totalTodayPnlPct = 0.0,
+                winnersCount = 0,
+                losersCount = 0,
+                items = emptyList()
+            )
+        }
+
+        val byCode = stocks.associateBy { it.insCode }
+        val byNormSymbol = stocks.associateBy { normalizePersianText(it.symbol).lowercase() }
+
+        val rawItems = holdings.map { holding ->
+            val live = byCode[holding.insCode]
+                ?: byNormSymbol[normalizePersianText(holding.symbol).lowercase()]
+            val feeClass = if (live != null) {
+                TseCommissionCalculator.classifyStock(live)
+            } else {
+                TseCommissionCalculator.classify(MarketBoard.BOURSE, holding.symbol, holding.symbol)
+            }
+            val currentPrice = live?.lastPrice?.takeIf { it > 0L } ?: holding.avgPrice
+            val costGross = holding.shares * holding.avgPrice
+            val costWithFee = (costGross.toDouble() * (1.0 + feeClass.buyFeeRate)).roundToLong()
+            val marketValGross = holding.shares * currentPrice
+            val netLiq = if (live != null) {
+                (marketValGross.toDouble() * (1.0 - feeClass.sellFeeRate)).roundToLong()
+            } else {
+                marketValGross
+            }
+            val grossPnl = marketValGross - costGross
+            val netPnl = if (live != null) {
+                TseCommissionCalculator.netPnlRial(
+                    shares = holding.shares,
+                    entryPrice = holding.avgPrice,
+                    sellOrCurrentPrice = currentPrice,
+                    feeClass = feeClass
+                )
+            } else {
+                0L
+            }
+            val netPnlPct = if (live != null && costWithFee > 0L) {
+                (netPnl.toDouble() / costWithFee.toDouble()) * 100.0
+            } else 0.0
+            val todayChgPct = live?.lastChangePct ?: 0.0
+            val todayPnl = if (live != null && live.yesterdayPrice > 0L) {
+                holding.shares * (currentPrice - live.yesterdayPrice)
+            } else 0L
+            val breakEven = TseCommissionCalculator.breakEvenSellPrice(holding.avgPrice, feeClass)
+
+            HoldingValuationItem(
+                holding = holding,
+                liveStock = live,
+                feeClass = feeClass,
+                currentPrice = currentPrice,
+                breakEvenPrice = breakEven,
+                costBasisWithFeeRial = costWithFee,
+                marketValueGrossRial = marketValGross,
+                netLiquidationValueRial = netLiq,
+                grossPnlRial = grossPnl,
+                netPnlRial = netPnl,
+                netPnlPct = netPnlPct,
+                todayChangePct = todayChgPct,
+                todayPnlRial = todayPnl,
+                portfolioWeightPct = 0.0
+            )
+        }
+
+        val totalCostWithFee = rawItems.sumOf { it.costBasisWithFeeRial }
+        val totalMarketValue = rawItems.sumOf { it.marketValueGrossRial }
+        val totalNetLiq = rawItems.sumOf { it.netLiquidationValueRial }
+        val totalGrossPnl = rawItems.sumOf { it.grossPnlRial }
+        val totalNetPnl = rawItems.sumOf { it.netPnlRial }
+        val totalTodayPnl = rawItems.sumOf { it.todayPnlRial }
+        val prevDayTotalValue = (totalMarketValue - totalTodayPnl).coerceAtLeast(1L)
+        val totalNetPnlPct = if (totalCostWithFee > 0L) {
+            (totalNetPnl.toDouble() / totalCostWithFee.toDouble()) * 100.0
+        } else 0.0
+        val totalTodayPnlPct = if (totalTodayPnl != 0L && prevDayTotalValue > 0L) {
+            (totalTodayPnl.toDouble() / prevDayTotalValue.toDouble()) * 100.0
+        } else 0.0
+
+        val weightedItems = rawItems
+            .map { item ->
+                val weight = if (totalMarketValue > 0L) {
+                    (item.marketValueGrossRial.toDouble() / totalMarketValue.toDouble()) * 100.0
+                } else 0.0
+                item.copy(portfolioWeightPct = weight)
+            }
+            .sortedByDescending { it.marketValueGrossRial }
+
+        return PortfolioValuationSummary(
+            totalCostWithFeeRial = totalCostWithFee,
+            totalMarketValueRial = totalMarketValue,
+            totalNetLiquidationRial = totalNetLiq,
+            totalGrossPnlRial = totalGrossPnl,
+            totalNetPnlRial = totalNetPnl,
+            totalNetPnlPct = totalNetPnlPct,
+            totalTodayPnlRial = totalTodayPnl,
+            totalTodayPnlPct = totalTodayPnlPct,
+            winnersCount = weightedItems.count { it.netPnlRial > 0L },
+            losersCount = weightedItems.count { it.netPnlRial < 0L },
+            items = weightedItems
+        )
+    }
+
+    fun evaluatePortfolioAlerts(
+        valuation: PortfolioValuationSummary
+    ): List<PortfolioSmartAlertItem> {
+        val alerts = mutableListOf<PortfolioSmartAlertItem>()
+        for (item in valuation.items) {
+            val stock = item.liveStock ?: continue
+            val symbol = item.holding.symbol
+
+            // 1. Pre-dump or heavy outflow warning
+            if (stock.dumpScore >= 52 ||
+                (stock.clientFlow.buyerPowerRatio <= 0.72 && stock.clientFlow.netIndividualMoneyRial < -300_000_000L)
+            ) {
+                alerts.add(
+                    PortfolioSmartAlertItem(
+                        insCode = stock.insCode,
+                        symbol = symbol,
+                        kind = PortfolioAlertKind.PRE_DUMP_RISK,
+                        messageFa = "ریسک خروج پول در $symbol (امتیاز پیش‌ریزش ${stock.dumpScore}٪ • قدرت خریدار ${String.format("%.2f", stock.clientFlow.buyerPowerRatio)})",
+                        severityScore = 90 + (stock.dumpScore / 10)
+                    )
+                )
+            }
+
+            // 2. Near break-even (within ±1.2% of commission-adjusted break-even price)
+            if (item.breakEvenPrice > 0L && item.currentPrice > 0L) {
+                val diffPct = ((item.currentPrice - item.breakEvenPrice).toDouble() / item.breakEvenPrice.toDouble()) * 100.0
+                if (kotlin.math.abs(diffPct) <= 1.2) {
+                    alerts.add(
+                        PortfolioSmartAlertItem(
+                            insCode = stock.insCode,
+                            symbol = symbol,
+                            kind = PortfolioAlertKind.NEAR_BREAKEVEN,
+                            messageFa = "$symbol در آستانه قیمت سر‌به‌سر (${item.breakEvenPrice} ریال • فاصله ${String.format("%+.1f", diffPct)}٪)",
+                            severityScore = 72
+                        )
+                    )
+                }
+            }
+
+            // 3. Upcoming assembly / halt / high-impact news
+            if (stock.hasUpcomingAssemblyOrHalt) {
+                alerts.add(
+                    PortfolioSmartAlertItem(
+                        insCode = stock.insCode,
+                        symbol = symbol,
+                        kind = PortfolioAlertKind.CORPORATE_EVENT,
+                        messageFa = stock.latestNewsTitle?.let { "$symbol: ${it.take(55)}" }
+                            ?: "رویداد مجمع، توقف یا افشای بااهمیت در $symbol",
+                        severityScore = 82
+                    )
+                )
+            }
+
+            // 4. Strong profit or momentum surge
+            if (item.netPnlPct >= 12.0 || (stock.pumpScore >= 62 && item.netPnlPct > 0.0)) {
+                alerts.add(
+                    PortfolioSmartAlertItem(
+                        insCode = stock.insCode,
+                        symbol = symbol,
+                        kind = PortfolioAlertKind.PROFIT_SURGE,
+                        messageFa = "رشد و تقاضای قوی در $symbol (${String.format("%+.1f", item.netPnlPct)}٪ خالص)",
+                        severityScore = 65
+                    )
+                )
+            }
+        }
+        return alerts.sortedByDescending { it.severityScore }
+    }
+}
+

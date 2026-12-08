@@ -72,7 +72,6 @@ import com.example.ui.components.ShimmerMarketLoadingView
 import com.example.ui.components.TseFormatter
 import com.example.ui.components.pressBounceClickable
 import com.example.ui.components.responsiveCardGrid
-import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
 import com.example.ui.viewmodel.MarketUiState
@@ -168,20 +167,14 @@ fun NewsAndInsiderScreen(
                         .background(
                             Brush.horizontalGradient(
                                 colors = listOf(
-                                    fin.violetAccent.copy(alpha = 0.20f),
-                                    fin.cyanAccent.copy(alpha = 0.14f),
-                                    MaterialTheme.colorScheme.surface
+                                    fin.violetSurface,
+                                    fin.orangeSurface
                                 )
                             )
                         )
                         .border(
                             width = 1.dp,
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    fin.violetAccent.copy(alpha = 0.55f),
-                                    fin.cyanAccent.copy(alpha = 0.50f)
-                                )
-                            ),
+                            color = fin.violetBorder,
                             shape = RoundedCornerShape(18.dp)
                         )
                         .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -245,7 +238,7 @@ fun NewsAndInsiderScreen(
 
                 SecondaryTabRow(
                     selectedTabIndex = activeSubTab,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    containerColor = fin.blueSurface
                 ) {
                     Tab(
                         selected = activeSubTab == 0,
@@ -304,10 +297,10 @@ fun NewsAndInsiderScreen(
                         item {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = ElectricCyan.copy(alpha = 0.08f),
+                                color = fin.blueSurface,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .border(1.dp, ElectricCyan.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                                    .border(1.dp, fin.blueBorder, RoundedCornerShape(14.dp))
                             ) {
                                 Text(
                                     text = "این بخش نمادهایی را رصد می‌کند که در تابلو معاملات رفتار غیرعادی (کدبه‌کد حقوقی به حقیقی، سرانه خرید میلیاردی، صف‌شکنی یا جهش حجم پنهان در قیمت آرام) دارند و آن‌ها را با اطلاعیه‌های کدال و اخبار تطبیق می‌دهد.",
@@ -411,6 +404,9 @@ private fun PreNewsAnomalyCard(
 ) {
     val fin = LocalFinancialColors.current
     val accent = if (anomaly.isBullish) fin.bullish else fin.bearish
+    val cardSurface = if (anomaly.isBullish) fin.tealSurface else fin.orangeSurface
+    val cardSurfaceEnd = if (anomaly.isBullish) fin.tealSurfaceEnd else fin.orangeSurfaceEnd
+    val cardBorder = if (anomaly.isBullish) fin.tealBorder else fin.orangeBorder
 
     ElevatedCard(
         modifier = modifier
@@ -420,15 +416,13 @@ private fun PreNewsAnomalyCard(
             .clip(RoundedCornerShape(16.dp))
             .border(
                 width = 1.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(accent.copy(alpha = 0.62f), fin.indigoAccent.copy(alpha = 0.35f))
-                ),
+                color = cardBorder,
                 shape = RoundedCornerShape(16.dp)
             )
             .pressBounceClickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = cardSurface
         ),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp, pressedElevation = 6.dp)
     ) {
@@ -437,8 +431,8 @@ private fun PreNewsAnomalyCard(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            accent.copy(alpha = 0.08f),
-                            MaterialTheme.colorScheme.surface
+                            cardSurface,
+                            cardSurfaceEnd
                         )
                     )
                 )
@@ -507,21 +501,26 @@ private fun PreNewsAnomalyCard(
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 AnomalyStat("قدرت خریدار", TseFormatter.decimal(anomaly.buyerPower), accent)
-                AnomalyStat("حجم/م۳۰", "${TseFormatter.decimal(anomaly.volumeRatio, 1)}x", ElectricCyan)
+                AnomalyStat("حجم/م۳۰", "${TseFormatter.decimal(anomaly.volumeRatio, 1)}x", fin.blueAccent)
                 AnomalyStat("سرانه خرید", "${TseFormatter.decimal(anomaly.buyerPerCapitaMT, 0)} م.ت", MaterialTheme.colorScheme.onSurface)
                 AnomalyStat("تغییر قیمت", TseFormatter.percent(anomaly.lastChangePct), if (anomaly.lastChangePct >= 0) fin.bullish else fin.bearish)
             }
 
-            val newsBannerColor = if (anomaly.correlatedNewsTitle == null) fin.warning else ElectricCyan
+            val newsBannerColor = if (anomaly.correlatedNewsTitle == null) fin.warning else fin.blueAccent
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
-                    .background(newsBannerColor.copy(alpha = 0.10f))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
+                    .border(0.7.dp, newsBannerColor.copy(alpha = 0.40f), RoundedCornerShape(8.dp))
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -557,11 +556,17 @@ private fun MarketNewsCard(
 ) {
     val fin = LocalFinancialColors.current
     val uriHandler = LocalUriHandler.current
-    val impactColor = when (item.impact) {
-        NewsImpact.BULLISH_CATALYST -> fin.bullish
-        NewsImpact.BEARISH_RISK -> fin.bearish
-        NewsImpact.HIGH_IMPACT_DISCLOSURE -> fin.warning
-        NewsImpact.NEUTRAL -> ElectricCyan
+    val (impactColor, cardSurface, cardBorder) = when (item.impact) {
+        NewsImpact.BULLISH_CATALYST -> Triple(fin.bullish, fin.tealSurface, fin.tealBorder)
+        NewsImpact.BEARISH_RISK -> Triple(fin.bearish, fin.orangeSurface, fin.orangeBorder)
+        NewsImpact.HIGH_IMPACT_DISCLOSURE -> Triple(fin.yellowAccent, fin.yellowSurface, fin.yellowBorder)
+        NewsImpact.NEUTRAL -> Triple(fin.blueAccent, fin.blueSurface, fin.blueBorder)
+    }
+    val cardSurfaceEnd = when (item.impact) {
+        NewsImpact.BULLISH_CATALYST -> fin.tealSurfaceEnd
+        NewsImpact.BEARISH_RISK -> fin.orangeSurfaceEnd
+        NewsImpact.HIGH_IMPACT_DISCLOSURE -> fin.yellowSurfaceEnd
+        NewsImpact.NEUTRAL -> fin.blueSurfaceEnd
     }
 
     ElevatedCard(
@@ -570,14 +575,12 @@ private fun MarketNewsCard(
             .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
             .border(
                 width = 1.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(impactColor.copy(alpha = 0.50f), fin.cyanAccent.copy(alpha = 0.28f))
-                ),
+                color = cardBorder,
                 shape = RoundedCornerShape(16.dp)
             ),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = cardSurface
         ),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
     ) {
@@ -586,8 +589,8 @@ private fun MarketNewsCard(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            impactColor.copy(alpha = 0.06f),
-                            MaterialTheme.colorScheme.surface
+                            cardSurface,
+                            cardSurfaceEnd
                         )
                     )
                 )
@@ -603,14 +606,14 @@ private fun MarketNewsCard(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(ElectricCyan.copy(alpha = 0.14f))
+                            .background(fin.blueAccent.copy(alpha = 0.14f))
                             .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = item.source.titleFa,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = ElectricCyan
+                            color = fin.blueAccent
                         )
                     }
                     Box(
@@ -677,7 +680,7 @@ private fun MarketNewsCard(
                     Text(
                         text = "نماد: ${item.matchedSymbol}",
                         style = MaterialTheme.typography.labelMedium,
-                        color = ElectricCyan
+                        color = fin.blueAccent
                     )
                 } else {
                     Spacer(modifier = Modifier.size(1.dp))
@@ -695,12 +698,12 @@ private fun MarketNewsCard(
                         Text(
                             text = "منبع خبر",
                             style = MaterialTheme.typography.labelSmall,
-                            color = ElectricCyan
+                            color = fin.blueAccent
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                             contentDescription = "باز کردن لینک خبر",
-                            tint = ElectricCyan,
+                            tint = fin.blueAccent,
                             modifier = Modifier.size(14.dp)
                         )
                     }

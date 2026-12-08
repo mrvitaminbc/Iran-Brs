@@ -8,6 +8,7 @@ import com.example.model.DailyCandle
 import com.example.model.DividendEventSummary
 import com.example.model.FundamentalMetrics
 import com.example.model.InsiderFootprintKind
+import com.example.model.IntradayTapeSample
 import com.example.model.MacroBetaKind
 import com.example.model.MacroTicker
 import com.example.model.MarketBoard
@@ -49,7 +50,8 @@ object SignalAndRadarEngine {
         previousOrderBook: List<OrderBookLevel> = emptyList(),
         marketMedianValueRial: Double = 20_000_000_000.0,
         multiDayFlow: MultiDayFlowSummary? = null,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        recentTapeSamples: List<IntradayTapeSample> = emptyList()
     ): StockSnapshot {
         val lastPct = if (raw.yesterdayPrice > 0) ((raw.lastPrice - raw.yesterdayPrice).toDouble() / raw.yesterdayPrice) * 100.0 else 0.0
         val closingPct = if (raw.yesterdayPrice > 0) ((raw.closingPrice - raw.yesterdayPrice).toDouble() / raw.yesterdayPrice) * 100.0 else 0.0
@@ -97,9 +99,23 @@ object SignalAndRadarEngine {
         )
         val macroBeta = classifyMacroBeta(raw.board, raw.symbol, raw.name, raw.sectorName)
 
+        // Multi-sample rolling velocity & queue-drain rate (over recent 2..15 minutes)
+        val topBidVolNow = raw.orderBook.firstOrNull()?.bidVolume ?: 0L
+        val topAskVolNow = raw.orderBook.firstOrNull()?.askVolume ?: 0L
+        val velocityMetrics = computeIntradayVelocityMetrics(
+            recentSamples = recentTapeSamples,
+            nowMillis = nowMillis,
+            currentNetFlowRial = flow.netIndividualMoneyRial,
+            currentTopBidVol = topBidVolNow,
+            currentTopAskVol = topAskVolNow,
+            isBuyQueueNow = isBuyQueue,
+            isSellQueueNow = isSellQueue
+        )
+
         val microTags = mutableListOf<String>()
         if (isCodeToCodeBullish) microTags.add("کدبه‌کد حقوقی به حقیقی")
         if (isQueueBreakDetected) microTags.add("صف‌شکنی و چرخش عمق")
+        if (velocityMetrics.tag != null) microTags.add(velocityMetrics.tag)
         if (isFakeOrderBookSuspected) microTags.add("دیوار سفارش ناپایدار / احتمال اردر فیک")
         if (isBuyQueue) microTags.add("قفل در صف خرید")
         if (isSellQueue) microTags.add("صف فروش")
@@ -155,6 +171,13 @@ object SignalAndRadarEngine {
                     reasons.add("روند چندروزه خروج نقدینگی حقیقی")
                 }
             }
+        }
+        if (velocityMetrics.moneyVelocityRialPerMin >= 800_000_000.0) {
+            smartMoneyDelta += 8.0 * noiseScale
+            reasons.add("شتاب لحظه‌ای ورود پول (+${formatTomansShort(velocityMetrics.moneyVelocityRialPerMin / 10_000_000.0)}/دقیقه)")
+        } else if (velocityMetrics.moneyVelocityRialPerMin <= -800_000_000.0) {
+            smartMoneyDelta -= 8.0 * noiseScale
+            reasons.add("شتاب خروج پول حقیقی (${formatTomansShort(velocityMetrics.moneyVelocityRialPerMin / 10_000_000.0)}/دقیقه)")
         }
         val smartMoneyScore = (50 + smartMoneyDelta.roundToInt()).coerceIn(5, 98)
 
@@ -288,6 +311,14 @@ object SignalAndRadarEngine {
             pumpScore += 8
             pumpTriggers.add("ورود متوالی ${multiDayFlow.consecutiveInflowDays} روزه پول هوشمند")
         }
+        if (velocityMetrics.moneyVelocityRialPerMin >= 800_000_000.0) {
+            pumpScore += 10
+            pumpTriggers.add("شتاب تزریق پول در دقایق اخیر")
+        }
+        if (velocityMetrics.queueDrainRatePctPerMin >= 15.0) {
+            pumpScore += 10
+            pumpTriggers.add("مصرف سریع صف فروش (${String.format("%.0f", velocityMetrics.queueDrainRatePctPerMin)}٪/دقیقه)")
+        }
         if (isLowLiquidity) {
             pumpScore = (pumpScore - 16).coerceAtLeast(0)
         }
@@ -321,6 +352,10 @@ object SignalAndRadarEngine {
         if (closingPct > 1.0 && lastPct < closingPct - 1.2) {
             dumpScore += 10
             dumpTriggers.add("الگوی تخلیه در سقف روزانه")
+        }
+        if (velocityMetrics.moneyVelocityRialPerMin <= -800_000_000.0) {
+            dumpScore += 10
+            dumpTriggers.add("شتاب خروج پول در دقایق اخیر")
         }
         if (isEarlyNoise) {
             dumpScore = (dumpScore * 0.75).roundToInt()
@@ -380,7 +415,63 @@ object SignalAndRadarEngine {
             isLowLiquidity = isLowLiquidity,
             microstructureTags = microTags,
             isFakeOrderBookSuspected = isFakeOrderBookSuspected,
-            macroBetaKind = macroBeta
+            macroBetaKind = macroBeta,
+            intradayMoneyVelocityRialPerMin = velocityMetrics.moneyVelocityRialPerMin,
+            queueDrainRatePctPerMin = velocityMetrics.queueDrainRatePctPerMin,
+            momentumFlowTag = velocityMetrics.tag
+        )
+    }
+
+    private data class IntradayVelocityMetrics(
+        val moneyVelocityRialPerMin: Double,
+        val queueDrainRatePctPerMin: Double,
+        val tag: String?
+    )
+
+    private fun computeIntradayVelocityMetrics(
+        recentSamples: List<IntradayTapeSample>,
+        nowMillis: Long,
+        currentNetFlowRial: Long,
+        currentTopBidVol: Long,
+        currentTopAskVol: Long,
+        isBuyQueueNow: Boolean,
+        isSellQueueNow: Boolean
+    ): IntradayVelocityMetrics {
+        if (recentSamples.isEmpty()) {
+            return IntradayVelocityMetrics(0.0, 0.0, null)
+        }
+        val windowStart = recentSamples.firstOrNull { (nowMillis - it.timestampMillis) in 15_000L..1_200_000L }
+            ?: recentSamples.firstOrNull { nowMillis > it.timestampMillis }
+            ?: return IntradayVelocityMetrics(0.0, 0.0, null)
+
+        val elapsedMinutes = ((nowMillis - windowStart.timestampMillis).toDouble() / 60_000.0).coerceAtLeast(0.25)
+        val deltaFlow = (currentNetFlowRial - windowStart.netIndividualMoneyRial).toDouble()
+        val velocityPerMin = deltaFlow / elapsedMinutes
+
+        val sellQueueDrainRate = if (windowStart.isSellQueue && windowStart.topAskVolume > 0L) {
+            val remaining = if (isSellQueueNow) currentTopAskVol.coerceAtMost(windowStart.topAskVolume) else 0L
+            val drainedFraction = (windowStart.topAskVolume - remaining).toDouble() / windowStart.topAskVolume.toDouble()
+            (drainedFraction * 100.0) / elapsedMinutes
+        } else 0.0
+
+        val buyQueueDrainRate = if (windowStart.isBuyQueue && windowStart.topBidVolume > 0L && !isBuyQueueNow) {
+            val remaining = currentTopBidVol.coerceAtMost(windowStart.topBidVolume)
+            val drainedFraction = (windowStart.topBidVolume - remaining).toDouble() / windowStart.topBidVolume.toDouble()
+            (drainedFraction * 100.0) / elapsedMinutes
+        } else 0.0
+
+        val drainRate = maxOf(sellQueueDrainRate, buyQueueDrainRate).coerceAtLeast(0.0)
+        val tag = when {
+            sellQueueDrainRate >= 15.0 -> "تخلیه سریع صف فروش"
+            buyQueueDrainRate >= 15.0 -> "عرضه سنگین روی صف خرید"
+            velocityPerMin >= 800_000_000.0 -> "شتاب ورود پول"
+            velocityPerMin <= -800_000_000.0 -> "شتاب خروج پول"
+            else -> null
+        }
+        return IntradayVelocityMetrics(
+            moneyVelocityRialPerMin = velocityPerMin,
+            queueDrainRatePctPerMin = drainRate,
+            tag = tag
         )
     }
 
@@ -594,6 +685,9 @@ object SignalAndRadarEngine {
         var sellQueues = 0
         var advancingValueRial = 0L
         var decliningValueRial = 0L
+        var equityNetFlowSum = 0L
+        var fixedIncomeNetFlowSum = 0L
+        var goldCommodityNetFlowSum = 0L
 
         val boardStats = LinkedHashMap<MarketBoard, IntArray>() // [total, rising, falling, unchanged]
         snapshots.forEach { stock ->
@@ -619,6 +713,13 @@ object SignalAndRadarEngine {
             if (stock.volume > 0L || stock.tradeCount > 0 || stock.valueRial > 0L) tradedCount++
             if (stock.isBuyQueue) buyQueues++
             if (stock.isSellQueue) sellQueues++
+
+            val kind = classifyMacroBeta(stock.board, stock.symbol, stock.name, stock.sectorName)
+            when (kind) {
+                MacroBetaKind.FIXED_INCOME -> fixedIncomeNetFlowSum += stock.clientFlow.netIndividualMoneyRial
+                MacroBetaKind.GOLD_COMMODITY -> goldCommodityNetFlowSum += stock.clientFlow.netIndividualMoneyRial
+                else -> equityNetFlowSum += stock.clientFlow.netIndividualMoneyRial
+            }
         }
 
         val hasStockBreadth = (snapRising + snapFalling) > 0
@@ -645,12 +746,18 @@ object SignalAndRadarEngine {
             breadthRatioPct
         }
 
+        val snapshotNetTotal = equityNetFlowSum + fixedIncomeNetFlowSum + goldCommodityNetFlowSum
         val netFlowRial = if (overview.netMarketIndividualFlowRial != 0L) {
             overview.netMarketIndividualFlowRial
         } else {
-            snapshots.sumOf { it.clientFlow.netIndividualMoneyRial }
+            snapshotNetTotal
         }
-        val netFlowMT = netFlowRial / 10_000_000.0
+        val equityNetFlowRial = if (snapshots.isNotEmpty()) {
+            equityNetFlowSum
+        } else {
+            netFlowRial
+        }
+        val netFlowMT = equityNetFlowRial / 10_000_000.0
 
         val effIndexChg = when {
             overview.equalWeightedChangePct != 0.0 -> overview.equalWeightedChangePct
@@ -723,6 +830,9 @@ object SignalAndRadarEngine {
             advancingValueRial = advancingValueRial,
             decliningValueRial = decliningValueRial,
             netIndividualFlowRial = netFlowRial,
+            equityNetIndividualFlowRial = equityNetFlowRial,
+            fixedIncomeNetFlowRial = fixedIncomeNetFlowSum,
+            goldCommodityNetFlowRial = goldCommodityNetFlowSum,
             sentimentScore = score,
             sentimentLabelFa = labelFa,
             breadthRatioPct = breadthRatioPct,

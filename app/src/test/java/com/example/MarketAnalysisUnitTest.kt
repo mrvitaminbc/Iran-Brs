@@ -4,6 +4,7 @@ import com.example.data.remote.OfflineSandboxMarketProvider
 import com.example.domain.SignalAndRadarEngine
 import com.example.domain.TechnicalIndicatorCalculator
 import com.example.model.SignalType
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -1320,7 +1321,357 @@ class MarketAnalysisUnitTest {
         assertTrue(bullColor.green > bullColor.red)
         assertTrue(bearColor.red > bearColor.green)
     }
+
+    @Test
+    fun `portfolio valuation engine computes live net pnl weights and matches persian symbols`() {
+        assertEquals("کگل", com.example.domain.PortfolioValuationEngine.normalizePersianText(" كگل "))
+        assertEquals("یال", com.example.domain.PortfolioValuationEngine.normalizePersianText("يـال"))
+        assertEquals(12500L, com.example.domain.PortfolioValuationEngine.parsePositiveLongInput("۱۲,۵۰۰"))
+        assertEquals(300L, com.example.domain.PortfolioValuationEngine.parsePositiveLongInput("٣٠٠"))
+        assertEquals(null, com.example.domain.PortfolioValuationEngine.parsePositiveLongInput("0"))
+
+        fun stock(
+            code: String,
+            symbol: String,
+            name: String,
+            last: Long,
+            yesterday: Long,
+            board: com.example.model.MarketBoard = com.example.model.MarketBoard.BOURSE
+        ): com.example.model.StockSnapshot {
+            val raw = com.example.data.remote.RawMarketItem(
+                insCode = code,
+                isin = "IRO1P$code",
+                symbol = symbol,
+                name = name,
+                sectorName = "فلزات",
+                board = board,
+                openPrice = yesterday,
+                lastPrice = last,
+                closingPrice = last,
+                yesterdayPrice = yesterday,
+                minPrice = minOf(yesterday, last),
+                maxPrice = maxOf(yesterday, last),
+                tradeCount = 150,
+                volume = 500_000L,
+                valueRial = last * 500_000L,
+                baseVolume = 200_000L,
+                eps = 350.0,
+                pe = 10.0,
+                minAllowedPrice = 1_000L,
+                maxAllowedPrice = 100_000L,
+                orderBook = emptyList()
+            )
+            return SignalAndRadarEngine.buildSnapshot(
+                raw = raw,
+                flow = com.example.model.ClientTypeFlow(),
+                sparkline = listOf(yesterday.toDouble(), last.toDouble())
+            )
+        }
+
+        val foolad = stock("101", "فولاد", "فولاد مبارکه اصفهان", last = 12_000L, yesterday = 11_500L)
+        val khodro = stock("202", "خودرو", "ایران خودرو", last = 2_800L, yesterday = 2_900L)
+        val kamand = stock("303", "کمند", "صندوق درآمد ثابت کمند", last = 10_200L, yesterday = 10_180L, board = com.example.model.MarketBoard.ETF)
+        val universe = listOf(foolad, khodro, kamand)
+
+        assertEquals("101", com.example.domain.PortfolioValuationEngine.findBestMatchingStock("فولاد", universe)?.insCode)
+        assertEquals("303", com.example.domain.PortfolioValuationEngine.findBestMatchingStock("كمند", universe)?.insCode)
+        assertEquals("202", com.example.domain.PortfolioValuationEngine.findBestMatchingStock("ایران خودرو", universe)?.insCode)
+
+        val holdings = listOf(
+            com.example.model.PortfolioHolding(insCode = "101", symbol = "فولاد", shares = 1_000L, avgPrice = 10_000L),
+            com.example.model.PortfolioHolding(insCode = "manual_خودرو", symbol = "خودرو", shares = 2_000L, avgPrice = 3_200L),
+            com.example.model.PortfolioHolding(insCode = "manual_نمادفرضی", symbol = "نمادفرضی", shares = 500L, avgPrice = 4_000L)
+        )
+
+        val summary = com.example.domain.PortfolioValuationEngine.evaluateHoldings(holdings, universe)
+        assertEquals(3, summary.items.size)
+        assertEquals(1, summary.winnersCount)
+        assertEquals(1, summary.losersCount)
+        assertEquals(19_600_000L, summary.totalMarketValueRial)
+        assertEquals(300_000L, summary.totalTodayPnlRial)
+        assertEquals(1, summary.items.count { !it.hasLiveQuote })
+
+        val fooladItem = summary.items.first { it.holding.symbol == "فولاد" }
+        val khodroItem = summary.items.first { it.holding.symbol == "خودرو" }
+        val manualItem = summary.items.first { it.holding.symbol == "نمادفرضی" }
+
+        assertTrue(fooladItem.hasLiveQuote)
+        assertTrue(fooladItem.netPnlRial > 0L)
+        assertTrue(fooladItem.netPnlRial < fooladItem.grossPnlRial)
+        assertTrue(fooladItem.breakEvenPrice > 10_000L)
+
+        assertTrue(khodroItem.hasLiveQuote)
+        assertTrue(khodroItem.netPnlRial < 0L)
+
+        assertTrue(!manualItem.hasLiveQuote)
+        assertEquals(0L, manualItem.netPnlRial)
+
+        val weightSum = summary.items.sumOf { it.portfolioWeightPct }
+        assertTrue("Expected weights sum ~100%, got $weightSum", kotlin.math.abs(weightSum - 100.0) < 0.2)
+    }
+
+    @Test
+    fun evaluateMarketSentiment_separatesEquityFlowFromFixedIncomeAndGoldEtfs() {
+        fun sampleStock(
+            insCode: String,
+            symbol: String,
+            name: String,
+            board: com.example.model.MarketBoard,
+            sector: String,
+            netFlow: Long,
+            last: Long = 10_500L,
+            yesterday: Long = 10_000L
+        ): com.example.model.StockSnapshot {
+            val raw = com.example.data.remote.RawMarketItem(
+                insCode = insCode,
+                isin = "IRO1T$insCode",
+                symbol = symbol,
+                name = name,
+                sectorName = sector,
+                board = board,
+                openPrice = yesterday,
+                lastPrice = last,
+                closingPrice = last,
+                yesterdayPrice = yesterday,
+                minPrice = yesterday,
+                maxPrice = last,
+                tradeCount = 200,
+                volume = 1_000_000L,
+                valueRial = last * 1_000_000L,
+                baseVolume = 500_000L,
+                eps = 200.0,
+                pe = 10.0,
+                minAllowedPrice = 9_000L,
+                maxAllowedPrice = 11_000L,
+                orderBook = emptyList()
+            )
+            val buyVal = if (netFlow >= 0L) netFlow + 50_000_000_000L else 50_000_000_000L
+            val sellVal = if (netFlow >= 0L) 50_000_000_000L else 50_000_000_000L - netFlow
+            val flow = com.example.model.ClientTypeFlow(
+                buyIndividualVolume = 600_000L,
+                sellIndividualVolume = 400_000L,
+                buyLegalVolume = 400_000L,
+                sellLegalVolume = 600_000L,
+                buyIndividualCount = 100,
+                sellIndividualCount = 120,
+                buyLegalCount = 10,
+                sellLegalCount = 15,
+                buyIndividualValue = buyVal,
+                sellIndividualValue = sellVal,
+                cachedBuyerPowerRatio = 1.4,
+                cachedBuyerPerCapitaRial = 60_000_000.0,
+                cachedSellerPerCapitaRial = 42_000_000.0
+            )
+            return SignalAndRadarEngine.buildSnapshot(raw = raw, flow = flow, sparkline = listOf(10_000.0, 10_500.0))
+        }
+
+        val equity = sampleStock(
+            insCode = "101",
+            symbol = "فملی",
+            name = "ملی صنایع مس ایران",
+            board = com.example.model.MarketBoard.BOURSE,
+            sector = "فلزات اساسی",
+            netFlow = -80_000_000_000L,
+            last = 9_700L,
+            yesterday = 10_000L
+        )
+        val fixedIncome = sampleStock(
+            insCode = "202",
+            symbol = "کمند",
+            name = "صندوق درآمد ثابت کمند",
+            board = com.example.model.MarketBoard.ETF,
+            sector = "صندوق سرمایه گذاری قابل معامله",
+            netFlow = 150_000_000_000L
+        )
+        val goldEtf = sampleStock(
+            insCode = "303",
+            symbol = "عیار",
+            name = "صندوق پشتوانه طلای عیار",
+            board = com.example.model.MarketBoard.ETF,
+            sector = "صندوق کالایی",
+            netFlow = 40_000_000_000L
+        )
+
+        val sentiment = SignalAndRadarEngine.evaluateMarketSentiment(
+            overview = com.example.model.MarketOverview(
+                totalIndex = 2_150_000.0,
+                totalIndexChange = 12_000.0,
+                totalIndexChangePct = 0.56,
+                equalWeightedIndex = 700_000.0,
+                equalWeightedChange = 4_000.0,
+                equalWeightedChangePct = 0.57,
+                totalTrades = 150_000L,
+                totalVolume = 3_000_000_000L,
+                totalValueRial = 30_000_000_000_000L,
+                marketStateTitle = "بسته",
+                lastUpdateTime = "12:30:00"
+            ),
+            snapshots = listOf(equity, fixedIncome, goldEtf)
+        )
+
+        assertEquals(-80_000_000_000L, sentiment.equityNetIndividualFlowRial)
+        assertEquals(150_000_000_000L, sentiment.fixedIncomeNetFlowRial)
+        assertEquals(40_000_000_000L, sentiment.goldCommodityNetFlowRial)
+        assertEquals(110_000_000_000L, sentiment.netIndividualFlowRial)
+    }
+
+    @Test
+    fun buildSnapshot_withMultiMinuteTapeSamples_detectsMoneyVelocityAndQueueDrain() {
+        val now = 1_700_000_600_000L
+        val samples = listOf(
+            com.example.model.IntradayTapeSample(
+                timestampMillis = now - 300_000L,
+                netIndividualMoneyRial = 1_000_000_000L,
+                topBidVolume = 0L,
+                topAskVolume = 2_000_000L,
+                isBuyQueue = false,
+                isSellQueue = true
+            ),
+            com.example.model.IntradayTapeSample(
+                timestampMillis = now - 120_000L,
+                netIndividualMoneyRial = 4_000_000_000L,
+                topBidVolume = 100_000L,
+                topAskVolume = 900_000L,
+                isBuyQueue = false,
+                isSellQueue = false
+            )
+        )
+        val raw = com.example.data.remote.RawMarketItem(
+            insCode = "555",
+            isin = "IRO1TEJR0001",
+            symbol = "وتجارت",
+            name = "بانک تجارت",
+            sectorName = "بانکها",
+            board = com.example.model.MarketBoard.BOURSE,
+            openPrice = 1_980L,
+            lastPrice = 2_050L,
+            closingPrice = 2_000L,
+            yesterdayPrice = 1_980L,
+            minPrice = 1_900L,
+            maxPrice = 2_079L,
+            tradeCount = 1_200,
+            volume = 40_000_000L,
+            valueRial = 82_000_000_000L,
+            baseVolume = 15_000_000L,
+            eps = 50.0,
+            pe = 8.0,
+            minAllowedPrice = 1_881L,
+            maxAllowedPrice = 2_079L,
+            orderBook = listOf(
+                com.example.model.OrderBookLevel(
+                    level = 1,
+                    bidCount = 40,
+                    bidVolume = 1_500_000L,
+                    bidPrice = 2_050L,
+                    askPrice = 2_055L,
+                    askVolume = 200_000L,
+                    askCount = 12
+                )
+            )
+        )
+        val flow = com.example.model.ClientTypeFlow(
+            buyIndividualVolume = 28_000_000L,
+            sellIndividualVolume = 12_000_000L,
+            buyLegalVolume = 5_000_000L,
+            sellLegalVolume = 21_000_000L,
+            buyIndividualCount = 200,
+            sellIndividualCount = 300,
+            buyLegalCount = 10,
+            sellLegalCount = 25,
+            buyIndividualValue = 30_000_000_000L,
+            sellIndividualValue = 20_000_000_000L,
+            cachedBuyerPowerRatio = 2.5,
+            cachedBuyerPerCapitaRial = 95_000_000.0,
+            cachedSellerPerCapitaRial = 35_000_000.0
+        )
+
+        val snap = SignalAndRadarEngine.buildSnapshot(
+            raw = raw,
+            flow = flow,
+            sparkline = listOf(1_900.0, 2_000.0, 2_050.0),
+            nowMillis = now,
+            recentTapeSamples = samples
+        )
+
+        assertTrue("Expected positive velocity, got ${snap.intradayMoneyVelocityRialPerMin}", snap.intradayMoneyVelocityRialPerMin > 1_000_000_000.0)
+        assertTrue("Expected positive sell-queue drain rate, got ${snap.queueDrainRatePctPerMin}", snap.queueDrainRatePctPerMin > 5.0)
+        assertEquals("تخلیه سریع صف فروش", snap.momentumFlowTag)
+        assertTrue(snap.microstructureTags.contains("تخلیه سریع صف فروش"))
+    }
+
+    @Test
+    fun evaluatePortfolioAlerts_detectsPreDumpBreakevenCorporateEventAndProfitSurge() {
+        fun snap(
+            insCode: String,
+            symbol: String,
+            last: Long,
+            yesterday: Long,
+            dumpScore: Int,
+            pumpScore: Int,
+            buyerPower: Double,
+            netFlow: Long,
+            hasEvent: Boolean = false
+        ): com.example.model.StockSnapshot {
+            val raw = com.example.data.remote.RawMarketItem(
+                insCode = insCode,
+                isin = "IRO1P$insCode",
+                symbol = symbol,
+                name = symbol,
+                sectorName = "فلزات",
+                board = com.example.model.MarketBoard.BOURSE,
+                openPrice = yesterday,
+                lastPrice = last,
+                closingPrice = last,
+                yesterdayPrice = yesterday,
+                minPrice = minOf(last, yesterday),
+                maxPrice = maxOf(last, yesterday),
+                tradeCount = 100,
+                volume = 500_000L,
+                valueRial = last * 500_000L,
+                baseVolume = 200_000L,
+                eps = 100.0,
+                pe = 9.0,
+                minAllowedPrice = 1_000L,
+                maxAllowedPrice = 50_000L,
+                orderBook = emptyList()
+            )
+            val buyVal = if (netFlow >= 0L) netFlow + 10_000_000_000L else 10_000_000_000L
+            val sellVal = if (netFlow >= 0L) 10_000_000_000L else 10_000_000_000L - netFlow
+            val base = SignalAndRadarEngine.buildSnapshot(
+                raw = raw,
+                flow = com.example.model.ClientTypeFlow(
+                    buyIndividualValue = buyVal,
+                    sellIndividualValue = sellVal,
+                    cachedBuyerPowerRatio = buyerPower
+                ),
+                sparkline = listOf(yesterday.toDouble(), last.toDouble())
+            )
+            return base.copy(
+                dumpScore = dumpScore,
+                pumpScore = pumpScore,
+                hasUpcomingAssemblyOrHalt = hasEvent,
+                latestNewsTitle = if (hasEvent) "دعوت به مجمع عمومی فوق‌العاده" else null
+            )
+        }
+
+        val s1 = snap("1", "شپنا", last = 5_065L, yesterday = 5_000L, dumpScore = 65, pumpScore = 15, buyerPower = 0.60, netFlow = -900_000_000L, hasEvent = true)
+        val s2 = snap("2", "فخوز", last = 12_000L, yesterday = 11_400L, dumpScore = 10, pumpScore = 70, buyerPower = 2.1, netFlow = 1_500_000_000L)
+        val holdings = listOf(
+            com.example.model.PortfolioHolding(insCode = "1", symbol = "شپنا", shares = 1_000L, avgPrice = 5_000L),
+            com.example.model.PortfolioHolding(insCode = "2", symbol = "فخوز", shares = 1_000L, avgPrice = 10_000L)
+        )
+        val valuation = com.example.domain.PortfolioValuationEngine.evaluateHoldings(holdings, listOf(s1, s2))
+        val alerts = com.example.domain.PortfolioValuationEngine.evaluatePortfolioAlerts(valuation)
+
+        val kinds = alerts.map { it.kind }.toSet()
+        assertTrue(kinds.contains(com.example.model.PortfolioAlertKind.PRE_DUMP_RISK))
+        assertTrue(kinds.contains(com.example.model.PortfolioAlertKind.NEAR_BREAKEVEN))
+        assertTrue(kinds.contains(com.example.model.PortfolioAlertKind.CORPORATE_EVENT))
+        assertTrue(kinds.contains(com.example.model.PortfolioAlertKind.PROFIT_SURGE))
+    }
 }
+
+
 
 
 

@@ -47,6 +47,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -96,7 +97,6 @@ import com.example.ui.components.RelativeStrengthChart
 import com.example.ui.components.RsiMacdSubChart
 import com.example.ui.components.SignalBadge
 import com.example.ui.components.TseFormatter
-import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
 import com.example.ui.viewmodel.AiPanelState
@@ -105,6 +105,13 @@ import com.example.util.ChartSnapshotSharer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private enum class SymbolDetailTab(val titleFa: String) {
+    OVERVIEW_CHART("نمودار و سیگنال"),
+    TABLO_FUNDAMENTALS("تابلو و بنیادی"),
+    AI_ASSISTANT("دستیار Gemini"),
+    ALL("نمایش کامل")
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -180,7 +187,7 @@ fun SymbolDetailScreen(
                             Icon(
                                 imageVector = Icons.Outlined.Share,
                                 contentDescription = "اشتراک‌گذاری تحلیل",
-                                tint = ElectricCyan
+                                tint = fin.blueAccent
                             )
                         }
                     }
@@ -191,7 +198,7 @@ fun SymbolDetailScreen(
                         Icon(
                             imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                             contentDescription = if (isPinned) "برداشتن پین" else "پین سریع",
-                            tint = if (isPinned) ElectricCyan else MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = if (isPinned) fin.blueAccent else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     IconButton(
@@ -218,7 +225,7 @@ fun SymbolDetailScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CircularProgressIndicator(color = ElectricCyan)
+                        CircularProgressIndicator(color = fin.blueAccent)
                         Text("در حال محاسبه ۱۲ اندیکاتور و عمق بازار...", style = MaterialTheme.typography.bodyMedium)
                     }
                 }
@@ -422,22 +429,61 @@ private fun SymbolDetailBody(
 
     val isBull = sig.signalType == SignalType.BUY || sig.signalType == SignalType.STRONG_BUY
     val signalAccent = if (isBull) fin.bullish else if (sig.signalType == SignalType.NEUTRAL) fin.warning else fin.bearish
+    var activeDetailTab by remember(s.insCode) { mutableStateOf(SymbolDetailTab.OVERVIEW_CHART) }
 
     Column(modifier = modifier.fillMaxSize()) {
         PinnedTickerStrip(snapshot = s)
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 14.dp, vertical = 6.dp)
+                .testTag("symbol_detail_tabs"),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            items(SymbolDetailTab.entries, key = { it.name }) { tab ->
+                val selected = tab == activeDetailTab
+                val (selBg, selFg) = when (tab) {
+                    SymbolDetailTab.OVERVIEW_CHART -> fin.blueSurface to fin.blueAccent
+                    SymbolDetailTab.TABLO_FUNDAMENTALS -> fin.orangeSurface to fin.orangeAccent
+                    SymbolDetailTab.AI_ASSISTANT -> fin.violetSurface to fin.violetAccent
+                    SymbolDetailTab.ALL -> fin.yellowSurface to fin.yellowAccent
+                }
+                FilterChip(
+                    selected = selected,
+                    onClick = { activeDetailTab = tab },
+                    label = {
+                        Text(
+                            text = tab.titleFa,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        selectedContainerColor = selBg,
+                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        selectedLabelColor = selFg
+                    ),
+                    modifier = Modifier.testTag("detail_tab_${tab.name.lowercase()}")
+                )
+            }
+        }
+        HorizontalDivider(thickness = 0.8.dp, color = MaterialTheme.colorScheme.outlineVariant)
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Price Header Card
+            if (activeDetailTab == SymbolDetailTab.OVERVIEW_CHART || activeDetailTab == SymbolDetailTab.ALL) {
             item(contentType = "price_header") {
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
+                color = fin.blueSurface,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, fin.border, RoundedCornerShape(16.dp))
+                    .border(1.dp, fin.blueBorder, RoundedCornerShape(16.dp))
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -482,7 +528,7 @@ private fun SymbolDetailBody(
                         Spacer(Modifier.height(4.dp))
                         LinearProgressIndicator(
                             progress = { pos },
-                            color = ElectricCyan,
+                            color = fin.blueAccent,
                             trackColor = MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -624,12 +670,22 @@ private fun SymbolDetailBody(
 
         // Confluence Signal, 4-Pillar Breakdown & Trade Plan
         item {
+            val sigSurface = when {
+                isBull -> fin.tealSurface
+                sig.signalType == SignalType.NEUTRAL -> fin.yellowSurface
+                else -> fin.orangeSurface
+            }
+            val sigBorder = when {
+                isBull -> fin.tealBorder
+                sig.signalType == SignalType.NEUTRAL -> fin.yellowBorder
+                else -> fin.orangeBorder
+            }
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surface,
+                color = sigSurface,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, signalAccent.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                    .border(1.dp, sigBorder, RoundedCornerShape(18.dp))
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -654,14 +710,14 @@ private fun SymbolDetailBody(
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
-                                            .background(ElectricCyan.copy(alpha = 0.14f))
+                                            .background(fin.blueAccent.copy(alpha = 0.14f))
                                             .padding(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
                                         Text(
                                             text = "برد تاریخی ${TseFormatter.decimal(wr, 0)}٪",
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = ElectricCyan
+                                            color = fin.blueAccent
                                         )
                                     }
                                 }
@@ -682,7 +738,7 @@ private fun SymbolDetailBody(
                                 Text(
                                     text = "آخرین بروزرسانی TSETMC: ${s.lastUpdateDate} ${s.lastUpdateTime}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = ElectricCyan
+                                    color = fin.blueAccent
                                 )
                             }
                         }
@@ -710,7 +766,7 @@ private fun SymbolDetailBody(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        PillarScoreBar("تکنیکال", sig.technicalScore, ElectricCyan, Modifier.weight(1f))
+                        PillarScoreBar("تکنیکال", sig.technicalScore, fin.blueAccent, Modifier.weight(1f))
                         PillarScoreBar("پول هوشمند", sig.smartMoneyScore, fin.bullish, Modifier.weight(1f))
                         PillarScoreBar("جهش حجم", sig.volumeSurgeScore, fin.warning, Modifier.weight(1f))
                         PillarScoreBar("بنیادی", sig.fundamentalScore, Color(0xFFA855F7), Modifier.weight(1f))
@@ -720,14 +776,14 @@ private fun SymbolDetailBody(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
                             .padding(10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         DetailMetric("ورود", TseFormatter.price(sig.entryPrice), MaterialTheme.colorScheme.onSurface)
                         DetailMetric("حد ضرر", TseFormatter.price(sig.stopLoss), fin.bearish)
                         DetailMetric("هدف ۱", TseFormatter.price(sig.target1), fin.bullish)
-                        DetailMetric("هدف ۲", TseFormatter.price(sig.target2), ElectricCyan)
+                        DetailMetric("هدف ۲", TseFormatter.price(sig.target2), fin.blueAccent)
                     }
 
                     sig.reasons.forEach { reason ->
@@ -739,8 +795,8 @@ private fun SymbolDetailBody(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(ElectricCyan.copy(alpha = 0.08f))
-                            .border(1.dp, ElectricCyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                            .background(fin.blueAccent.copy(alpha = 0.08f))
+                            .border(1.dp, fin.blueAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -748,11 +804,11 @@ private fun SymbolDetailBody(
                             text = "مدیریت سرمایه هوشمند (ریسک ${TseFormatter.decimal(sizingPlan.riskPct, 1)}٪ از پرتفوی)",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = ElectricCyan
+                            color = fin.blueAccent
                         )
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             DetailMetric("تعداد پیشنهادی", "${TseFormatter.price(sizingPlan.recommendedShares)} سهم", MaterialTheme.colorScheme.onSurface)
-                            DetailMetric("ارزش پله", TseFormatter.marketValueCompact(sizingPlan.positionValueRial), ElectricCyan)
+                            DetailMetric("ارزش پله", TseFormatter.marketValueCompact(sizingPlan.positionValueRial), fin.blueAccent)
                             DetailMetric("وزن پرتفوی", "${TseFormatter.decimal(sizingPlan.positionWeightPct, 1)}٪", fin.warning)
                             DetailMetric("سود خالص T1", TseFormatter.marketValueCompact(sizingPlan.expectedProfitT1Rial), fin.bullish)
                         }
@@ -760,7 +816,7 @@ private fun SymbolDetailBody(
                             Text(
                                 text = "حد ضرر متحرک (ATR Trailing): ${TseFormatter.price(sizingPlan.atrTrailingStopPrice)} ریال  •  خروج پله ۱ (۵۰٪): ${TseFormatter.price(sizingPlan.partialExitSharesT1)} سهم در T1  •  پله ۲ (تریلینگ): ${TseFormatter.price(sizingPlan.remainingSharesT2)} سهم تا T2",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = ElectricCyan
+                                color = fin.blueAccent
                             )
                         }
                         Text(
@@ -814,14 +870,17 @@ private fun SymbolDetailBody(
                 }
             }
         }
+        }
 
         // ETF NAV Bubble Arbitrage Card (shown automatically for ETFs)
-        if (s.etfCancelNav != null && s.etfNavBubblePct != null) {
+        if ((activeDetailTab == SymbolDetailTab.TABLO_FUNDAMENTALS || activeDetailTab == SymbolDetailTab.ALL) &&
+            s.etfCancelNav != null && s.etfNavBubblePct != null
+        ) {
             item {
                 val bubble = s.etfNavBubblePct
                 val isDiscount = bubble <= -0.8
                 val isBubble = bubble >= 1.5
-                val navColor = if (isDiscount) fin.bullish else if (isBubble) fin.bearish else ElectricCyan
+                val navColor = if (isDiscount) fin.bullish else if (isBubble) fin.bearish else fin.blueAccent
                 val statusLabel = when {
                     bubble <= -1.5 -> "آربیتراژ جذاب (معامله پایین‌تر از ارزش ذاتی)"
                     bubble >= 2.0 -> "هشدار حباب قیمتی نسبت به NAV ابطال"
@@ -850,7 +909,7 @@ private fun SymbolDetailBody(
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             DetailMetric("قیمت تابلو", TseFormatter.price(s.lastPrice), MaterialTheme.colorScheme.onSurface)
-                            DetailMetric("NAV ابطال", TseFormatter.price(s.etfCancelNav), ElectricCyan)
+                            DetailMetric("NAV ابطال", TseFormatter.price(s.etfCancelNav), fin.blueAccent)
                             DetailMetric("اختلاف", "${TseFormatter.price(s.lastPrice - s.etfCancelNav)} ریال", navColor)
                         }
                         Text(statusLabel, style = MaterialTheme.typography.bodySmall, color = navColor)
@@ -860,6 +919,7 @@ private fun SymbolDetailBody(
         }
 
         // Historical Walk-Forward Backtest Card
+        if (activeDetailTab == SymbolDetailTab.TABLO_FUNDAMENTALS || activeDetailTab == SymbolDetailTab.ALL) {
         analysis.backtest?.let { bt ->
             item {
                 BacktestPerformanceCard(backtest = bt)
@@ -871,10 +931,10 @@ private fun SymbolDetailBody(
             val fund = analysis.fundamentals
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
+                color = fin.yellowSurface,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, fin.border, RoundedCornerShape(16.dp))
+                    .border(1.dp, fin.yellowBorder, RoundedCornerShape(16.dp))
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
@@ -898,7 +958,7 @@ private fun SymbolDetailBody(
                         DetailMetric(
                             "P/E سهم",
                             fund.pe?.let { TseFormatter.decimal(it, 1) } ?: "--",
-                            ElectricCyan
+                            fin.blueAccent
                         )
                         DetailMetric(
                             "P/E گروه",
@@ -921,13 +981,13 @@ private fun SymbolDetailBody(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(ElectricCyan.copy(alpha = 0.14f))
+                                .background(fin.blueAccent.copy(alpha = 0.14f))
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
                             Text(
                                 text = "حساسیت کلان: ${s.macroBetaKind.titleFa}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = ElectricCyan,
+                                color = fin.blueAccent,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -968,20 +1028,22 @@ private fun SymbolDetailBody(
         }
 
         // Pump & Dump Early Warning Card
-        if (analysis.pumpAlert != null || analysis.dumpAlert != null) {
+        if ((activeDetailTab == SymbolDetailTab.OVERVIEW_CHART || activeDetailTab == SymbolDetailTab.ALL) &&
+            (analysis.pumpAlert != null || analysis.dumpAlert != null)
+        ) {
             item {
                 val pump = analysis.pumpAlert
                 val dump = analysis.dumpAlert
                 val isPump = pump != null && (dump == null || pump.probabilityScore >= dump.probabilityScore)
                 val alert = if (isPump) pump!! else dump!!
-                val accent = if (isPump) ElectricCyan else fin.bearish
+                val accent = if (isPump) fin.blueAccent else fin.bearish
 
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = accent.copy(alpha = 0.08f),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                        .border(0.8.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1004,24 +1066,26 @@ private fun SymbolDetailBody(
                 }
             }
         }
+        }
 
         // Smart Money (Haghighi / Hoghooghi) Card
+        if (activeDetailTab == SymbolDetailTab.TABLO_FUNDAMENTALS || activeDetailTab == SymbolDetailTab.ALL) {
         item {
             val flow = s.clientFlow
             val netTomans = flow.netIndividualMoneyRial / 10_000_000.0
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
+                color = fin.tealSurface,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, fin.border, RoundedCornerShape(16.dp))
+                    .border(1.dp, fin.tealBorder, RoundedCornerShape(16.dp))
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("جریان پول هوشمند (حقیقی و حقوقی)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         DetailMetric("قدرت خریدار", TseFormatter.decimal(flow.buyerPowerRatio), if (flow.buyerPowerRatio >= 1.5) fin.bullish else fin.bearish)
                         DetailMetric("خالص حقیقی", SignalAndRadarEngine.formatTomansShort(netTomans), if (netTomans >= 0) fin.bullish else fin.bearish)
-                        DetailMetric("خرید حقوقی", "${TseFormatter.decimal(flow.institutionalBuySharePct, 0)}٪", ElectricCyan)
+                        DetailMetric("خرید حقوقی", "${TseFormatter.decimal(flow.institutionalBuySharePct, 0)}٪", fin.blueAccent)
                         DetailMetric("فروش حقوقی", "${TseFormatter.decimal(flow.institutionalSellSharePct, 0)}٪", fin.warning)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1057,44 +1121,46 @@ private fun SymbolDetailBody(
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
+                color = fin.orangeSurface,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, fin.border, RoundedCornerShape(16.dp))
+                    .border(1.dp, fin.orangeBorder, RoundedCornerShape(16.dp))
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("ماتریس کامل اندیکاتورها و سطوح پیوت", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        DetailMetric("RSI (14)", TseFormatter.decimal(ind.rsi14, 1), ElectricCyan)
-                        DetailMetric("MFI (14)", TseFormatter.decimal(ind.mfi14, 1), ElectricCyan)
-                        DetailMetric("ADX (14)", TseFormatter.decimal(ind.adx14, 1), fin.warning)
+                        DetailMetric("RSI (14)", TseFormatter.decimal(ind.rsi14, 1), fin.blueAccent)
+                        DetailMetric("MFI (14)", TseFormatter.decimal(ind.mfi14, 1), fin.blueAccent)
+                        DetailMetric("ADX (14)", TseFormatter.decimal(ind.adx14, 1), fin.yellowAccent)
                         DetailMetric("Stoch %K", TseFormatter.decimal(ind.stochK, 1), MaterialTheme.colorScheme.onSurface)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        DetailMetric("EMA 9", TseFormatter.price(ind.ema9), ElectricCyan)
-                        DetailMetric("EMA 20", TseFormatter.price(ind.ema20), Color(0xFFA855F7))
-                        DetailMetric("BB Squeeze", "${TseFormatter.decimal(ind.bollingerBandwidthPct, 1)}٪", fin.warning)
+                        DetailMetric("EMA 9", TseFormatter.price(ind.ema9), fin.blueAccent)
+                        DetailMetric("EMA 20", TseFormatter.price(ind.ema20), fin.violetAccent)
+                        DetailMetric("BB Squeeze", "${TseFormatter.decimal(ind.bollingerBandwidthPct, 1)}٪", fin.yellowAccent)
                         DetailMetric("Vol/Avg20", "${TseFormatter.decimal(ind.volumeRatio20, 1)}x", fin.bullish)
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        DetailMetric("حمایت S2", TseFormatter.price(ind.support2), fin.bearish)
-                        DetailMetric("حمایت S1", TseFormatter.price(ind.support1), fin.bearish)
-                        DetailMetric("مقاومت R1", TseFormatter.price(ind.resistance1), fin.bullish)
-                        DetailMetric("مقاومت R2", TseFormatter.price(ind.resistance2), fin.bullish)
-                    }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            DetailMetric("حمایت S2", TseFormatter.price(ind.support2), fin.bearish)
+                            DetailMetric("حمایت S1", TseFormatter.price(ind.support1), fin.bearish)
+                            DetailMetric("مقاومت R1", TseFormatter.price(ind.resistance1), fin.bullish)
+                            DetailMetric("مقاومت R2", TseFormatter.price(ind.resistance2), fin.bullish)
+                        }
                 }
             }
         }
+        }
 
         // Multi-Turn Symbol AI Analyst & Multimodal Chart Reader
+        if (activeDetailTab == SymbolDetailTab.AI_ASSISTANT || activeDetailTab == SymbolDetailTab.ALL) {
         item(contentType = "symbol_ai_chat") {
             val isAiBusy = symbolAiState is AiPanelState.Loading || symbolAiState is AiPanelState.Streaming
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
+                color = fin.violetSurface,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, ElectricCyan.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                    .border(1.dp, fin.violetBorder, RoundedCornerShape(16.dp))
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
@@ -1103,7 +1169,7 @@ private fun SymbolDetailBody(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = ElectricCyan)
+                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = fin.blueAccent)
                             Text("دستیار و چت هوشمند نماد ${s.symbol}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         }
                         if (symbolChatHistory.isNotEmpty()) {
@@ -1152,7 +1218,7 @@ private fun SymbolDetailBody(
                                             .fillMaxWidth(0.92f)
                                             .clip(RoundedCornerShape(12.dp))
                                             .background(
-                                                if (turn.isUser) ElectricCyan.copy(alpha = 0.14f)
+                                                if (turn.isUser) fin.blueAccent.copy(alpha = 0.14f)
                                                 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
                                             )
                                             .padding(10.dp),
@@ -1164,7 +1230,7 @@ private fun SymbolDetailBody(
                                             } else "Gemini تحلیلگر",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (turn.isUser) ElectricCyan else fin.bullish
+                                            color = if (turn.isUser) fin.blueAccent else fin.bullish
                                         )
                                         Text(text = turn.text, style = MaterialTheme.typography.bodyMedium)
                                     }
@@ -1177,7 +1243,7 @@ private fun SymbolDetailBody(
                         is AiPanelState.Idle -> Unit
                         is AiPanelState.Loading -> {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                CircularProgressIndicator(modifier = Modifier.size(20.dp), color = ElectricCyan, strokeWidth = 2.dp)
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), color = fin.blueAccent, strokeWidth = 2.dp)
                                 Text("در حال پردازش و نگارش پاسخ توسط Gemini...", style = MaterialTheme.typography.bodySmall)
                             }
                         }
@@ -1232,7 +1298,7 @@ private fun SymbolDetailBody(
                                 .minimumInteractiveComponentSize()
                                 .testTag("symbol_ai_send_button")
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "ارسال پرسش", tint = ElectricCyan)
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "ارسال پرسش", tint = fin.blueAccent)
                         }
                     }
 
@@ -1281,6 +1347,7 @@ private fun SymbolDetailBody(
             }
         }
         }
+        }
     }
 
     if (showAlertEditor) {
@@ -1304,7 +1371,7 @@ private fun PillarScoreBar(label: String, score: Int, color: Color, modifier: Mo
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+            .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
             .padding(horizontal = 6.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

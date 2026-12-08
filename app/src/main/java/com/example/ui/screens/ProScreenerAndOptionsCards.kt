@@ -75,7 +75,6 @@ import com.example.model.ScreenerOperator
 import com.example.model.StockSnapshot
 import com.example.ui.components.TseFormatter
 import com.example.ui.components.pressBounceClickable
-import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
 
@@ -100,12 +99,12 @@ fun CustomScreenerHeaderCard(
     ElevatedCard(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = fin.blueSurface
         ),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.border, RoundedCornerShape(18.dp))
+            .border(1.dp, fin.blueBorder, RoundedCornerShape(18.dp))
             .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -119,7 +118,7 @@ fun CustomScreenerHeaderCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(Icons.Outlined.FilterAlt, contentDescription = null, tint = ElectricCyan)
+                    Icon(Icons.Outlined.FilterAlt, contentDescription = null, tint = fin.blueAccent)
                     Text(
                         text = "فیلترساز اختصاصی معامله‌گر",
                         style = MaterialTheme.typography.titleMedium,
@@ -165,14 +164,15 @@ fun CustomScreenerHeaderCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
+                        .border(0.75.dp, fin.blueBorder.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         text = "شرط‌های فعال (${matchedCount} نماد منطبق):",
                         style = MaterialTheme.typography.labelMedium,
-                        color = ElectricCyan,
+                        color = fin.blueAccent,
                         fontWeight = FontWeight.Bold
                     )
                     activeStrategy.conditions.forEach { cond ->
@@ -195,7 +195,7 @@ fun CustomScreenerHeaderCard(
                         .testTag("run_screener_backtest_button")
                 ) {
                     if (isRunningBacktest) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = ElectricCyan)
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = fin.blueAccent)
                         Spacer(Modifier.width(8.dp))
                         Text("در حال اجرای بک‌تست تاریخی...")
                     } else {
@@ -211,8 +211,8 @@ fun CustomScreenerHeaderCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(ElectricCyan.copy(alpha = 0.08f))
-                            .border(1.dp, ElectricCyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                            .background(fin.yellowSurface)
+                            .border(1.dp, fin.yellowBorder, RoundedCornerShape(12.dp))
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -225,7 +225,7 @@ fun CustomScreenerHeaderCard(
                                 text = "نتیجه بک‌تست (${backtestResult.testedSymbolsCount} نماد • ${backtestResult.totalSignals} سیگنال)",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = ElectricCyan,
+                                color = fin.yellowAccent,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
@@ -314,6 +314,7 @@ private fun ScreenerBuilderDialog(
     onDismiss: () -> Unit,
     onSave: (String, List<ScreenerCondition>, Boolean) -> Unit
 ) {
+    val fin = LocalFinancialColors.current
     var name by remember { mutableStateOf("") }
     var onlyCodeToCode by remember { mutableStateOf(false) }
     val draftConditions = remember {
@@ -371,7 +372,7 @@ private fun ScreenerBuilderDialog(
                     }
                 }
 
-                Text("افزودن شرط جدید:", style = MaterialTheme.typography.labelMedium, color = ElectricCyan)
+                Text("افزودن شرط جدید:", style = MaterialTheme.typography.labelMedium, color = fin.blueAccent)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(ScreenerMetric.entries) { m ->
                         FilterChip(
@@ -460,18 +461,18 @@ fun OptionsSentimentHeaderCard(
     val pcrColor = when {
         summary.putCallRatio < 0.45 -> fin.bullish
         summary.putCallRatio > 0.95 -> fin.bearish
-        else -> ElectricCyan
+        else -> fin.orangeAccent
     }
 
     ElevatedCard(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = fin.orangeSurface
         ),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, pcrColor.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+            .border(1.dp, fin.orangeBorder, RoundedCornerShape(18.dp))
             .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -588,18 +589,20 @@ fun OptionContractCard(
     val fin = LocalFinancialColors.current
     val isCall = contract.kind == OptionKind.CALL
     val accent = if (isCall) fin.bullish else fin.bearish
+    val cardBg = if (isCall) fin.tealSurface else fin.orangeSurface
+    val cardBorder = if (isCall) fin.tealBorder else fin.orangeBorder
 
     ElevatedCard(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = cardBg
         ),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
         modifier = modifier
             .fillMaxWidth()
             .testTag("option_card_${contract.symbol}")
             .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .border(1.dp, cardBorder, RoundedCornerShape(16.dp))
             .pressBounceClickable(onClick = onClick)
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -634,7 +637,7 @@ fun OptionContractCard(
                     text = "اهرم ${TseFormatter.decimal(contract.impliedLeverage, 1)}x",
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 11.sp,
-                    color = ElectricCyan,
+                    color = fin.blueAccent,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     softWrap = false
@@ -657,14 +660,15 @@ fun OptionContractCard(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(ElectricCyan.copy(alpha = 0.14f))
+                            .background(fin.blueSurface)
+                            .border(0.75.dp, fin.blueBorder, RoundedCornerShape(6.dp))
                             .clickable(onClick = onOpenUnderlying)
                             .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = "سهم پایه",
                             fontSize = 10.sp,
-                            color = ElectricCyan,
+                            color = fin.blueAccent,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             softWrap = false
@@ -718,7 +722,7 @@ fun OptionContractCard(
                 Text(
                     text = "عمق بازار و جزئیات ←",
                     style = MaterialTheme.typography.labelSmall,
-                    color = ElectricCyan,
+                    color = fin.blueAccent,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     softWrap = false
@@ -740,13 +744,13 @@ fun BlockTradeCard(
     ElevatedCard(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = fin.blueSurface
         ),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, ElectricCyan.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .border(1.dp, fin.blueBorder, RoundedCornerShape(16.dp))
             .then(if (onClick != null) Modifier.pressBounceClickable(onClick = onClick) else Modifier)
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -771,10 +775,10 @@ fun BlockTradeCard(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(ElectricCyan.copy(alpha = 0.14f))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
-                        Text(item.tag, fontSize = 10.sp, color = ElectricCyan, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        Text(item.tag, fontSize = 10.sp, color = fin.blueAccent, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
                 Text(
@@ -797,7 +801,7 @@ fun BlockTradeCard(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("قیمت: ${TseFormatter.price(item.price)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Text("حجم: ${TseFormatter.volumeShort(item.volume)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-                Text("ارزش: ${TseFormatter.marketValueCompact(item.valueRial)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, color = ElectricCyan, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                Text("ارزش: ${TseFormatter.marketValueCompact(item.valueRial)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, color = fin.blueAccent, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
             }
         }
     }
@@ -819,12 +823,12 @@ fun EtfBubbleHeaderCard(
     ElevatedCard(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = fin.yellowSurface
         ),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, ElectricCyan.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+            .border(1.dp, fin.yellowBorder, RoundedCornerShape(18.dp))
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -882,7 +886,17 @@ fun EtfBubbleScannerCard(
         bubble == null -> MaterialTheme.colorScheme.onSurfaceVariant
         bubble <= -0.8 -> fin.bullish
         bubble >= 1.5 -> fin.bearish
-        else -> ElectricCyan
+        else -> fin.yellowAccent
+    }
+    val cardSurface = when {
+        bubble != null && bubble <= -0.8 -> fin.tealSurface
+        bubble != null && bubble >= 1.5 -> fin.orangeSurface
+        else -> fin.yellowSurface
+    }
+    val cardBorder = when {
+        bubble != null && bubble <= -0.8 -> fin.tealBorder
+        bubble != null && bubble >= 1.5 -> fin.orangeBorder
+        else -> fin.yellowBorder
     }
     val feeClass = remember(stock.insCode, stock.board, stock.symbol, stock.name) {
         TseCommissionCalculator.classifyStock(stock)
@@ -891,13 +905,13 @@ fun EtfBubbleScannerCard(
     ElevatedCard(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = cardSurface
         ),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, navColor.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+            .border(1.dp, cardBorder, RoundedCornerShape(16.dp))
             .pressBounceClickable(onClick = onClick)
             .testTag("etf_bubble_card_${stock.symbol}")
     ) {
@@ -923,10 +937,10 @@ fun EtfBubbleScannerCard(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(ElectricCyan.copy(alpha = 0.14f))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
-                        Text(category.titleFa, fontSize = 10.sp, color = ElectricCyan, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        Text(category.titleFa, fontSize = 10.sp, color = fin.blueAccent, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
                 Text(
@@ -955,7 +969,7 @@ fun EtfBubbleScannerCard(
                     text = "NAV: ${stock.etfCancelNav?.let { TseFormatter.price(it) } ?: "--"}",
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 11.sp,
-                    color = ElectricCyan,
+                    color = fin.blueAccent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,

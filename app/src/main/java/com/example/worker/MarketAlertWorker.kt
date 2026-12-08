@@ -43,11 +43,17 @@ class MarketAlertWorker(
         val dao = MarketCacheDatabase.getInstance(applicationContext).marketCacheDao()
         val rules = dao.getEnabledAlertRules()
         val openTrades = dao.getOpenTradeJournalEntries()
-        if (rules.isEmpty() && openTrades.isEmpty()) {
+        val mirrorPrefs = applicationContext.getSharedPreferences("portfolio_alert_mirror", Context.MODE_PRIVATE)
+        val portfolioEntries = mirrorPrefs.getStringSet("portfolio_holdings", emptySet()).orEmpty()
+            .mapNotNull { raw ->
+                val parts = raw.split("|")
+                if (parts.size >= 3) Triple(parts[0], parts[1], parts[2].toLongOrNull() ?: 0L) else null
+            }
+        if (rules.isEmpty() && openTrades.isEmpty() && portfolioEntries.isEmpty()) {
             return Result.success()
         }
 
-        val targetInsCodes = (rules.map { it.insCode } + openTrades.map { it.insCode }).distinct()
+        val targetInsCodes = (rules.map { it.insCode } + openTrades.map { it.insCode } + portfolioEntries.map { it.first }).distinct()
         val repo = MarketRepository(cacheDao = dao)
         val snapshots = runCatching {
             repo.fetchSnapshotsForInsCodes(targetInsCodes)
@@ -103,6 +109,28 @@ class MarketAlertWorker(
             if (hitStop || hitTarget) {
                 sendTradeJournalAlertNotification(snap, hitStop = hitStop, hitTarget = hitTarget, tradeId = trade.id, sl = trade.stopLossPrice, tp = trade.targetPrice)
                 tradeCooldownPrefs.edit().putLong("trade_${trade.id}", now).apply()
+            }
+        }
+
+        val portfolioCooldownPrefs = applicationContext.getSharedPreferences("portfolio_alert_cooldown", Context.MODE_PRIVATE)
+        portfolioEntries.forEach { (insCode, symbol, breakEven) ->
+            val snap = byCode[insCode] ?: return@forEach
+            val lastSent = portfolioCooldownPrefs.getLong("pf_$insCode", 0L)
+            if (now - lastSent < tradeCooldownMillis) return@forEach
+
+            val preDumpRisk = snap.dumpScore >= 58 ||
+                (snap.clientFlow.buyerPowerRatio <= 0.68 && snap.clientFlow.netIndividualMoneyRial < -400_000_000L)
+            val nearBreakEven = breakEven > 0L && snap.lastPrice > 0L &&
+                kotlin.math.abs((snap.lastPrice - breakEven).toDouble() / breakEven.toDouble()) <= 0.01
+            if (preDumpRisk || nearBreakEven) {
+                sendPortfolioRiskNotification(
+                    stock = snap,
+                    symbol = symbol,
+                    preDumpRisk = preDumpRisk,
+                    nearBreakEven = nearBreakEven,
+                    breakEven = breakEven
+                )
+                portfolioCooldownPrefs.edit().putLong("pf_$insCode", now).apply()
             }
         }
 
@@ -190,6 +218,54 @@ class MarketAlertWorker(
             .build()
 
         NotificationManagerCompat.from(applicationContext).notify(stock.insCode.hashCode(), notification)
+    }
+
+    private fun sendPortfolioRiskNotification(
+        stock: StockSnapshot,
+        symbol: String,
+        preDumpRisk: Boolean,
+        nearBreakEven: Boolean,
+        breakEven: Long
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                applicationContext,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+        ensureChannel(applicationContext)
+
+        val title = when {
+            preDumpRisk -> "هشدار خروج پول روی سهم سبد: $symbol"
+            nearBreakEven -> "$symbol در آستانه قیمت سر‌به‌سر"
+            else -> "پایش پرتفوی: $symbol"
+        }
+        val body = buildList {
+            if (preDumpRisk) add("امتیاز پیش‌ریزش ${stock.dumpScore}٪ • قدرت خریدار ${String.format("%.2f", stock.clientFlow.buyerPowerRatio)}")
+            if (nearBreakEven) add("قیمت فعلی ${stock.lastPrice} نزدیک سر‌به‌سر ($breakEven ریال)")
+        }.joinToString(" | ")
+
+        val launchIntent = Intent(applicationContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            applicationContext,
+            ("pf_${stock.insCode}").hashCode(),
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .build()
+
+        NotificationManagerCompat.from(applicationContext).notify(("pf_${stock.insCode}").hashCode(), notification)
     }
 
     private fun sendTradeJournalAlertNotification(
