@@ -14,6 +14,7 @@ import com.example.data.remote.RawMarketItem
 import com.example.data.remote.RawNewsRecord
 import com.example.data.remote.TsetmcApiService
 import com.example.data.remote.TsetmcJsonParser
+import com.example.domain.IpoRadarEngine
 import com.example.domain.MarketClock
 import com.example.domain.OptionsAndEtfAnalyzer
 import com.example.domain.SignalAndRadarEngine
@@ -24,6 +25,7 @@ import com.example.model.DailyCandle
 import com.example.model.EtfNavInfo
 import com.example.model.IntradayFlowPoint
 import com.example.model.IntradayTapeSample
+import com.example.model.IpoOfferingItem
 import com.example.model.MacroTicker
 import com.example.model.MarketBoard
 import com.example.model.MarketNewsItem
@@ -49,6 +51,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import com.example.model.CustomApiConfig
 import com.example.model.CustomApiMode
 import com.example.model.CustomApiTestState
@@ -69,6 +72,7 @@ data class MarketFeedBundle(
     val sectors: List<SectorRotationStat> = emptyList(),
     val news: List<MarketNewsItem> = emptyList(),
     val preNewsAnomalies: List<PreNewsAnomaly> = emptyList(),
+    val ipoOfferings: List<IpoOfferingItem> = emptyList(),
     val macroTickers: List<MacroTicker> = emptyList(),
     val optionsSummary: OptionsMarketSummary = OptionsAndEtfAnalyzer.summarizeOptions(emptyList()),
     val blockTrades: List<BlockTradeItem> = emptyList(),
@@ -76,6 +80,17 @@ data class MarketFeedBundle(
     val isDeltaUpdate: Boolean = false,
     val marketRegime: MarketRegimeAssessment? = null,
     val marketSentiment: MarketSentimentSummary? = null
+)
+
+data class CoreMarketLoadResult(
+    val bundle: MarketFeedBundle,
+    val effectiveRawItems: List<RawMarketItem> = emptyList(),
+    val flows: Map<String, ClientTypeFlow> = emptyMap(),
+    val cachedMap: Map<String, CachedSymbolInfoEntity> = emptyMap(),
+    val todayDateInt: Int = 0,
+    val nowMillis: Long = 0L,
+    val isZeroResetPreserved: Boolean = false,
+    val flowsHaveMarketWideData: Boolean = false
 )
 
 private data class FlagshipMeta(
@@ -95,7 +110,7 @@ class MarketRepository(
 
     private val api: TsetmcApiService = customApi ?: TsetmcApiService.create { activeCustomApiConfig }
     private val directHttpClient by lazy { TsetmcApiService.createBaseHttpClient() }
-    private val tsetmcCdnSemaphore = Semaphore(3)
+    private val tsetmcCdnSemaphore = Semaphore(6)
 
     private val cachedSparklines = HashMap<String, MutableList<Double>>()
     private val liveMarketCache = ConcurrentHashMap<String, RawMarketItem>()
@@ -667,8 +682,13 @@ class MarketRepository(
     }
 
     suspend fun fetchMarketFeed(useSandbox: Boolean): MarketFeedBundle = withContext(Dispatchers.IO) {
+        val core = fetchCoreMarketFeed(useSandbox)
+        enrichCoreMarketBundle(core)
+    }
+
+    suspend fun fetchCoreMarketFeed(useSandbox: Boolean): CoreMarketLoadResult = withContext(Dispatchers.IO) {
         if (useSandbox) {
-            return@withContext loadSandboxFeed()
+            return@withContext CoreMarketLoadResult(bundle = loadSandboxFeed())
         }
 
         val cachedMap = runCatching {
@@ -693,9 +713,6 @@ class MarketRepository(
             hasHealthyFullMarketCache = cachedBundleProbe != null
         )
 
-        // If TSETMC returned an overnight/holiday zero-reset table without broad price changes,
-        // preserve the last real FULL-MARKET trading day snapshot & breadth from Room cache
-        // (even if GetClientTypeAll still contains flows!) instead of collapsing breadth to 12/3.
         val flowsHaveMarketWideData = flows.count { hasClientFlowActivity(it.value) } >= 30
         if (isZeroResetMarketPayload(rawItems) && !hasEffectivePriceChangesPayload(rawItems) && cachedBundleProbe != null) {
             val cachedBundle = cachedBundleProbe
@@ -719,14 +736,6 @@ class MarketRepository(
             } else {
                 cachedBundle.stocks
             }
-            val rawNews = runCatching { fetchMarketRawNews(forceRefresh = refreshCounter == 1) }.getOrDefault(emptyList())
-            val (_, macroTickers, optionContracts, _) = runCatching {
-                fetchAuxMarketStreams(forceRefresh = refreshCounter == 1)
-            }.getOrDefault(AuxStreamResult(emptyMap(), cachedMacroTickers, cachedOptions, emptyList()))
-            val newsItems = MarketNewsParser.enrichAndMatchNews(rawNews, flowUpdatedStocks)
-            val preNewsAnomalies = SignalAndRadarEngine.detectPreNewsAnomalies(flowUpdatedStocks, newsItems)
-            val mergedOptions = mergeOptionsFromStocks(optionContracts, flowUpdatedStocks)
-            val optionsSummary = OptionsAndEtfAnalyzer.summarizeOptions(mergedOptions)
             val updatedNetFlow = if (flowsHaveMarketWideData) {
                 flowUpdatedStocks.sumOf { it.clientFlow.netIndividualMoneyRial }
             } else {
@@ -760,20 +769,23 @@ class MarketRepository(
                 snapshots = flowUpdatedStocks,
                 isFallbackSnapshot = true
             )
-            return@withContext cachedBundle.copy(
-                overview = preservedOverview,
-                stocks = flowUpdatedStocks,
-                news = newsItems,
-                preNewsAnomalies = preNewsAnomalies,
-                macroTickers = macroTickers,
-                optionsSummary = optionsSummary,
-                marketRegime = refreshedRegime,
-                marketSentiment = refreshedSentiment
+            return@withContext CoreMarketLoadResult(
+                bundle = cachedBundle.copy(
+                    overview = preservedOverview,
+                    stocks = flowUpdatedStocks,
+                    marketRegime = refreshedRegime,
+                    marketSentiment = refreshedSentiment
+                ),
+                flows = flows,
+                cachedMap = cachedMap,
+                todayDateInt = todayDateInt,
+                nowMillis = System.currentTimeMillis(),
+                isZeroResetPreserved = true,
+                flowsHaveMarketWideData = flowsHaveMarketWideData
             )
         }
 
         val effectiveRawItems = resolveEffectiveRawItems(rawItems, flows)
-
         val sortedValues = effectiveRawItems.map { it.valueRial.toDouble() }.filter { it > 0.0 }.sorted()
         val medianValueRial = if (sortedValues.isNotEmpty()) sortedValues[sortedValues.size / 2] else 20_000_000_000.0
         val nowMillis = System.currentTimeMillis()
@@ -851,31 +863,14 @@ class MarketRepository(
             throw IllegalStateException("نماد فعالی با قیمت معتبر از سرور بورس دریافت نشد (پاسخ سرور خالی بود).")
         }
 
-        val rawNews = fetchMarketRawNews(forceRefresh = refreshCounter == 1)
-        val (etfNavs, macroTickers, optionContracts, wholesaleItems) = fetchAuxMarketStreams(forceRefresh = refreshCounter == 1)
-
-        // Ensure every live option contract is also represented as a searchable/clickable StockSnapshot
-        val baseInsSet = baseSnapshots.mapTo(HashSet()) { it.insCode }
-        val extraOptionSnapshots = optionContracts
-            .filter { it.insCode !in baseInsSet }
-            .map { opt ->
-                optionContractToSnapshot(opt, flows[opt.insCode] ?: ClientTypeFlow())
-            }
-        val combinedSnapshots = (baseSnapshots + extraOptionSnapshots).sortedByDescending { it.valueRial }
-
-        val (sectorEnrichedStocks, sectorStats) = SignalAndRadarEngine.applySectorRotationEnrichment(combinedSnapshots)
-        val newsItems = MarketNewsParser.enrichAndMatchNews(rawNews, sectorEnrichedStocks)
-        val newsEnrichedStocks = SignalAndRadarEngine.applyNewsAndConvictionEnrichment(sectorEnrichedStocks, newsItems)
-        val etfEnriched = OptionsAndEtfAnalyzer.applyEtfNavEnrichment(newsEnrichedStocks, etfNavs)
-        val macroEnriched = SignalAndRadarEngine.applyMacroBetaEnrichment(etfEnriched, macroTickers)
-
-        val advancers = macroEnriched.count {
+        val (sectorEnrichedStocks, sectorStats) = SignalAndRadarEngine.applySectorRotationEnrichment(baseSnapshots)
+        val advancers = sectorEnrichedStocks.count {
             (if (it.lastChangePct != 0.0) it.lastChangePct else it.closingChangePct) > 0.0
         }
-        val decliners = macroEnriched.count {
+        val decliners = sectorEnrichedStocks.count {
             (if (it.lastChangePct != 0.0) it.lastChangePct else it.closingChangePct) < 0.0
         }
-        val netMarketFlow = macroEnriched.sumOf { it.clientFlow.netIndividualMoneyRial }
+        val netMarketFlow = sectorEnrichedStocks.sumOf { it.clientFlow.netIndividualMoneyRial }
 
         val existingOverview = runCatching { cacheDao?.getCachedMarketOverview() }.getOrNull()
         val preservedTotalIdx = if (overview.totalIndex > 0.0) overview.totalIndex else existingOverview?.totalIndex ?: 0.0
@@ -904,27 +899,134 @@ class MarketRepository(
             declinersCount = decliners,
             netMarketIndividualFlowRial = netMarketFlow
         )
+        val marketRegime = SignalAndRadarEngine.evaluateMarketRegime(enrichedOverview, sectorEnrichedStocks)
+        latestMarketRegime = marketRegime
+        val coreStocks = SignalAndRadarEngine.applyMarketRegimeAdjustment(sectorEnrichedStocks, marketRegime)
+        val marketSentiment = SignalAndRadarEngine.evaluateMarketSentiment(
+            overview = enrichedOverview,
+            snapshots = coreStocks,
+            isFallbackSnapshot = false
+        )
+        val cachedIpos = if (cachedRawNews.isNotEmpty()) {
+            IpoRadarEngine.detectIpoOfferings(cachedRawNews, coreStocks)
+        } else emptyList()
+        val coreBundle = MarketFeedBundle(
+            overview = enrichedOverview,
+            stocks = coreStocks,
+            sectors = sectorStats,
+            news = if (cachedRawNews.isNotEmpty()) MarketNewsParser.enrichAndMatchNews(cachedRawNews, coreStocks) else emptyList(),
+            ipoOfferings = cachedIpos,
+            macroTickers = cachedMacroTickers,
+            optionsSummary = OptionsAndEtfAnalyzer.summarizeOptions(mergeOptionsFromStocks(cachedOptions, coreStocks)),
+            sourceMode = if (activeCustomApiConfig.isCustomActive) DataSourceMode.CUSTOM_API else DataSourceMode.LIVE_TSETMC,
+            isDeltaUpdate = wasDelta,
+            marketRegime = marketRegime,
+            marketSentiment = marketSentiment
+        )
+
+        CoreMarketLoadResult(
+            bundle = coreBundle,
+            effectiveRawItems = effectiveRawItems,
+            flows = flows,
+            cachedMap = cachedMap,
+            todayDateInt = todayDateInt,
+            nowMillis = nowMillis,
+            isZeroResetPreserved = false,
+            flowsHaveMarketWideData = flowsHaveMarketWideData
+        )
+    }
+
+    suspend fun enrichCoreMarketBundle(core: CoreMarketLoadResult): MarketFeedBundle = withContext(Dispatchers.IO) {
+        if (core.bundle.sourceMode == DataSourceMode.OFFLINE_SANDBOX) {
+            return@withContext core.bundle
+        }
+
+        val forceAux = refreshCounter <= 1
+        val (rawNews, auxResult) = coroutineScope {
+            val newsDef = async {
+                withTimeoutOrNull(8_500L) {
+                    runCatching { fetchMarketRawNews(forceRefresh = forceAux) }.getOrNull()
+                } ?: cachedRawNews
+            }
+            val auxDef = async {
+                withTimeoutOrNull(9_000L) {
+                    runCatching { fetchAuxMarketStreams(forceRefresh = forceAux) }.getOrNull()
+                } ?: AuxStreamResult(cachedEtfNavs, cachedMacroTickers, cachedOptions, emptyList())
+            }
+            newsDef.await() to auxDef.await()
+        }
+
+        val (etfNavs, macroTickers, optionContracts, wholesaleItems) = auxResult
+
+        if (core.isZeroResetPreserved) {
+            val newsItems = MarketNewsParser.enrichAndMatchNews(rawNews, core.bundle.stocks)
+            val preNewsAnomalies = SignalAndRadarEngine.detectPreNewsAnomalies(core.bundle.stocks, newsItems)
+            val ipos = IpoRadarEngine.detectIpoOfferings(rawNews, core.bundle.stocks)
+            val mergedOptions = mergeOptionsFromStocks(optionContracts, core.bundle.stocks)
+            val optionsSummary = OptionsAndEtfAnalyzer.summarizeOptions(mergedOptions)
+            return@withContext core.bundle.copy(
+                news = newsItems,
+                preNewsAnomalies = preNewsAnomalies,
+                ipoOfferings = ipos,
+                macroTickers = macroTickers,
+                optionsSummary = optionsSummary
+            )
+        }
+
+        val baseStocks = core.bundle.stocks
+        val baseInsSet = baseStocks.mapTo(HashSet()) { it.insCode }
+        val extraOptionSnapshots = optionContracts
+            .filter { it.insCode !in baseInsSet }
+            .map { opt ->
+                optionContractToSnapshot(opt, core.flows[opt.insCode] ?: ClientTypeFlow())
+            }
+        val combinedSnapshots = if (extraOptionSnapshots.isNotEmpty()) {
+            (baseStocks + extraOptionSnapshots).sortedByDescending { it.valueRial }
+        } else {
+            baseStocks
+        }
+
+        val (sectorEnrichedStocks, sectorStats) = SignalAndRadarEngine.applySectorRotationEnrichment(combinedSnapshots)
+        val newsItems = MarketNewsParser.enrichAndMatchNews(rawNews, sectorEnrichedStocks)
+        val newsEnrichedStocks = SignalAndRadarEngine.applyNewsAndConvictionEnrichment(sectorEnrichedStocks, newsItems)
+        val etfEnriched = OptionsAndEtfAnalyzer.applyEtfNavEnrichment(newsEnrichedStocks, etfNavs)
+        val macroEnriched = SignalAndRadarEngine.applyMacroBetaEnrichment(etfEnriched, macroTickers)
+
+        val advancers = macroEnriched.count {
+            (if (it.lastChangePct != 0.0) it.lastChangePct else it.closingChangePct) > 0.0
+        }
+        val decliners = macroEnriched.count {
+            (if (it.lastChangePct != 0.0) it.lastChangePct else it.closingChangePct) < 0.0
+        }
+        val netMarketFlow = macroEnriched.sumOf { it.clientFlow.netIndividualMoneyRial }
+        val enrichedOverview = core.bundle.overview.copy(
+            advancersCount = if (advancers > 0) advancers else core.bundle.overview.advancersCount,
+            declinersCount = if (decliners > 0) decliners else core.bundle.overview.declinersCount,
+            netMarketIndividualFlowRial = netMarketFlow
+        )
         val marketRegime = SignalAndRadarEngine.evaluateMarketRegime(enrichedOverview, macroEnriched)
         latestMarketRegime = marketRegime
         val finalStocks = SignalAndRadarEngine.applyMarketRegimeAdjustment(macroEnriched, marketRegime)
         val preNewsAnomalies = SignalAndRadarEngine.detectPreNewsAnomalies(finalStocks, newsItems)
+        val ipoOfferings = IpoRadarEngine.detectIpoOfferings(rawNews, finalStocks)
         val mergedOptionContracts = mergeOptionsFromStocks(optionContracts, finalStocks)
         val optionsSummary = OptionsAndEtfAnalyzer.summarizeOptions(mergedOptionContracts)
-        val blockTrades = ProMarketFeedParser.extractBlockTrades(effectiveRawItems, wholesaleItems)
+        val blockTrades = ProMarketFeedParser.extractBlockTrades(core.effectiveRawItems, wholesaleItems)
 
         val existingSnapshotCount = runCatching { cacheDao?.getCachedMarketSnapshotCount() ?: 0 }.getOrDefault(0)
         val payloadHasRealTrades = shouldPersistMarketSnapshot(
             finalStocks = finalStocks,
-            advancers = advancers,
-            decliners = decliners,
+            advancers = enrichedOverview.advancersCount,
+            decliners = enrichedOverview.declinersCount,
             existingCachedSnapshotCount = existingSnapshotCount
         )
 
-        // Persist static fundamentals, daily flow history, and latest snapshot cache ONLY when payload is valid and complete
+        val nowMillis = core.nowMillis
+        val todayDateInt = core.todayDateInt
         runCatching {
             if (cacheDao != null) {
-                val entities = effectiveRawItems.take(1800).mapNotNull { item ->
-                    val existing = cachedMap[item.insCode]
+                val entities = core.effectiveRawItems.take(1800).mapNotNull { item ->
+                    val existing = core.cachedMap[item.insCode]
                     if (existing != null && nowMillis - existing.updatedAtMillis < 3_600_000L && existing.eps != null) {
                         null
                     } else {
@@ -1050,17 +1152,16 @@ class MarketRepository(
             snapshots = finalStocks,
             isFallbackSnapshot = false
         )
-        MarketFeedBundle(
+        core.bundle.copy(
             overview = enrichedOverview,
             stocks = finalStocks,
             sectors = sectorStats,
             news = newsItems,
             preNewsAnomalies = preNewsAnomalies,
+            ipoOfferings = ipoOfferings,
             macroTickers = macroTickers,
             optionsSummary = optionsSummary,
             blockTrades = blockTrades,
-            sourceMode = if (activeCustomApiConfig.isCustomActive) DataSourceMode.CUSTOM_API else DataSourceMode.LIVE_TSETMC,
-            isDeltaUpdate = wasDelta,
             marketRegime = marketRegime,
             marketSentiment = marketSentiment
         )
@@ -1343,38 +1444,74 @@ class MarketRepository(
             return@coroutineScope cachedRawNews
         }
 
-        val supervisorDef = async {
-            runCatching {
-                MarketNewsParser.parseMarketSupervisorMessages(api.getMarketMessagesByFlow(0, 40).string())
-            }.getOrDefault(emptyList())
+        val supervisorBourseDef = async {
+            withTimeoutOrNull(6_000L) {
+                runCatching {
+                    MarketNewsParser.parseMarketSupervisorMessages(api.getMarketMessagesByFlow(0, 50).string())
+                }.getOrDefault(emptyList())
+            } ?: emptyList()
+        }
+        val supervisorFaraDef = async {
+            withTimeoutOrNull(6_000L) {
+                runCatching {
+                    MarketNewsParser.parseMarketSupervisorMessages(api.getMarketMessagesByFlow(1, 35).string())
+                }.getOrDefault(emptyList())
+            } ?: emptyList()
+        }
+        val supervisorExtraDef = async {
+            withTimeoutOrNull(6_000L) {
+                runCatching {
+                    MarketNewsParser.parseMarketSupervisorMessages(api.getMarketMessagesByFlow(2, 30).string())
+                }.getOrDefault(emptyList())
+            } ?: emptyList()
         }
         val codalDef = async {
-            runCatching {
-                val url = "https://search.codal.ir/api/search/v2/q?&PageNumber=1&search=true"
-                MarketNewsParser.parseMarketCodalFeed(api.getCodalSearchUrl(url).string())
-            }.getOrDefault(emptyList())
+            withTimeoutOrNull(6_500L) {
+                runCatching {
+                    val url = "https://search.codal.ir/api/search/v2/q?&PageNumber=1&search=true"
+                    MarketNewsParser.parseMarketCodalFeed(api.getCodalSearchUrl(url).string())
+                }.getOrDefault(emptyList())
+            } ?: emptyList()
+        }
+        val codalIpoDef = async {
+            withTimeoutOrNull(6_500L) {
+                runCatching {
+                    val encodedIpo = URLEncoder.encode("عرضه اولیه", "UTF-8")
+                    val url = "https://search.codal.ir/api/search/v2/q?&Title=$encodedIpo&PageNumber=1&search=true"
+                    MarketNewsParser.parseMarketCodalFeed(api.getCodalSearchUrl(url).string())
+                }.getOrDefault(emptyList())
+            } ?: emptyList()
         }
         val bourseNewsDef = async {
-            runCatching {
-                val xml = api.getCodalSearchUrl("https://www.boursenews.ir/fa/rss/allnews").string()
-                MarketNewsParser.parseRssFeed(xml, NewsSourceKind.BOURSENEWS)
-            }.getOrDefault(emptyList())
+            withTimeoutOrNull(6_000L) {
+                runCatching {
+                    val xml = api.getCodalSearchUrl("https://www.boursenews.ir/fa/rss/allnews").string()
+                    MarketNewsParser.parseRssFeed(xml, NewsSourceKind.BOURSENEWS)
+                }.getOrDefault(emptyList())
+            } ?: emptyList()
         }
         val senaDef = async {
-            runCatching {
-                val xml = api.getCodalSearchUrl("https://www.sena.ir/rss").string()
-                MarketNewsParser.parseRssFeed(xml, NewsSourceKind.SENA)
-            }.getOrDefault(emptyList())
+            withTimeoutOrNull(6_000L) {
+                runCatching {
+                    val xml = api.getCodalSearchUrl("https://www.sena.ir/rss").string()
+                    MarketNewsParser.parseRssFeed(xml, NewsSourceKind.SENA)
+                }.getOrDefault(emptyList())
+            } ?: emptyList()
         }
         val eghtesadDef = async {
-            runCatching {
-                val xml = api.getCodalSearchUrl("https://www.eghtesadnews.com/fa/rss").string()
-                MarketNewsParser.parseRssFeed(xml, NewsSourceKind.EGHTESAD)
-            }.getOrDefault(emptyList())
+            withTimeoutOrNull(6_000L) {
+                runCatching {
+                    val xml = api.getCodalSearchUrl("https://www.eghtesadnews.com/fa/rss").string()
+                    MarketNewsParser.parseRssFeed(xml, NewsSourceKind.EGHTESAD)
+                }.getOrDefault(emptyList())
+            } ?: emptyList()
         }
 
-        val combined = codalDef.await() +
-            supervisorDef.await() +
+        val combined = codalIpoDef.await() +
+            codalDef.await() +
+            supervisorBourseDef.await() +
+            supervisorFaraDef.await() +
+            supervisorExtraDef.await() +
             bourseNewsDef.await() +
             senaDef.await() +
             eghtesadDef.await()
@@ -1516,91 +1653,102 @@ class MarketRepository(
             tsetmcCdnSemaphore.withPermit { runCatching { api.getSelectedIndexes().string() } }
         }
 
-        // Stage 1: Primary full GetMarketWatch (or incremental delta)
-        fetchWatchUrlSafely(
-            url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&$validPaperTypes&showTraded=false&withBestLimits=true&hEven=$reqHEven&RefID=$reqRefId",
-            defaultFlow = 0,
-            overwriteOnDelta = canUseDelta
-        )
-
-        // Stage 2a: Lightweight GetMarketWatch with canonical paperTypes and without heavy bestLimits
-        if (needsMoreData()) {
+        // Stage 1: Primary full GetMarketWatch (or incremental delta) capped to 7.5s so fallback fires quickly
+        withTimeoutOrNull(7_500L) {
             fetchWatchUrlSafely(
-                url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&$validPaperTypes&showTraded=false&withBestLimits=false&hEven=0&RefID=0",
-                defaultFlow = 0
+                url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&$validPaperTypes&showTraded=false&withBestLimits=true&hEven=$reqHEven&RefID=$reqRefId",
+                defaultFlow = 0,
+                overwriteOnDelta = canUseDelta
             )
         }
 
-        // Stage 2b: Lightweight unfiltered GetMarketWatch without paperTypes/bestLimits fallback
+        // Stage 2+3 in Parallel: Lightweight GetMarketWatch (without heavy bestLimits) + old.tsetmc.com mirror
         if (needsMoreData()) {
-            fetchWatchUrlSafely(
-                url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&showTraded=false&withBestLimits=false&hEven=0&RefID=0",
-                defaultFlow = 0
-            )
-        }
-
-        // Stage 3: Classic old.tsetmc.com MarketWatchInit mirror (only when using Official TSETMC)
-        if (needsMoreData() && currentCustomCfg.mode == CustomApiMode.OFFICIAL_TSETMC) {
-            runCatching {
-                val mirrorText = api.getMarketWatchUrl("https://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0").string()
-                val mirrorItems = TsetmcJsonParser.parseMarketWatchInitText(mirrorText)
-                if (mirrorItems.isNotEmpty()) ingest(mirrorItems)
-            }.onFailure { err ->
-                if (lastDiagnosticError == null) lastDiagnosticError = TsetmcApiService.describeThrowable(err)
+            withTimeoutOrNull(7_500L) {
+                val stage2a = async {
+                    fetchWatchUrlSafely(
+                        url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&$validPaperTypes&showTraded=false&withBestLimits=false&hEven=0&RefID=0",
+                        defaultFlow = 0
+                    )
+                }
+                val stage2b = async {
+                    fetchWatchUrlSafely(
+                        url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&showTraded=false&withBestLimits=false&hEven=0&RefID=0",
+                        defaultFlow = 0
+                    )
+                }
+                val stage3 = async {
+                    if (currentCustomCfg.mode == CustomApiMode.OFFICIAL_TSETMC) {
+                        runCatching {
+                            val mirrorText = api.getMarketWatchUrl("https://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0").string()
+                            val mirrorItems = TsetmcJsonParser.parseMarketWatchInitText(mirrorText)
+                            if (mirrorItems.isNotEmpty()) ingest(mirrorItems)
+                        }.onFailure { err ->
+                            if (lastDiagnosticError == null) lastDiagnosticError = TsetmcApiService.describeThrowable(err)
+                        }
+                    }
+                }
+                listOf(stage2a, stage2b, stage3).awaitAll()
             }
         }
 
         // Stage 4: Board-by-board throttled GetMarketWatch for secondary halls if still below full roster or zeroed
         if (needsMoreData()) {
-            listOf(1, 2, 4, 3).map { boardFlow ->
-                async {
-                    fetchWatchUrlSafely(
-                        url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=$boardFlow&industrialGroup=&$validPaperTypes&showTraded=false&withBestLimits=false&hEven=0&RefID=0",
-                        defaultFlow = boardFlow
-                    )
-                }
-            }.awaitAll()
+            withTimeoutOrNull(7_000L) {
+                listOf(1, 2, 4, 3).map { boardFlow ->
+                    async {
+                        fetchWatchUrlSafely(
+                            url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=$boardFlow&industrialGroup=&$validPaperTypes&showTraded=false&withBestLimits=false&hEven=0&RefID=0",
+                            defaultFlow = boardFlow
+                        )
+                    }
+                }.awaitAll()
+            }
         }
 
         // Stage 5: GetMarketMap fallback throttled across main halls with reliable TSETMC size=1500
         if (needsMoreData()) {
-            listOf(0, 1, 2).map { marketId ->
-                async {
-                    tsetmcCdnSemaphore.withPermit {
-                        marketId to runCatching {
-                            api.getMarketMap(market = marketId, size = 1500).string()
-                        }.onFailure { err ->
-                            if (lastDiagnosticError == null) lastDiagnosticError = TsetmcApiService.describeThrowable(err)
-                        }.getOrNull()
+            withTimeoutOrNull(7_000L) {
+                listOf(0, 1, 2).map { marketId ->
+                    async {
+                        tsetmcCdnSemaphore.withPermit {
+                            marketId to runCatching {
+                                api.getMarketMap(market = marketId, size = 1500).string()
+                            }.onFailure { err ->
+                                if (lastDiagnosticError == null) lastDiagnosticError = TsetmcApiService.describeThrowable(err)
+                            }.getOrNull()
+                        }
                     }
-                }
-            }.awaitAll().forEach { (marketId, json) ->
-                if (!json.isNullOrBlank()) {
-                    runCatching { TsetmcJsonParser.parseMarketMap(json, defaultBoardFlow = marketId) }.getOrNull()?.let { ingest(it) }
+                }.awaitAll().forEach { (marketId, json) ->
+                    if (!json.isNullOrBlank()) {
+                        runCatching { TsetmcJsonParser.parseMarketMap(json, defaultBoardFlow = marketId) }.getOrNull()?.let { ingest(it) }
+                    }
                 }
             }
         }
 
         // Stage 6: TradeTop across valid board flows (1=Bourse, 2=Farabourse, 4=Payeh) with top=500
         if (needsMoreData()) {
-            val topSpecs = listOf(
-                "MostVisited" to 1,
-                "MostVisited" to 2,
-                "MostVisited" to 4,
-                "PDrCotVal" to 1,
-                "PDrCotVal" to 2,
-                "QTotCap" to 1,
-                "QTotCap" to 2
-            )
-            topSpecs.map { (kind, flow) ->
-                async {
-                    tsetmcCdnSemaphore.withPermit {
-                        flow to runCatching { api.getTradeTop(kind, flow, 500).string() }.getOrNull()
+            withTimeoutOrNull(6_500L) {
+                val topSpecs = listOf(
+                    "MostVisited" to 1,
+                    "MostVisited" to 2,
+                    "MostVisited" to 4,
+                    "PDrCotVal" to 1,
+                    "PDrCotVal" to 2,
+                    "QTotCap" to 1,
+                    "QTotCap" to 2
+                )
+                topSpecs.map { (kind, flow) ->
+                    async {
+                        tsetmcCdnSemaphore.withPermit {
+                            flow to runCatching { api.getTradeTop(kind, flow, 500).string() }.getOrNull()
+                        }
                     }
-                }
-            }.awaitAll().forEach { (flow, json) ->
-                if (!json.isNullOrBlank()) {
-                    runCatching { TsetmcJsonParser.parseTradeTop(json, defaultBoardFlow = flow) }.getOrNull()?.let { ingest(it) }
+                }.awaitAll().forEach { (flow, json) ->
+                    if (!json.isNullOrBlank()) {
+                        runCatching { TsetmcJsonParser.parseTradeTop(json, defaultBoardFlow = flow) }.getOrNull()?.let { ingest(it) }
+                    }
                 }
             }
         }
@@ -2390,9 +2538,10 @@ class MarketRepository(
                 dumpTriggers = full.dumpAlert?.triggers ?: baseSnap.dumpTriggers
             )
         }
+        val rawSandboxNews = OfflineSandboxMarketProvider.buildSandboxNews()
         val (enrichedStocks, sectorStats) = SignalAndRadarEngine.applySectorRotationEnrichment(baseSnapshots)
         val sandboxNews = MarketNewsParser.enrichAndMatchNews(
-            OfflineSandboxMarketProvider.buildSandboxNews(),
+            rawSandboxNews,
             enrichedStocks
         )
         val newsStocks = SignalAndRadarEngine.applyNewsAndConvictionEnrichment(enrichedStocks, sandboxNews)
@@ -2412,6 +2561,7 @@ class MarketRepository(
             .map { opt -> optionContractToSnapshot(opt, ClientTypeFlow()) }
         val combinedStocks = (finalStocks + optionSnaps)
         val anomalies = SignalAndRadarEngine.detectPreNewsAnomalies(finalStocks, sandboxNews)
+        val ipoOfferings = IpoRadarEngine.detectIpoOfferings(rawSandboxNews, combinedStocks)
         val optionsSummary = OptionsAndEtfAnalyzer.summarizeOptions(sandboxOptions)
         val sentiment = SignalAndRadarEngine.evaluateMarketSentiment(
             overview = overview,
@@ -2424,6 +2574,7 @@ class MarketRepository(
             sectors = sectorStats,
             news = sandboxNews,
             preNewsAnomalies = anomalies,
+            ipoOfferings = ipoOfferings,
             macroTickers = sandboxMacro,
             optionsSummary = optionsSummary,
             blockTrades = OfflineSandboxMarketProvider.buildSandboxBlockTrades(),

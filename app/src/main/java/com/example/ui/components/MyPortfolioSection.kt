@@ -73,11 +73,8 @@ import com.example.model.PortfolioAlertKind
 import com.example.model.PortfolioHolding
 import com.example.model.StockSnapshot
 import com.example.model.UserPortfolio
-import com.example.ui.theme.ElectricIndigo
-import com.example.ui.theme.ElectricViolet
-import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
-import com.example.ui.theme.MintTeal
+import com.example.ui.theme.VazirmatnFamily
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -122,29 +119,30 @@ fun MyPortfolioCard(
     val todayColor = if (valuation.totalTodayPnlRial >= 0L) fin.bullish else fin.bearish
 
     ElevatedCard(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = fin.tealSurface
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
         modifier = modifier
             .fillMaxWidth()
             .border(
                 width = 1.dp,
-                color = fin.tealBorder,
-                shape = RoundedCornerShape(20.dp)
+                color = fin.border,
+                shape = RoundedCornerShape(12.dp)
             )
             .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
             .testTag("my_portfolio_card")
     ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(fin.brandHeader)
+            )
         Column(
-            modifier = Modifier
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(fin.tealSurface, fin.blueSurfaceEnd)
-                    )
-                )
-                .padding(14.dp),
+            modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Header
@@ -156,14 +154,14 @@ fun MyPortfolioCard(
                 Box(
                     modifier = Modifier
                         .size(36.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(fin.cyanAccent.copy(alpha = 0.16f)),
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(fin.brandHeader),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.AccountBalanceWallet,
                         contentDescription = "پرتفوی من",
-                        tint = fin.cyanAccent,
+                        tint = Color.White,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -187,11 +185,12 @@ fun MyPortfolioCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                FilledTonalButton(
+                Button(
                     onClick = {
                         editingHolding = null
                         showHoldingEditor = true
                     },
+                    shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .testTag("add_my_holding_button")
@@ -208,10 +207,11 @@ fun MyPortfolioCard(
                     FilterChip(
                         selected = selectedPortfolio == null,
                         onClick = { onSelectPortfolio(null) },
+                        shape = RoundedCornerShape(8.dp),
                         label = { Text("دیده‌بان اصلی", style = MaterialTheme.typography.labelSmall) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = fin.blueSurface,
-                            selectedLabelColor = fin.blueAccent
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = Color.White
                         )
                     )
                 }
@@ -219,6 +219,7 @@ fun MyPortfolioCard(
                     FilterChip(
                         selected = selectedPortfolio?.id == portfolio.id,
                         onClick = { onSelectPortfolio(portfolio.id) },
+                        shape = RoundedCornerShape(8.dp),
                         label = {
                             Text(
                                 "${portfolio.name} (${portfolio.holdings.size})",
@@ -226,8 +227,8 @@ fun MyPortfolioCard(
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = fin.blueSurface,
-                            selectedLabelColor = fin.blueAccent
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = Color.White
                         )
                     )
                 }
@@ -235,6 +236,7 @@ fun MyPortfolioCard(
                     FilterChip(
                         selected = false,
                         onClick = { showCreatePortfolioDialog = true },
+                        shape = RoundedCornerShape(8.dp),
                         leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(15.dp)) },
                         label = { Text("سبد جدید", style = MaterialTheme.typography.labelSmall) },
                         modifier = Modifier.testTag("create_portfolio_button")
@@ -246,9 +248,9 @@ fun MyPortfolioCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f))
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .border(1.dp, fin.border, RoundedCornerShape(10.dp))
                         .padding(14.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -287,8 +289,8 @@ fun MyPortfolioCard(
                             value = TseFormatter.rialToTomansCompact(valuation.totalNetPnlRial),
                             subValue = "${TseFormatter.percent(valuation.totalNetPnlPct)} پس از کارمزد",
                             accent = pnlColor,
-                            containerColor = if (valuation.totalNetPnlRial >= 0L) fin.tealSurface else fin.orangeSurface,
-                            borderColor = if (valuation.totalNetPnlRial >= 0L) fin.tealBorder else fin.orangeBorder,
+                            containerColor = if (valuation.totalNetPnlRial >= 0L) fin.tealSurface else fin.roseSurface,
+                            borderColor = if (valuation.totalNetPnlRial >= 0L) fin.tealBorder else fin.roseBorder,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("portfolio_total_pnl")
@@ -312,8 +314,8 @@ fun MyPortfolioCard(
                             value = TseFormatter.rialToTomansCompact(valuation.totalTodayPnlRial),
                             subValue = TseFormatter.percent(valuation.totalTodayPnlPct),
                             accent = todayColor,
-                            containerColor = if (valuation.totalTodayPnlRial >= 0L) fin.tealSurface else fin.orangeSurface,
-                            borderColor = if (valuation.totalTodayPnlRial >= 0L) fin.tealBorder else fin.orangeBorder,
+                            containerColor = if (valuation.totalTodayPnlRial >= 0L) fin.tealSurface else fin.roseSurface,
+                            borderColor = if (valuation.totalTodayPnlRial >= 0L) fin.tealBorder else fin.roseBorder,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("portfolio_today_pnl")
@@ -322,7 +324,7 @@ fun MyPortfolioCard(
                 }
 
                 // Allocation Bar
-                val palette = listOf(fin.blueAccent, fin.bullish, fin.violetAccent, fin.yellowAccent, fin.orangeAccent, fin.indigoAccent)
+                val palette = listOf(fin.blueAccent, fin.bullish, fin.violetAccent, fin.yellowAccent, fin.roseAccent, fin.indigoAccent)
                 val topAllocations = valuation.items.take(5)
                 if (topAllocations.isNotEmpty() && valuation.totalMarketValueRial > 0L) {
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -392,9 +394,9 @@ fun MyPortfolioCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(fin.yellowSurface.copy(alpha = 0.85f))
-                        .border(1.dp, fin.yellowBorder, RoundedCornerShape(13.dp))
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .border(1.dp, fin.border, RoundedCornerShape(10.dp))
                         .padding(10.dp)
                         .testTag("portfolio_smart_alerts_section"),
                     verticalArrangement = Arrangement.spacedBy(7.dp)
@@ -437,7 +439,7 @@ fun MyPortfolioCard(
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (allMonitored) fin.bullish else fin.orangeAccent
+                                    color = if (allMonitored) fin.bullish else fin.indigoAccent
                                 )
                             }
                         }
@@ -452,17 +454,17 @@ fun MyPortfolioCard(
                     } else {
                         portfolioSmartAlerts.take(4).forEach { alert ->
                             val (alertColor, alertBg) = when (alert.kind) {
-                                PortfolioAlertKind.PRE_DUMP_RISK -> fin.bearish to fin.orangeSurface
-                                PortfolioAlertKind.CORPORATE_EVENT -> fin.orangeAccent to fin.orangeSurface
+                                PortfolioAlertKind.PRE_DUMP_RISK -> fin.bearish to fin.roseSurface
+                                PortfolioAlertKind.CORPORATE_EVENT -> fin.indigoAccent to fin.indigoSurface
                                 PortfolioAlertKind.NEAR_BREAKEVEN -> fin.blueAccent to fin.blueSurface
                                 PortfolioAlertKind.PROFIT_SURGE -> fin.bullish to fin.tealSurface
                             }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(9.dp))
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(alertBg)
-                                    .border(0.7.dp, alertColor.copy(alpha = 0.35f), RoundedCornerShape(9.dp))
+                                    .border(0.8.dp, alertColor.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
                                     .clickable {
                                         valuation.items
                                             .firstOrNull { it.liveStock?.insCode == alert.insCode }
@@ -519,6 +521,7 @@ fun MyPortfolioCard(
                     }
                 }
             }
+        }
         }
     }
 
@@ -589,9 +592,9 @@ private fun PortfolioMetricBox(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(containerColor)
-            .border(0.9.dp, borderColor, RoundedCornerShape(12.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
@@ -604,7 +607,7 @@ private fun PortfolioMetricBox(
         )
         Text(
             text = value,
-            fontFamily = JetBrainsMonoFamily,
+            fontFamily = VazirmatnFamily,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
             color = accent,
@@ -633,15 +636,13 @@ private fun HoldingValuationRow(
     val isProfit = item.netPnlRial >= 0L
     val netColor = if (isProfit) fin.bullish else fin.bearish
     val dayColor = if (item.todayChangePct >= 0.0) fin.bullish else fin.bearish
-    val rowBg = if (isProfit) fin.tealSurface.copy(alpha = 0.68f) else fin.orangeSurface.copy(alpha = 0.68f)
-    val rowBorder = if (isProfit) fin.tealBorder else fin.orangeBorder
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(13.dp))
-            .background(rowBg)
-            .border(0.9.dp, rowBorder, RoundedCornerShape(13.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, fin.border, RoundedCornerShape(10.dp))
             .then(if (item.hasLiveQuote) Modifier.clickable(onClick = onOpen) else Modifier)
             .padding(horizontal = 11.dp, vertical = 9.dp)
             .testTag("portfolio_holding_${item.holding.symbol}"),
@@ -670,7 +671,7 @@ private fun HoldingValuationRow(
                         } else {
                             "بدون مظنه زنده"
                         },
-                        fontFamily = JetBrainsMonoFamily,
+                        fontFamily = VazirmatnFamily,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (item.hasLiveQuote) dayColor else fin.warning,
@@ -694,7 +695,7 @@ private fun HoldingValuationRow(
             Column(horizontalAlignment = Alignment.End) {
                 Text(
                     text = TseFormatter.rialToTomansCompact(item.netPnlRial),
-                    fontFamily = JetBrainsMonoFamily,
+                    fontFamily = VazirmatnFamily,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = netColor,
@@ -702,7 +703,7 @@ private fun HoldingValuationRow(
                 )
                 Text(
                     text = "${TseFormatter.percent(item.netPnlPct)} خالص",
-                    fontFamily = JetBrainsMonoFamily,
+                    fontFamily = VazirmatnFamily,
                     fontSize = 10.sp,
                     color = netColor,
                     maxLines = 1
@@ -717,7 +718,7 @@ private fun HoldingValuationRow(
         ) {
             Text(
                 text = "${TseFormatter.price(item.holding.shares)} سهم • خرید ${TseFormatter.price(item.holding.avgPrice)} • سربه‌سر ${TseFormatter.price(item.breakEvenPrice)}",
-                fontFamily = JetBrainsMonoFamily,
+                fontFamily = VazirmatnFamily,
                 fontSize = 10.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -975,7 +976,7 @@ private fun HoldingEditorDialog(
                         if (liveMatched != null) {
                             Text(
                                 text = "خالص: ${TseFormatter.rialToTomansCompact(estNetPnl)}",
-                                fontFamily = JetBrainsMonoFamily,
+                                fontFamily = VazirmatnFamily,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = pnlTint

@@ -1,8 +1,15 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -28,8 +36,11 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.Radar
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -39,41 +50,48 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.domain.SignalAndRadarEngine
+import com.example.model.IpoOfferingItem
+import com.example.model.IpoStatus
 import com.example.model.MarketNewsItem
 import com.example.model.NewsImpact
 import com.example.model.NewsSourceKind
 import com.example.model.PreNewsAnomaly
 import com.example.model.StockSnapshot
+import com.example.ui.components.AnimatedPercentText
 import com.example.ui.components.ConnectionErrorCard
+import com.example.ui.components.PulsingLiveDot
 import com.example.ui.components.ShimmerMarketLoadingView
 import com.example.ui.components.TseFormatter
+import com.example.ui.components.directionalTabTransition
 import com.example.ui.components.pressBounceClickable
 import com.example.ui.components.responsiveCardGrid
-import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
+import com.example.ui.theme.VazirmatnFamily
 import com.example.ui.viewmodel.MarketUiState
 
 private enum class AnomalyFilter(val titleFa: String) {
@@ -92,6 +110,13 @@ private enum class NewsFeedFilter(val titleFa: String) {
     ASSEMBLY_CAPITAL("مجامع و افزایش سرمایه")
 }
 
+private enum class IpoFeedFilter(val titleFa: String) {
+    ALL("همه عرضه‌ها"),
+    TODAY("امروز"),
+    UPCOMING("روزهای آتی"),
+    RECENT("اخیر / پذیرش")
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewsAndInsiderScreen(
@@ -102,7 +127,9 @@ fun NewsAndInsiderScreen(
     onEnterSandbox: () -> Unit,
     onOpenSymbol: (StockSnapshot) -> Unit,
     modifier: Modifier = Modifier,
-    onOpenSettings: (() -> Unit)? = null
+    onOpenSettings: (() -> Unit)? = null,
+    requestedSubTab: Int? = null,
+    requestedSubTabNonce: Int = 0
 ) {
     when (marketState) {
         is MarketUiState.Loading -> {
@@ -122,37 +149,58 @@ fun NewsAndInsiderScreen(
             }
         }
         is MarketUiState.Ready -> {
-            var activeSubTab by rememberSaveable { mutableIntStateOf(0) }
+            var activeSubTab by rememberSaveable { mutableIntStateOf(requestedSubTab?.coerceIn(0, 2) ?: 0) }
+            LaunchedEffect(requestedSubTabNonce) {
+                if (requestedSubTabNonce > 0 && requestedSubTab != null) {
+                    activeSubTab = requestedSubTab.coerceIn(0, 2)
+                }
+            }
             var anomalyFilter by rememberSaveable { mutableStateOf(AnomalyFilter.ALL) }
             var newsFilter by rememberSaveable { mutableStateOf(NewsFeedFilter.ALL) }
-            val stockByCode = marketState.stocks.associateBy { it.insCode }
-            val stockBySymbol = marketState.stocks.associateBy { it.symbol }
+            var ipoFilter by rememberSaveable { mutableStateOf(IpoFeedFilter.ALL) }
+            val stockByCode = remember(marketState.stocks) { marketState.stocks.associateBy { it.insCode } }
+            val stockBySymbol = remember(marketState.stocks) { marketState.stocks.associateBy { it.symbol } }
 
-            val filteredAnomalies = marketState.preNewsAnomalies.filter { item ->
-                when (anomalyFilter) {
-                    AnomalyFilter.ALL -> true
-                    AnomalyFilter.BULLISH -> item.isBullish
-                    AnomalyFilter.BEARISH -> !item.isBullish
-                    AnomalyFilter.NO_NEWS_YET -> item.correlatedNewsTitle == null
+            val filteredAnomalies = remember(marketState.preNewsAnomalies, anomalyFilter) {
+                marketState.preNewsAnomalies.filter { item ->
+                    when (anomalyFilter) {
+                        AnomalyFilter.ALL -> true
+                        AnomalyFilter.BULLISH -> item.isBullish
+                        AnomalyFilter.BEARISH -> !item.isBullish
+                        AnomalyFilter.NO_NEWS_YET -> item.correlatedNewsTitle == null
+                    }
                 }
             }
 
-            val filteredNews = marketState.news.filter { item ->
-                when (newsFilter) {
-                    NewsFeedFilter.ALL -> true
-                    NewsFeedFilter.SYMBOL_LINKED -> item.matchedInsCode != null || !item.matchedSymbol.isNullOrBlank()
-                    NewsFeedFilter.BULLISH -> item.impact == NewsImpact.BULLISH_CATALYST
-                    NewsFeedFilter.BEARISH -> item.impact == NewsImpact.BEARISH_RISK
-                    NewsFeedFilter.CODAL_SUPERVISOR ->
-                        item.source == NewsSourceKind.CODAL || item.source == NewsSourceKind.SUPERVISOR
-                    NewsFeedFilter.ASSEMBLY_CAPITAL -> {
-                        val combinedText = "${item.title} ${item.summary}"
-                        combinedText.contains("مجمع") ||
-                            combinedText.contains("افزایش سرمایه") ||
-                            combinedText.contains("حق تقدم") ||
-                            combinedText.contains("تقسیم سود") ||
-                            combinedText.contains("توقف") ||
-                            combinedText.contains("بازگشایی")
+            val filteredNews = remember(marketState.news, newsFilter) {
+                marketState.news.filter { item ->
+                    when (newsFilter) {
+                        NewsFeedFilter.ALL -> true
+                        NewsFeedFilter.SYMBOL_LINKED -> item.matchedInsCode != null || !item.matchedSymbol.isNullOrBlank()
+                        NewsFeedFilter.BULLISH -> item.impact == NewsImpact.BULLISH_CATALYST
+                        NewsFeedFilter.BEARISH -> item.impact == NewsImpact.BEARISH_RISK
+                        NewsFeedFilter.CODAL_SUPERVISOR ->
+                            item.source == NewsSourceKind.CODAL || item.source == NewsSourceKind.SUPERVISOR
+                        NewsFeedFilter.ASSEMBLY_CAPITAL -> {
+                            val combinedText = "${item.title} ${item.summary}"
+                            combinedText.contains("مجمع") ||
+                                combinedText.contains("افزایش سرمایه") ||
+                                combinedText.contains("حق تقدم") ||
+                                combinedText.contains("تقسیم سود") ||
+                                combinedText.contains("توقف") ||
+                                combinedText.contains("بازگشایی")
+                        }
+                    }
+                }
+            }
+
+            val filteredIpos = remember(marketState.ipoOfferings, ipoFilter) {
+                marketState.ipoOfferings.filter { item ->
+                    when (ipoFilter) {
+                        IpoFeedFilter.ALL -> true
+                        IpoFeedFilter.TODAY -> item.status == IpoStatus.TODAY
+                        IpoFeedFilter.UPCOMING -> item.status == IpoStatus.UPCOMING
+                        IpoFeedFilter.RECENT -> item.status == IpoStatus.RECENT
                     }
                 }
             }
@@ -163,19 +211,12 @@ fun NewsAndInsiderScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 10.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    fin.violetSurface,
-                                    fin.orangeSurface
-                                )
-                            )
-                        )
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
                         .border(
                             width = 1.dp,
-                            color = fin.violetBorder,
-                            shape = RoundedCornerShape(18.dp)
+                            color = fin.border,
+                            shape = RoundedCornerShape(12.dp)
                         )
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -189,25 +230,25 @@ fun NewsAndInsiderScreen(
                         Box(
                             modifier = Modifier
                                 .size(38.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(fin.violetAccent.copy(alpha = 0.20f)),
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(fin.brandHeader),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Radar,
                                 contentDescription = null,
-                                tint = fin.violetAccent,
-                                modifier = Modifier.size(22.dp)
+                                tint = Color.White,
+                                modifier = Modifier.size(21.dp)
                             )
                         }
                         Column {
                             Text(
-                                text = "اخبار، کدال و رانت‌یاب تابلو",
+                                text = "رادار اخبار، کدال و عرضه اولیه",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "ردیابی جریان پنهان پیش از خبر + کدال و ناظر",
+                                text = "ردیابی جریان پنهان پیش از خبر + تقویم عرضه اولیه",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -216,36 +257,43 @@ fun NewsAndInsiderScreen(
                     IconButton(
                         onClick = onRefreshNews,
                         modifier = Modifier
-                            .clip(CircleShape)
-                            .background(fin.cyanAccent.copy(alpha = 0.14f))
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(fin.brandHeader)
                             .testTag("refresh_news_button")
                     ) {
                         if (isRefreshing) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
                                 strokeWidth = 2.dp,
-                                color = fin.cyanAccent
+                                color = Color.White
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.Filled.Refresh,
                                 contentDescription = "بروزرسانی اخبار و رانت‌یاب",
-                                tint = fin.cyanAccent
+                                tint = Color.White
                             )
                         }
                     }
                 }
 
-                SecondaryTabRow(
+                SecondaryScrollableTabRow(
                     selectedTabIndex = activeSubTab,
-                    containerColor = fin.blueSurface
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    edgePadding = 8.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(1.dp, fin.border, RoundedCornerShape(8.dp))
                 ) {
                     Tab(
                         selected = activeSubTab == 0,
                         onClick = { activeSubTab = 0 },
                         text = {
                             Text(
-                                "ردپای پیش‌خبر (${marketState.preNewsAnomalies.size})",
+                                TseFormatter.toPersianDigits("ردپای پیش‌خبر (${marketState.preNewsAnomalies.size})"),
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
                             )
@@ -264,7 +312,7 @@ fun NewsAndInsiderScreen(
                         onClick = { activeSubTab = 1 },
                         text = {
                             Text(
-                                "اخبار و کدال (${marketState.news.size})",
+                                TseFormatter.toPersianDigits("اخبار و کدال (${marketState.news.size})"),
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
                             )
@@ -278,6 +326,39 @@ fun NewsAndInsiderScreen(
                         },
                         modifier = Modifier.testTag("insider_tab_news")
                     )
+                    Tab(
+                        selected = activeSubTab == 2,
+                        onClick = { activeSubTab = 2 },
+                        text = {
+                            Text(
+                                TseFormatter.toPersianDigits("عرضه اولیه (${marketState.ipoOfferings.size})"),
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Outlined.AutoAwesome,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        modifier = Modifier.testTag("insider_tab_ipo")
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = isRefreshing,
+                    enter = fadeIn(tween(180)) + expandVertically(),
+                    exit = fadeOut(tween(180)) + shrinkVertically()
+                ) {
+                    LinearProgressIndicator(
+                        color = fin.cyanAccent,
+                        trackColor = fin.blueSurface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                    )
                 }
 
                 PullToRefreshBox(
@@ -288,106 +369,195 @@ fun NewsAndInsiderScreen(
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                         val gridColumns = if (maxWidth >= 600.dp) 2 else 1
 
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                    if (activeSubTab == 0) {
-                        item {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = fin.blueSurface,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(1.dp, fin.blueBorder, RoundedCornerShape(14.dp))
+                        AnimatedContent(
+                            targetState = activeSubTab,
+                            transitionSpec = {
+                                directionalTabTransition(
+                                    isForward = targetState > initialState,
+                                    isRtl = true
+                                )
+                            },
+                            label = "insider_subtab_transition"
+                        ) { currentTab ->
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Text(
-                                    text = "این بخش نمادهایی را رصد می‌کند که در تابلو معاملات رفتار غیرعادی (کدبه‌کد حقوقی به حقیقی، سرانه خرید میلیاردی، صف‌شکنی یا جهش حجم پنهان در قیمت آرام) دارند و آن‌ها را با اطلاعیه‌های کدال و اخبار تطبیق می‌دهد.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(12.dp)
-                                )
-                            }
-                        }
+                                when (currentTab) {
+                                    0 -> {
+                                        item(contentType = "anomaly_intro") {
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = fin.blueSurface,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .border(1.dp, fin.blueBorder, RoundedCornerShape(10.dp))
+                                            ) {
+                                                Text(
+                                                    text = "این بخش نمادهایی را رصد می‌کند که در تابلو معاملات رفتار غیرعادی (کدبه‌کد حقوقی به حقیقی، سرانه خرید میلیاردی، صف‌شکنی یا جهش حجم پنهان در قیمت آرام) دارند و آن‌ها را با اطلاعیه‌های کدال و اخبار تطبیق می‌دهد.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.padding(12.dp)
+                                                )
+                                            }
+                                        }
 
-                        item {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(AnomalyFilter.entries) { filter ->
-                                    FilterChip(
-                                        selected = filter == anomalyFilter,
-                                        onClick = { anomalyFilter = filter },
-                                        label = { Text(filter.titleFa, style = MaterialTheme.typography.labelMedium) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            selectedLabelColor = MaterialTheme.colorScheme.primary
-                                        ),
-                                        modifier = Modifier.testTag("anomaly_filter_${filter.name.lowercase()}")
-                                    )
+                                        item(contentType = "anomaly_filters") {
+                                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                items(AnomalyFilter.entries) { filter ->
+                                                    val selected = filter == anomalyFilter
+                                                    FilterChip(
+                                                        selected = selected,
+                                                        onClick = { anomalyFilter = filter },
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        label = { Text(filter.titleFa, style = MaterialTheme.typography.labelMedium) },
+                                                        colors = FilterChipDefaults.filterChipColors(
+                                                            selectedContainerColor = fin.brandHeader,
+                                                            selectedLabelColor = Color.White
+                                                        ),
+                                                        modifier = Modifier.testTag("anomaly_filter_${filter.name.lowercase()}")
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        if (filteredAnomalies.isEmpty()) {
+                                            item(contentType = "empty_hint") {
+                                                EmptySectionHint("در لحظه فعلی الگوی مشکوک پیش‌خبر با این فیلتر در تابلو ثبت نشده است.")
+                                            }
+                                        } else {
+                                            responsiveCardGrid(
+                                                itemsList = filteredAnomalies,
+                                                columns = gridColumns,
+                                                keySelector = { it.insCode },
+                                                contentTypeTag = "anomaly_card"
+                                            ) { anomaly, cardMod ->
+                                                PreNewsAnomalyCard(
+                                                    anomaly = anomaly,
+                                                    onClick = {
+                                                        stockByCode[anomaly.insCode]?.let(onOpenSymbol)
+                                                    },
+                                                    modifier = cardMod
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    1 -> {
+                                        item(contentType = "news_filters") {
+                                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                items(NewsFeedFilter.entries) { filter ->
+                                                    val selected = filter == newsFilter
+                                                    FilterChip(
+                                                        selected = selected,
+                                                        onClick = { newsFilter = filter },
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        label = { Text(filter.titleFa, style = MaterialTheme.typography.labelMedium) },
+                                                        colors = FilterChipDefaults.filterChipColors(
+                                                            selectedContainerColor = fin.brandHeader,
+                                                            selectedLabelColor = Color.White
+                                                        ),
+                                                        modifier = Modifier.testTag("news_filter_${filter.name.lowercase()}")
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        if (filteredNews.isEmpty()) {
+                                            item(contentType = "empty_hint") {
+                                                EmptySectionHint("خبری در این دسته دریافت نشد. دکمه بروزرسانی بالا را بزنید یا فیلتر را تغییر دهید.")
+                                            }
+                                        } else {
+                                            responsiveCardGrid(
+                                                itemsList = filteredNews,
+                                                columns = gridColumns,
+                                                keySelector = { it.id },
+                                                contentTypeTag = "news_card"
+                                            ) { newsItem, cardMod ->
+                                                val linkedStock = newsItem.matchedInsCode?.let { stockByCode[it] }
+                                                    ?: newsItem.matchedSymbol?.let { stockBySymbol[it] }
+                                                MarketNewsCard(
+                                                    item = newsItem,
+                                                    linkedStock = linkedStock,
+                                                    onOpenSymbol = onOpenSymbol,
+                                                    modifier = cardMod
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    else -> {
+                                        item(contentType = "ipo_summary_banner") {
+                                            IpoRadarSummaryBanner(
+                                                offerings = marketState.ipoOfferings,
+                                                isRefreshing = isRefreshing
+                                            )
+                                        }
+
+                                        item(contentType = "ipo_filters") {
+                                            val todayCount = marketState.ipoOfferings.count { it.status == IpoStatus.TODAY }
+                                            val upcomingCount = marketState.ipoOfferings.count { it.status == IpoStatus.UPCOMING }
+                                            val recentCount = marketState.ipoOfferings.count { it.status == IpoStatus.RECENT }
+                                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                items(IpoFeedFilter.entries, key = { it.name }) { filter ->
+                                                    val count = when (filter) {
+                                                        IpoFeedFilter.ALL -> marketState.ipoOfferings.size
+                                                        IpoFeedFilter.TODAY -> todayCount
+                                                        IpoFeedFilter.UPCOMING -> upcomingCount
+                                                        IpoFeedFilter.RECENT -> recentCount
+                                                    }
+                                                    val selAccent = when (filter) {
+                                                        IpoFeedFilter.TODAY -> fin.bullish
+                                                        IpoFeedFilter.UPCOMING -> fin.indigoAccent
+                                                        IpoFeedFilter.RECENT -> fin.yellowAccent
+                                                        IpoFeedFilter.ALL -> fin.brandHeader
+                                                    }
+                                                    FilterChip(
+                                                        selected = filter == ipoFilter,
+                                                        onClick = { ipoFilter = filter },
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        label = {
+                                                            Text(
+                                                                "${filter.titleFa} ($count)",
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                fontWeight = if (filter == ipoFilter) FontWeight.Bold else FontWeight.Medium
+                                                            )
+                                                        },
+                                                        colors = FilterChipDefaults.filterChipColors(
+                                                            selectedContainerColor = selAccent,
+                                                            selectedLabelColor = Color.White
+                                                        ),
+                                                        modifier = Modifier.testTag("ipo_filter_${filter.name.lowercase()}")
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        if (filteredIpos.isEmpty()) {
+                                            item(contentType = "ipo_empty") {
+                                                EmptySectionHint("در حال حاضر عرضه اولیه‌ای در این دسته ثبت نشده است. با دکمه بروزرسانی بالا آخرین اطلاعیه‌های کدال و ناظر را بررسی کنید.")
+                                            }
+                                        } else {
+                                            responsiveCardGrid(
+                                                itemsList = filteredIpos,
+                                                columns = gridColumns,
+                                                keySelector = { it.id },
+                                                contentTypeTag = "ipo_card"
+                                            ) { ipoItem, cardMod ->
+                                                val linkedStock = ipoItem.matchedInsCode?.let { stockByCode[it] }
+                                                    ?: stockBySymbol[ipoItem.symbol]
+                                                IpoOfferingCard(
+                                                    item = ipoItem,
+                                                    linkedStock = linkedStock,
+                                                    onOpenSymbol = onOpenSymbol,
+                                                    modifier = cardMod
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
-                        }
-
-                        if (filteredAnomalies.isEmpty()) {
-                            item(contentType = "empty_hint") {
-                                EmptySectionHint("در لحظه فعلی الگوی مشکوک پیش‌خبر با این فیلتر در تابلو ثبت نشده است.")
-                            }
-                        } else {
-                            responsiveCardGrid(
-                                itemsList = filteredAnomalies,
-                                columns = gridColumns,
-                                keySelector = { it.insCode },
-                                contentTypeTag = "anomaly_card"
-                            ) { anomaly, cardMod ->
-                                PreNewsAnomalyCard(
-                                    anomaly = anomaly,
-                                    onClick = {
-                                        stockByCode[anomaly.insCode]?.let(onOpenSymbol)
-                                    },
-                                    modifier = cardMod
-                                )
-                            }
-                        }
-                    } else {
-                        item(contentType = "news_filters") {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(NewsFeedFilter.entries) { filter ->
-                                    FilterChip(
-                                        selected = filter == newsFilter,
-                                        onClick = { newsFilter = filter },
-                                        label = { Text(filter.titleFa, style = MaterialTheme.typography.labelMedium) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            selectedLabelColor = MaterialTheme.colorScheme.primary
-                                        ),
-                                        modifier = Modifier.testTag("news_filter_${filter.name.lowercase()}")
-                                    )
-                                }
-                            }
-                        }
-
-                        if (filteredNews.isEmpty()) {
-                            item(contentType = "empty_hint") {
-                                EmptySectionHint("خبری در این دسته دریافت نشد. دکمه بروزرسانی بالا را بزنید یا فیلتر را تغییر دهید.")
-                            }
-                        } else {
-                            responsiveCardGrid(
-                                itemsList = filteredNews,
-                                columns = gridColumns,
-                                keySelector = { it.id },
-                                contentTypeTag = "news_card"
-                            ) { newsItem, cardMod ->
-                                val linkedStock = newsItem.matchedInsCode?.let { stockByCode[it] }
-                                    ?: newsItem.matchedSymbol?.let { stockBySymbol[it] }
-                                MarketNewsCard(
-                                    item = newsItem,
-                                    linkedStock = linkedStock,
-                                    onOpenSymbol = onOpenSymbol,
-                                    modifier = cardMod
-                                )
-                            }
-                        }
-                    }
                         }
                     }
                 }
@@ -404,39 +574,34 @@ private fun PreNewsAnomalyCard(
 ) {
     val fin = LocalFinancialColors.current
     val accent = if (anomaly.isBullish) fin.bullish else fin.bearish
-    val cardSurface = if (anomaly.isBullish) fin.tealSurface else fin.orangeSurface
-    val cardSurfaceEnd = if (anomaly.isBullish) fin.tealSurfaceEnd else fin.orangeSurfaceEnd
-    val cardBorder = if (anomaly.isBullish) fin.tealBorder else fin.orangeBorder
 
     ElevatedCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("anomaly_card_${anomaly.symbol}")
             .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(12.dp))
             .border(
                 width = 1.dp,
-                color = cardBorder,
-                shape = RoundedCornerShape(16.dp)
+                color = fin.border,
+                shape = RoundedCornerShape(12.dp)
             )
             .pressBounceClickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = cardSurface
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp, pressedElevation = 6.dp)
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp, pressedElevation = 2.dp)
     ) {
-        Column(
+        Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
             modifier = Modifier
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            cardSurface,
-                            cardSurfaceEnd
-                        )
-                    )
-                )
-                .padding(14.dp),
+                .fillMaxWidth()
+                .height(3.dp)
+                .background(accent)
+        )
+        Column(
+            modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
@@ -472,23 +637,23 @@ private fun PreNewsAnomalyCard(
 
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(accent.copy(alpha = 0.16f))
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(accent)
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "${anomaly.anomalyScore}٪",
-                        fontFamily = JetBrainsMonoFamily,
+                        text = TseFormatter.toPersianDigits("${anomaly.anomalyScore}٪"),
+                        fontFamily = VazirmatnFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        color = accent
+                        fontSize = 12.sp,
+                        color = Color.White
                     )
                 }
             }
 
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(6.dp))
                     .background(accent.copy(alpha = 0.10f))
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
@@ -503,8 +668,9 @@ private fun PreNewsAnomalyCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .border(1.dp, fin.border, RoundedCornerShape(8.dp))
                     .padding(horizontal = 10.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -519,8 +685,8 @@ private fun PreNewsAnomalyCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
-                    .border(0.7.dp, newsBannerColor.copy(alpha = 0.40f), RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .border(1.dp, newsBannerColor.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -544,6 +710,7 @@ private fun PreNewsAnomalyCard(
                 )
             }
         }
+        }
     }
 }
 
@@ -556,17 +723,11 @@ private fun MarketNewsCard(
 ) {
     val fin = LocalFinancialColors.current
     val uriHandler = LocalUriHandler.current
-    val (impactColor, cardSurface, cardBorder) = when (item.impact) {
-        NewsImpact.BULLISH_CATALYST -> Triple(fin.bullish, fin.tealSurface, fin.tealBorder)
-        NewsImpact.BEARISH_RISK -> Triple(fin.bearish, fin.orangeSurface, fin.orangeBorder)
-        NewsImpact.HIGH_IMPACT_DISCLOSURE -> Triple(fin.yellowAccent, fin.yellowSurface, fin.yellowBorder)
-        NewsImpact.NEUTRAL -> Triple(fin.blueAccent, fin.blueSurface, fin.blueBorder)
-    }
-    val cardSurfaceEnd = when (item.impact) {
-        NewsImpact.BULLISH_CATALYST -> fin.tealSurfaceEnd
-        NewsImpact.BEARISH_RISK -> fin.orangeSurfaceEnd
-        NewsImpact.HIGH_IMPACT_DISCLOSURE -> fin.yellowSurfaceEnd
-        NewsImpact.NEUTRAL -> fin.blueSurfaceEnd
+    val impactColor = when (item.impact) {
+        NewsImpact.BULLISH_CATALYST -> fin.bullish
+        NewsImpact.BEARISH_RISK -> fin.bearish
+        NewsImpact.HIGH_IMPACT_DISCLOSURE -> fin.yellowAccent
+        NewsImpact.NEUTRAL -> fin.blueAccent
     }
 
     ElevatedCard(
@@ -575,26 +736,24 @@ private fun MarketNewsCard(
             .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
             .border(
                 width = 1.dp,
-                color = cardBorder,
-                shape = RoundedCornerShape(16.dp)
+                color = fin.border,
+                shape = RoundedCornerShape(12.dp)
             ),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = cardSurface
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp)
     ) {
-        Column(
+        Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
             modifier = Modifier
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            cardSurface,
-                            cardSurfaceEnd
-                        )
-                    )
-                )
-                .padding(14.dp),
+                .fillMaxWidth()
+                .height(3.dp)
+                .background(impactColor)
+        )
+        Column(
+            modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
@@ -606,7 +765,7 @@ private fun MarketNewsCard(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(fin.blueAccent.copy(alpha = 0.14f))
+                            .background(fin.blueSurface)
                             .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
                         Text(
@@ -631,8 +790,8 @@ private fun MarketNewsCard(
                     }
                 }
                 Text(
-                    text = item.publishDateTime,
-                    fontFamily = JetBrainsMonoFamily,
+                    text = TseFormatter.toPersianDigits(item.publishDateTime),
+                    fontFamily = VazirmatnFamily,
                     fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -662,10 +821,10 @@ private fun MarketNewsCard(
             ) {
                 if (linkedStock != null) {
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = impactColor.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(8.dp),
+                        color = impactColor.copy(alpha = 0.12f),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .clickable { onOpenSymbol(linkedStock) }
                     ) {
                         Text(
@@ -710,6 +869,7 @@ private fun MarketNewsCard(
                 }
             }
         }
+        }
     }
 }
 
@@ -723,12 +883,445 @@ private fun AnomalyStat(label: String, value: String, color: androidx.compose.ui
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(
-            text = value,
-            fontFamily = JetBrainsMonoFamily,
+            text = TseFormatter.toPersianDigits(value),
+            fontFamily = VazirmatnFamily,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             color = color
         )
+    }
+}
+
+@Composable
+private fun IpoRadarSummaryBanner(
+    offerings: List<IpoOfferingItem>,
+    isRefreshing: Boolean
+) {
+    val fin = LocalFinancialColors.current
+    val todayCount = offerings.count { it.status == IpoStatus.TODAY }
+    val upcomingCount = offerings.count { it.status == IpoStatus.UPCOMING }
+    val recentCount = offerings.count { it.status == IpoStatus.RECENT }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+            .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+            .testTag("ipo_summary_banner")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .background(fin.brandHeader)
+        )
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PulsingLiveDot(
+                        color = if (todayCount > 0 || isRefreshing) fin.bullish else fin.indigoAccent,
+                        active = todayCount > 0 || isRefreshing
+                    )
+                    Text(
+                        text = "رادار هوشمند عرضه‌های اولیه",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                AnimatedContent(
+                    targetState = TseFormatter.toPersianDigits("${offerings.size} عرضه"),
+                    label = "ipo_total_badge"
+                ) { totalTxt ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(fin.brandHeader)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = totalTxt,
+                            fontFamily = VazirmatnFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = "شناسایی خودکار اطلاعیه‌های ناظر بورس و فرابورس، کدال و خبرگزاری‌های رسمی برای عرضه‌های امروز و روزهای آتی.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                IpoCountChip(
+                    label = "عرضه امروز",
+                    count = todayCount,
+                    accent = fin.bullish,
+                    bg = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.weight(1f)
+                )
+                IpoCountChip(
+                    label = "روزهای آتی",
+                    count = upcomingCount,
+                    accent = fin.indigoAccent,
+                    bg = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.weight(1f)
+                )
+                IpoCountChip(
+                    label = "اخیر / پذیرش",
+                    count = recentCount,
+                    accent = fin.yellowAccent,
+                    bg = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        }
+    }
+}
+
+@Composable
+private fun IpoCountChip(
+    label: String,
+    count: Int,
+    accent: androidx.compose.ui.graphics.Color,
+    bg: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(bg)
+            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        AnimatedContent(
+            targetState = count,
+            label = "ipo_counter_roll"
+        ) { c ->
+            Text(
+                text = TseFormatter.toPersianDigits(c.toString()),
+                fontFamily = VazirmatnFamily,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = accent
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontSize = 10.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun IpoOfferingCard(
+    item: IpoOfferingItem,
+    linkedStock: StockSnapshot?,
+    onOpenSymbol: (StockSnapshot) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val fin = LocalFinancialColors.current
+    val uriHandler = LocalUriHandler.current
+    var expanded by remember(item.id) { mutableStateOf(false) }
+
+    val statusAccent = when (item.status) {
+        IpoStatus.TODAY -> fin.bullish
+        IpoStatus.UPCOMING -> fin.indigoAccent
+        IpoStatus.RECENT -> fin.yellowAccent
+    }
+    val statusIcon = when (item.status) {
+        IpoStatus.TODAY -> Icons.Outlined.EventAvailable
+        IpoStatus.UPCOMING -> Icons.Outlined.Schedule
+        IpoStatus.RECENT -> Icons.Outlined.AutoAwesome
+    }
+
+    ElevatedCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("ipo_card_${item.symbol}")
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+            .pressBounceClickable { expanded = !expanded },
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp, pressedElevation = 2.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .background(statusAccent)
+        )
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(statusAccent.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = statusIcon,
+                            contentDescription = null,
+                            tint = statusAccent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.symbol,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = item.companyName,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(statusAccent)
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    if (item.status == IpoStatus.TODAY) {
+                        PulsingLiveDot(color = Color.White, active = true, size = 7.dp)
+                    }
+                    Text(
+                        text = item.status.titleFa,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+            }
+
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                item(key = "date") {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(fin.blueSurface)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "تاریخ عرضه: ${item.offeringDateLabel}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = fin.blueAccent
+                        )
+                    }
+                }
+                item(key = "board") {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(fin.indigoSurface)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = item.marketBoardFa,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = fin.indigoAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                item(key = "method") {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = item.methodLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .border(1.dp, fin.border, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                AnomalyStat(
+                    label = "بازه قیمت",
+                    value = item.priceRangeLabel,
+                    color = statusAccent
+                )
+                AnomalyStat(
+                    label = "سقف هر کد",
+                    value = item.maxSharesPerPerson,
+                    color = fin.blueAccent
+                )
+                AnomalyStat(
+                    label = "نقدینگی موردنیاز",
+                    value = item.estimatedCashLabel ?: "--",
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = if (expanded) 5 else 2,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            AnimatedVisibility(visible = expanded && item.summary.isNotBlank() && item.summary != item.title) {
+                Text(
+                    text = item.summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(fin.blueSurface)
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = item.sourceLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = fin.blueAccent
+                        )
+                    }
+                    if (linkedStock != null) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = statusAccent.copy(alpha = 0.12f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onOpenSymbol(linkedStock) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "تابلو نماد",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = statusAccent
+                                )
+                                AnimatedPercentText(
+                                    changePct = linkedStock.lastChangePct,
+                                    formattedText = TseFormatter.percent(linkedStock.lastChangePct),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (linkedStock.lastChangePct >= 0) fin.bullish else fin.bearish
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (!item.url.isNullOrBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { runCatching { uriHandler.openUri(item.url) } }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "مشاهده اطلاعیه",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = fin.blueAccent
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = "باز کردن اطلاعیه عرضه اولیه",
+                            tint = fin.blueAccent,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
+        }
+        }
     }
 }
 

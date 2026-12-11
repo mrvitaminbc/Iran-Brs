@@ -68,9 +68,8 @@ import com.example.domain.SignalAndRadarEngine
 import com.example.model.MarketOverview
 import com.example.model.SectorRotationStat
 import com.example.model.StockSnapshot
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
+import com.example.ui.theme.VazirmatnFamily
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -219,13 +218,13 @@ object SquarifiedTreemapLayout {
 }
 
 object MarketHeatmapPalette {
-    private val deepBear = Color(0xFF881337)
+    private val deepBear = Color(0xFFB91C1C)
     private val midBear = Color(0xFFDC2626)
-    private val lightBear = Color(0xFFF43F5E)
+    private val lightBear = Color(0xFFEF4444)
     private val neutralSlate = Color(0xFF334155)
-    private val lightBull = Color(0xFF10B981)
-    private val midBull = Color(0xFF059669)
-    private val deepBull = Color(0xFF047857)
+    private val lightBull = Color(0xFF22C55E)
+    private val midBull = Color(0xFF16A34A)
+    private val deepBull = Color(0xFF15803D)
 
     fun colorForChangePct(changePct: Double): Color {
         val clamped = changePct.coerceIn(-4.0, 4.0)
@@ -311,22 +310,21 @@ fun MarketIndexHeatmapCard(
         }
     }
 
-    val borderBrush = Brush.linearGradient(
-        colors = listOf(
-            fin.cyanAccent.copy(alpha = 0.45f),
-            fin.indigoAccent.copy(alpha = 0.35f),
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-        )
-    )
-
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, borderBrush, RoundedCornerShape(20.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
             .testTag("market_index_heatmap_card")
     ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .background(fin.brandHeader)
+        )
         Column(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -340,14 +338,14 @@ fun MarketIndexHeatmapCard(
                 Box(
                     modifier = Modifier
                         .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(fin.cyanAccent.copy(alpha = 0.14f)),
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(fin.brandHeader),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.GridView,
                         contentDescription = "نقشه حرارتی شاخص بازار",
-                        tint = fin.cyanAccent,
+                        tint = Color.White,
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -401,6 +399,7 @@ fun MarketIndexHeatmapCard(
                             scopeMode = mode
                             inspectedCell = null
                         },
+                        shape = RoundedCornerShape(8.dp),
                         label = {
                             Text(
                                 text = mode.titleFa,
@@ -409,8 +408,8 @@ fun MarketIndexHeatmapCard(
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ElectricCyan.copy(alpha = 0.2f),
-                            selectedLabelColor = ElectricCyan
+                            selectedContainerColor = fin.brandHeader,
+                            selectedLabelColor = Color.White
                         ),
                         modifier = Modifier.testTag("heatmap_mode_${mode.name.lowercase()}")
                     )
@@ -422,12 +421,13 @@ fun MarketIndexHeatmapCard(
                             onSelectSector(selectedSector)
                             inspectedCell = null
                         },
+                        shape = RoundedCornerShape(8.dp),
                         label = {
                             Text("همه صنایع ×", style = MaterialTheme.typography.labelSmall)
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = fin.warning.copy(alpha = 0.2f),
-                            selectedLabelColor = fin.warning
+                            selectedContainerColor = fin.bearish,
+                            selectedLabelColor = Color.White
                         ),
                         modifier = Modifier.testTag("heatmap_clear_sector")
                     )
@@ -440,8 +440,8 @@ fun MarketIndexHeatmapCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(140.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -455,8 +455,8 @@ fun MarketIndexHeatmapCard(
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF0A101F))
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF1E293B))
                         .padding(3.dp)
                 ) {
                     val mapHeightDp = if (maxWidth >= 600.dp) 320.dp else 268.dp
@@ -505,7 +505,7 @@ fun MarketIndexHeatmapCard(
                                 val isInspected = inspectedCell?.id == cell.input.id ||
                                     (cell.input.isSectorNode && selectedSector == cell.input.sectorName)
                                 drawRoundRect(
-                                    color = if (isInspected) ElectricCyan else Color.White.copy(alpha = 0.14f),
+                                    color = if (isInspected) Color.White else Color.White.copy(alpha = 0.14f),
                                     topLeft = Offset(x, y),
                                     size = Size(w, h),
                                     cornerRadius = CornerRadius(cornerPx, cornerPx),
@@ -558,7 +558,7 @@ fun MarketIndexHeatmapCard(
                                             )
                                             Text(
                                                 text = TseFormatter.percent(cellItem.changePct),
-                                                fontFamily = JetBrainsMonoFamily,
+                                                fontFamily = VazirmatnFamily,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = Color.White,
@@ -592,7 +592,7 @@ fun MarketIndexHeatmapCard(
                                             )
                                             Text(
                                                 text = TseFormatter.percent(cellItem.changePct),
-                                                fontFamily = JetBrainsMonoFamily,
+                                                fontFamily = VazirmatnFamily,
                                                 fontSize = 9.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = Color.White.copy(alpha = 0.94f),
@@ -631,9 +631,9 @@ fun MarketIndexHeatmapCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(cellColor.copy(alpha = 0.16f))
-                            .border(1.dp, cellColor.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(cellColor.copy(alpha = 0.14f))
+                            .border(1.dp, cellColor.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
                             .padding(horizontal = 10.dp, vertical = 7.dp)
                             .testTag("heatmap_inspected_bar"),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -660,8 +660,8 @@ fun MarketIndexHeatmapCard(
                             Row(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(ElectricCyan.copy(alpha = 0.16f))
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(fin.blueSurface)
                                     .clickable { onOpenSymbol(stock) }
                                     .padding(horizontal = 10.dp, vertical = 6.dp)
                                     .testTag("heatmap_open_symbol_button"),
@@ -672,12 +672,12 @@ fun MarketIndexHeatmapCard(
                                     text = "تحلیل",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = ElectricCyan
+                                    color = fin.blueAccent
                                 )
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                                     contentDescription = "تحلیل ${stock.symbol}",
-                                    tint = ElectricCyan,
+                                    tint = fin.blueAccent,
                                     modifier = Modifier.size(14.dp)
                                 )
                             }
@@ -730,8 +730,8 @@ fun MarketIndexHeatmapCard(
                                     .background(col)
                             )
                             Text(
-                                text = label,
-                                fontFamily = JetBrainsMonoFamily,
+                                text = TseFormatter.toPersianDigits(label),
+                                fontFamily = VazirmatnFamily,
                                 fontSize = 9.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -741,6 +741,7 @@ fun MarketIndexHeatmapCard(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -756,9 +757,9 @@ private fun IndexHeatHeadlinePill(
     val accent = if (isPositive) fin.bullish else fin.bearish
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(6.dp))
             .background(accent.copy(alpha = 0.11f))
-            .border(0.8.dp, accent.copy(alpha = 0.32f), RoundedCornerShape(10.dp))
+            .border(1.dp, accent.copy(alpha = 0.30f), RoundedCornerShape(6.dp))
             .padding(horizontal = 8.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -771,8 +772,8 @@ private fun IndexHeatHeadlinePill(
             softWrap = false
         )
         Text(
-            text = valueText,
-            fontFamily = JetBrainsMonoFamily,
+            text = TseFormatter.toPersianDigits(valueText),
+            fontFamily = VazirmatnFamily,
             fontSize = 10.5.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
@@ -781,7 +782,7 @@ private fun IndexHeatHeadlinePill(
         )
         Text(
             text = TseFormatter.percent(changePct),
-            fontFamily = JetBrainsMonoFamily,
+            fontFamily = VazirmatnFamily,
             fontSize = 10.5.sp,
             fontWeight = FontWeight.Bold,
             color = accent,

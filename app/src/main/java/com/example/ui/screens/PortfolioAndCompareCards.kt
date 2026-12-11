@@ -68,8 +68,8 @@ import com.example.model.UserPortfolio
 import com.example.ui.components.AiSampleNoticeBanner
 import com.example.ui.components.SparklineChart
 import com.example.ui.components.TseFormatter
-import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
+import com.example.ui.theme.VazirmatnFamily
 import com.example.ui.viewmodel.AiPanelState
 
 @Composable
@@ -92,14 +92,14 @@ fun MultiPortfolioCard(
     val stockByCode = remember(stocks) { stocks.associateBy { it.insCode } }
 
     ElevatedCard(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = fin.tealSurface
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, fin.tealBorder, RoundedCornerShape(18.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
             .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -208,7 +208,7 @@ fun MultiPortfolioCard(
                                     .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
                                     .border(
                                         0.75.dp,
-                                        if (rowNetPnl >= 0L) fin.tealBorder else fin.orangeBorder,
+                                        if (rowNetPnl >= 0L) fin.tealBorder else fin.roseBorder,
                                         RoundedCornerShape(10.dp)
                                     )
                                     .then(
@@ -227,7 +227,7 @@ fun MultiPortfolioCard(
                                     )
                                     Text(
                                         text = "${TseFormatter.price(holding.shares)} سهم • خرید ${TseFormatter.price(holding.avgPrice)} | لحظه ${TseFormatter.price(currentPrice)} | سر‌به‌سر ${TseFormatter.price(breakEven)}",
-                                        fontFamily = JetBrainsMonoFamily,
+                                        fontFamily = VazirmatnFamily,
                                         fontSize = 10.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -235,7 +235,7 @@ fun MultiPortfolioCard(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
                                         text = TseFormatter.rialToTomansCompact(rowNetPnl),
-                                        fontFamily = JetBrainsMonoFamily,
+                                        fontFamily = VazirmatnFamily,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (rowNetPnl >= 0L) fin.bullish else fin.bearish
@@ -389,16 +389,23 @@ fun PeerComparisonAiCard(
     val secondStock = candidates.getOrNull(secondIdx)
 
     ElevatedCard(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = fin.violetSurface
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, fin.violetBorder, RoundedCornerShape(18.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
             .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
     ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(fin.violetAccent)
+            )
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Outlined.CompareArrows, contentDescription = null, tint = fin.violetAccent)
@@ -503,6 +510,7 @@ fun PeerComparisonAiCard(
 
                 Button(
                     onClick = { onCompare(firstStock, secondStock) },
+                    shape = RoundedCornerShape(8.dp),
                     enabled = compareAiState !is AiPanelState.Loading && compareAiState !is AiPanelState.Streaming,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -520,6 +528,7 @@ fun PeerComparisonAiCard(
                     color = fin.warning
                 )
             }
+        }
         }
     }
 }
@@ -543,16 +552,23 @@ fun PortfolioAndJournalCard(
     val equityUp = (journalSummary.equityCurvePoints.lastOrNull() ?: 0.0) >= (journalSummary.equityCurvePoints.firstOrNull() ?: 0.0)
 
     ElevatedCard(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = fin.blueSurface
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, fin.blueBorder, RoundedCornerShape(18.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
             .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
     ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(fin.brandHeader)
+            )
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -575,8 +591,8 @@ fun PortfolioAndJournalCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
-                    .border(0.75.dp, fin.blueBorder.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .border(1.dp, fin.border, RoundedCornerShape(10.dp))
                     .padding(10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -595,7 +611,7 @@ fun PortfolioAndJournalCard(
                     Text("منحنی رشد سرمایه (Equity Curve)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         text = "تحقق‌یافته: ${TseFormatter.rialToTomansCompact(journalSummary.realizedPnlRial)}",
-                        fontFamily = JetBrainsMonoFamily,
+                        fontFamily = VazirmatnFamily,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (journalSummary.realizedPnlRial >= 0L) fin.bullish else fin.bearish
@@ -634,8 +650,8 @@ fun PortfolioAndJournalCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (pnlRial >= 0L) fin.tealSurface else fin.orangeSurface)
-                            .border(0.75.dp, if (pnlRial >= 0L) fin.tealBorder else fin.orangeBorder, RoundedCornerShape(10.dp))
+                            .background(if (pnlRial >= 0L) fin.tealSurface else fin.roseSurface)
+                            .border(0.75.dp, if (pnlRial >= 0L) fin.tealBorder else fin.roseBorder, RoundedCornerShape(10.dp))
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -655,7 +671,7 @@ fun PortfolioAndJournalCard(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
                                     text = TseFormatter.rialToTomansCompact(pnlRial),
-                                    fontFamily = JetBrainsMonoFamily,
+                                    fontFamily = VazirmatnFamily,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = pnlColor
@@ -670,13 +686,14 @@ fun PortfolioAndJournalCard(
                         }
                         Text(
                             text = "${TseFormatter.price(trade.shares)} سهم • ورود: ${TseFormatter.price(trade.entryPrice)} | سر‌به‌سر: ${TseFormatter.price(breakEven)} | ضرر: ${TseFormatter.price(trade.stopLossPrice)}",
-                            fontFamily = JetBrainsMonoFamily,
+                            fontFamily = VazirmatnFamily,
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (isOpen) {
                             OutlinedButton(
                                 onClick = { tradeToClose = trade },
+                                shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text("بستن معامله و ثبت سود/زیان", style = MaterialTheme.typography.labelMedium)
@@ -685,6 +702,7 @@ fun PortfolioAndJournalCard(
                     }
                 }
             }
+        }
         }
     }
 
@@ -789,6 +807,6 @@ private fun PortfolioSettingsDialog(
 private fun JournalStat(label: String, value: String, color: androidx.compose.ui.graphics.Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(label, style = MaterialTheme.typography.bodySmall, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = 11.sp, color = color)
+        Text(value, fontFamily = VazirmatnFamily, fontWeight = FontWeight.Bold, fontSize = 11.sp, color = color)
     }
 }

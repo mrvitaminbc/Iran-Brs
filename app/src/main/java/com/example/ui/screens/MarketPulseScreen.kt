@@ -1,15 +1,17 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +19,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,24 +31,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Sort
-import androidx.compose.material.icons.outlined.ArrowDropDown
-import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CurrencyExchange
+import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.TableRows
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -53,27 +60,28 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -83,11 +91,15 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.domain.MarketSessionStatus
 import com.example.domain.SignalAndRadarEngine
+import com.example.model.IpoOfferingItem
+import com.example.model.IpoStatus
 import com.example.model.MacroTicker
 import com.example.model.MarketOverview
+import com.example.model.MarketSentimentSummary
 import com.example.model.SectorRotationStat
 import com.example.model.StockSnapshot
 import com.example.ui.components.ActiveFilterResetBanner
+import com.example.ui.components.AnimatedPercentText
 import com.example.ui.components.ConnectionErrorCard
 import com.example.ui.components.DataSourceStatusBanner
 import com.example.ui.components.MarketDataGridHeader
@@ -97,26 +109,34 @@ import com.example.ui.components.MarketSentimentDashboardCard
 import com.example.ui.components.MarketSortColumn
 import com.example.ui.components.MarketTreemapHeatmapCard
 import com.example.ui.components.PinnedQuickWatchlistBar
+import com.example.ui.components.PulsingLiveDot
 import com.example.ui.components.ShimmerMarketLoadingView
 import com.example.ui.components.StockTickerCard
 import com.example.ui.components.TseFormatter
 import com.example.ui.components.pressBounceClickable
 import com.example.ui.components.responsiveCardGrid
 import com.example.ui.components.sortStocksForGrid
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
+import com.example.ui.theme.VazirmatnFamily
 import com.example.ui.viewmodel.MarketFilter
 import com.example.ui.viewmodel.MarketSortOption
 import com.example.ui.viewmodel.MarketUiState
+import kotlinx.coroutines.launch
 
 private enum class MarketViewMode(val titleFa: String) {
-    CARDS("کارت‌ها"),
-    TREEMAP("نقشه حرارتی"),
-    TABLE("جدول حرفه‌ای")
+    CARDS("نمای بازار"),
+    TREEMAP("نقشه بازار"),
+    TABLE("جدول تابلو")
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+private enum class MarketSheetType {
+    FILTERS,
+    SENTIMENT,
+    MACRO,
+    SECTORS
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun MarketPulseScreen(
     marketState: MarketUiState,
@@ -137,17 +157,20 @@ fun MarketPulseScreen(
     onOpenSymbol: (StockSnapshot) -> Unit,
     modifier: Modifier = Modifier,
     onOpenSettings: (() -> Unit)? = null,
+    onOpenIpoRadar: () -> Unit = {},
     pinnedCodes: Set<String> = emptySet(),
     onTogglePin: (String) -> Unit = {},
     activeSort: MarketSortOption = MarketSortOption.VALUE_DESC,
     onSortSelect: (MarketSortOption) -> Unit = {},
     isRefreshingSentiment: Boolean = false,
-    onRefreshSentiment: () -> Unit = onRefresh
+    onRefreshSentiment: () -> Unit = onRefresh,
+    simpleUiMode: Boolean = false,
+    onToggleSimpleUiMode: (Boolean) -> Unit = {}
 ) {
     when (marketState) {
         is MarketUiState.Loading -> {
             ShimmerMarketLoadingView(
-                statusLabel = "در حال دریافت داده‌های لحظه‌ای از همه تالارهای بورس تهران...",
+                statusLabel = "در حال دریافت داده‌های لحظه‌ای از تالارهای بورس تهران...",
                 modifier = modifier
             )
         }
@@ -162,17 +185,20 @@ fun MarketPulseScreen(
             }
         }
         is MarketUiState.Ready -> {
+            val fin = LocalFinancialColors.current
             var viewMode by remember { mutableStateOf(MarketViewMode.CARDS) }
             var sortColumn by remember { mutableStateOf(MarketSortColumn.SIGNAL_SCORE) }
             var sortAscending by remember { mutableStateOf(false) }
             var tableHeaderOverride by remember { mutableStateOf(false) }
-            var sortMenuExpanded by remember { mutableStateOf(false) }
+            var activeSheet by remember { mutableStateOf<MarketSheetType?>(null) }
+
+            val effectiveViewMode = viewMode
 
             val pinnedStocks = remember(marketState.stocks, pinnedCodes) {
                 marketState.stocks.filter { it.insCode in pinnedCodes }
             }
-            val displayedStocks = remember(filteredStocks, viewMode, sortColumn, sortAscending, tableHeaderOverride) {
-                if (viewMode == MarketViewMode.TABLE && tableHeaderOverride) {
+            val displayedStocks = remember(filteredStocks, effectiveViewMode, sortColumn, sortAscending, tableHeaderOverride) {
+                if (effectiveViewMode == MarketViewMode.TABLE && tableHeaderOverride) {
                     sortStocksForGrid(filteredStocks, sortColumn, sortAscending)
                 } else {
                     filteredStocks
@@ -187,16 +213,12 @@ fun MarketPulseScreen(
                     snapshots = marketState.stocks
                 )
             }
-            val hasMacro = marketState.macroTickers.isNotEmpty()
-            val hasRegime = marketState.marketRegime != null
-            val hasSectors = marketState.sectors.isNotEmpty()
 
-            // Calculate exact LazyColumn item indices for instant jump navigation
-            // 0: status_banner, 1: quick_jump_bar, 2: pinned_watch, (3: macro_strip if hasMacro)
-            val heroIndex = 3 + (if (hasMacro) 1 else 0)
-            val sentimentIndex = heroIndex + 1
-            val regimeOrSectorsIndex = sentimentIndex + 1
-            val searchIndex = sentimentIndex + 1 + (if (hasRegime) 1 else 0) + (if (hasSectors) 1 else 0)
+            val activeFiltersCount = (if (activeFilter != MarketFilter.ALL) 1 else 0) +
+                (if (selectedSector != null) 1 else 0) +
+                (if (activeSort != MarketSortOption.VALUE_DESC) 1 else 0)
+
+            val listStartIndex = 2 + (if (pinnedStocks.isNotEmpty()) 1 else 0) + 1
 
             PullToRefreshBox(
                 isRefreshing = isRefreshing,
@@ -209,7 +231,7 @@ fun MarketPulseScreen(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         item(contentType = "status_banner") {
@@ -228,458 +250,447 @@ fun MarketPulseScreen(
                             )
                         }
 
-                        item(contentType = "quick_jump_bar") {
-                            val fin = LocalFinancialColors.current
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.testTag("market_jump_pills")
-                            ) {
-                                val jumpTargets = buildList {
-                                    add(Triple("نمای کلی شاخص", heroIndex, Triple(fin.blueSurface, fin.blueBorder, fin.blueAccent)))
-                                    add(Triple("احساسات بازار", sentimentIndex, Triple(fin.tealSurface, fin.tealBorder, fin.mintAccent)))
-                                    if (hasRegime || hasSectors) {
-                                        add(Triple("رژیم و صنایع", regimeOrSectorsIndex, Triple(fin.orangeSurface, fin.orangeBorder, fin.orangeAccent)))
-                                    }
-                                    add(Triple("جدول و لیست نمادها", searchIndex, Triple(fin.yellowSurface, fin.yellowBorder, fin.yellowAccent)))
-                                }
-                                items(jumpTargets, key = { it.first }) { (label, targetIdx, palette) ->
-                                    val (pillBg, pillBorder, pillAccent) = palette
-                                    FilterChip(
-                                        selected = false,
-                                        onClick = {
-                                            coroutineScope.launch {
-                                                listState.animateScrollToItem(targetIdx)
-                                            }
-                                        },
-                                        label = {
-                                            Text(
-                                                text = label,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        },
-                                        border = androidx.compose.material3.FilterChipDefaults.filterChipBorder(
-                                            enabled = true,
-                                            selected = false,
-                                            borderColor = pillBorder,
-                                            borderWidth = 1.dp
-                                        ),
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            containerColor = pillBg,
-                                            labelColor = pillAccent
-                                        ),
-                                        modifier = Modifier.testTag("jump_pill_${targetIdx}")
-                                    )
-                                }
-                            }
+                        item(contentType = "hero_card") {
+                            MarketHeroOverviewCard(
+                                overview = marketState.overview,
+                                equityNetFlowRial = sentimentSummary.equityNetIndividualFlowRial,
+                                fixedIncomeNetFlowRial = sentimentSummary.fixedIncomeNetFlowRial,
+                                isRefreshing = isRefreshing,
+                                onRefresh = onRefresh
+                            )
                         }
 
-                item(contentType = "pinned_watch") {
-                    PinnedQuickWatchlistBar(
-                        pinnedStocks = pinnedStocks,
-                        onUnpin = onTogglePin,
-                        onOpenSymbol = onOpenSymbol
-                    )
-                }
-
-                if (hasMacro) {
-                    item(contentType = "macro_strip") {
-                        MacroMarketsStrip(tickers = marketState.macroTickers)
-                    }
-                }
-
-                item(contentType = "hero_card") {
-                    MarketHeroOverviewCard(
-                        overview = marketState.overview,
-                        equityNetFlowRial = sentimentSummary.equityNetIndividualFlowRial,
-                        fixedIncomeNetFlowRial = sentimentSummary.fixedIncomeNetFlowRial,
-                        isRefreshing = isRefreshing,
-                        onRefresh = onRefresh
-                    )
-                }
-
-                item(contentType = "market_sentiment") {
-                    MarketSentimentDashboardCard(
-                        sentiment = sentimentSummary,
-                        isRefreshing = isRefreshingSentiment || isRefreshing,
-                        onRefreshSentiment = onRefreshSentiment,
-                        onViewRisingSymbols = {
-                            onFilterSelect(MarketFilter.ALL)
-                            if (selectedSector != null) onSectorSelect(selectedSector)
-                            onSortSelect(MarketSortOption.GAINERS_DESC)
-                            coroutineScope.launch { listState.animateScrollToItem(searchIndex) }
-                        },
-                        onViewFallingSymbols = {
-                            onFilterSelect(MarketFilter.ALL)
-                            if (selectedSector != null) onSectorSelect(selectedSector)
-                            onSortSelect(MarketSortOption.LOSERS_ASC)
-                            coroutineScope.launch { listState.animateScrollToItem(searchIndex) }
-                        },
-                        onViewBuyQueues = {
-                            onFilterSelect(MarketFilter.BUY_QUEUE)
-                            coroutineScope.launch { listState.animateScrollToItem(searchIndex) }
+                        item(contentType = "bento_grid") {
+                            BentoPulseGrid(
+                                offerings = marketState.ipoOfferings,
+                                sentiment = sentimentSummary,
+                                macroTickers = marketState.macroTickers,
+                                sectors = marketState.sectors,
+                                selectedSector = selectedSector,
+                                simpleUiMode = simpleUiMode,
+                                onOpenIpoRadar = onOpenIpoRadar,
+                                onOpenSentiment = { activeSheet = MarketSheetType.SENTIMENT },
+                                onOpenMacro = { activeSheet = MarketSheetType.MACRO },
+                                onOpenSectors = { activeSheet = MarketSheetType.SECTORS }
+                            )
                         }
-                    )
-                }
 
-                marketState.marketRegime?.let { regime ->
-                    item(contentType = "market_regime") {
-                        MarketRegimeBannerCard(regime = regime)
-                    }
-                }
-
-                if (hasSectors) {
-                    item(contentType = "sector_rotation") {
-                        SectorRotationSection(
-                            sectors = marketState.sectors,
-                            selectedSector = selectedSector,
-                            onSelectSector = onSectorSelect
-                        )
-                    }
-                }
-
-                stickyHeader(contentType = "sticky_market_controls") {
-                    val fin = LocalFinancialColors.current
-                    Surface(
-                        color = fin.blueSurfaceEnd.copy(alpha = 0.96f),
-                        tonalElevation = 2.dp,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(0.8.dp, fin.blueBorder.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = searchQuery,
-                                    onValueChange = onSearchChange,
-                                    placeholder = {
-                                        Text(
-                                            text = stringResource(R.string.search_symbol_hint),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(Icons.Outlined.Search, contentDescription = "جستجو", modifier = Modifier.size(18.dp))
-                                    },
-                                    trailingIcon = {
-                                        if (searchQuery.isNotEmpty()) {
-                                            IconButton(onClick = { onSearchChange("") }) {
-                                                Icon(Icons.Outlined.Close, contentDescription = "پاک کردن", modifier = Modifier.size(18.dp))
-                                            }
-                                        }
-                                    },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = fin.blueAccent,
-                                        unfocusedBorderColor = fin.blueBorder,
-                                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f),
-                                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.72f)
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("market_search_input")
+                        if (pinnedStocks.isNotEmpty()) {
+                            item(contentType = "pinned_watch") {
+                                PinnedQuickWatchlistBar(
+                                    pinnedStocks = pinnedStocks,
+                                    onUnpin = onTogglePin,
+                                    onOpenSymbol = onOpenSymbol
                                 )
-
-                                Box {
-                                    Row(
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(fin.orangeSurface)
-                                            .border(
-                                                1.dp,
-                                                if (activeSort != MarketSortOption.VALUE_DESC) fin.orangeAccent else fin.orangeBorder,
-                                                RoundedCornerShape(12.dp)
-                                            )
-                                            .clickable { sortMenuExpanded = true }
-                                            .padding(horizontal = 10.dp, vertical = 10.dp)
-                                            .testTag("market_sort_menu_button"),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Outlined.Sort,
-                                            contentDescription = "مرتب‌سازی",
-                                            tint = fin.orangeAccent,
-                                            modifier = Modifier.size(17.dp)
-                                        )
-                                        Icon(
-                                            imageVector = Icons.Outlined.ArrowDropDown,
-                                            contentDescription = null,
-                                            tint = fin.orangeAccent,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                    DropdownMenu(
-                                        expanded = sortMenuExpanded,
-                                        onDismissRequest = { sortMenuExpanded = false },
-                                        modifier = Modifier.testTag("market_sort_dropdown_menu")
-                                    ) {
-                                        MarketSortOption.entries.forEach { option ->
-                                            val selected = option == activeSort
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        text = option.titleFa,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                                        color = if (selected) fin.blueAccent else MaterialTheme.colorScheme.onSurface
-                                                    )
-                                                },
-                                                trailingIcon = if (selected) {
-                                                    {
-                                                        Icon(
-                                                            imageVector = Icons.Outlined.Check,
-                                                            contentDescription = null,
-                                                            tint = fin.blueAccent,
-                                                            modifier = Modifier.size(16.dp)
-                                                        )
-                                                    }
-                                                } else null,
-                                                onClick = {
-                                                    tableHeaderOverride = false
-                                                    onSortSelect(option)
-                                                    sortMenuExpanded = false
-                                                },
-                                                modifier = Modifier.testTag("sort_menu_${option.name.lowercase()}")
-                                            )
-                                        }
-                                    }
-                                }
                             }
+                        }
 
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(MarketFilter.entries) { filter ->
-                                    val selected = filter == activeFilter
-                                    val (selBg, selFg) = when (filter) {
-                                        MarketFilter.BUY_QUEUE, MarketFilter.SMART_MONEY, MarketFilter.CODE_TO_CODE ->
-                                            fin.tealSurface to fin.bullish
-                                        MarketFilter.OPTIONS, MarketFilter.PAYEH ->
-                                            fin.orangeSurface to fin.orangeAccent
-                                        MarketFilter.ETF, MarketFilter.COMMODITY_ENERGY ->
-                                            fin.yellowSurface to fin.yellowAccent
-                                        else -> fin.blueSurface to fin.blueAccent
-                                    }
-                                    FilterChip(
-                                        selected = selected,
-                                        onClick = { onFilterSelect(filter) },
-                                        label = {
-                                            Text(
-                                                filter.titleFa,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                            )
-                                        },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = selBg,
-                                            selectedLabelColor = selFg
-                                        ),
-                                        modifier = Modifier.testTag("filter_${filter.name.lowercase()}")
-                                    )
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        stickyHeader(contentType = "sticky_market_controls") {
+                            Surface(
+                                color = MaterialTheme.colorScheme.background.copy(alpha = 0.96f),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.weight(1f)
+                                Column(
+                                    modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    items(MarketSortOption.entries) { option ->
-                                        val selected = option == activeSort && !tableHeaderOverride
-                                        val (chipBg, chipTint) = when (option) {
-                                            MarketSortOption.GAINERS_DESC,
-                                            MarketSortOption.CLOSING_GAINERS_DESC,
-                                            MarketSortOption.SMART_MONEY_DESC,
-                                            MarketSortOption.BUYER_POWER_DESC -> fin.tealSurface to fin.bullish
-                                            MarketSortOption.LOSERS_ASC -> fin.orangeSurface to fin.orangeAccent
-                                            else -> fin.blueSurface to fin.blueAccent
-                                        }
-                                        FilterChip(
-                                            selected = selected,
-                                            onClick = {
-                                                tableHeaderOverride = false
-                                                onSortSelect(option)
-                                            },
-                                            label = {
+                                    // BourseView Search + Filter Sheet Button + Simple/Pro Toggle
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = searchQuery,
+                                            onValueChange = onSearchChange,
+                                            placeholder = {
                                                 Text(
-                                                    text = option.shortFa,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                                    text = stringResource(R.string.search_symbol_hint),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = chipBg,
-                                                selectedLabelColor = chipTint
+                                            leadingIcon = {
+                                                Icon(Icons.Outlined.Search, contentDescription = "جستجو", modifier = Modifier.size(18.dp))
+                                            },
+                                            trailingIcon = {
+                                                if (searchQuery.isNotEmpty()) {
+                                                    IconButton(onClick = { onSearchChange("") }) {
+                                                        Icon(Icons.Outlined.Close, contentDescription = "پاک کردن", modifier = Modifier.size(18.dp))
+                                                    }
+                                                }
+                                            },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(8.dp),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                                unfocusedBorderColor = fin.border,
+                                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
                                             ),
-                                            modifier = Modifier.testTag("sort_${option.name.lowercase()}")
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("market_search_input")
+                                        )
+
+                                        // Filter & Sort Sheet Trigger
+                                        Box(
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(
+                                                    if (activeFiltersCount > 0) MaterialTheme.colorScheme.primary
+                                                    else MaterialTheme.colorScheme.surfaceContainerLow
+                                                )
+                                                .border(
+                                                    1.dp,
+                                                    if (activeFiltersCount > 0) MaterialTheme.colorScheme.primary else fin.border,
+                                                    RoundedCornerShape(8.dp)
+                                                )
+                                                .clickable { activeSheet = MarketSheetType.FILTERS }
+                                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                                                .testTag("open_filters_sheet_button"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Tune,
+                                                    contentDescription = "فیلتر و مرتب‌سازی",
+                                                    tint = if (activeFiltersCount > 0) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                if (activeFiltersCount > 0) {
+                                                    Text(
+                                                        text = TseFormatter.toPersianDigits(activeFiltersCount.toString()),
+                                                        fontFamily = VazirmatnFamily,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color.White
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        // 1-Tap Simple / Pro Mode Button
+                                        Box(
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(
+                                                    if (simpleUiMode) fin.bullishContainer
+                                                    else MaterialTheme.colorScheme.surfaceContainerLow
+                                                )
+                                                .border(
+                                                    1.dp,
+                                                    if (simpleUiMode) fin.bullish.copy(alpha = 0.55f) else fin.border,
+                                                    RoundedCornerShape(8.dp)
+                                                )
+                                                .clickable { onToggleSimpleUiMode(!simpleUiMode) }
+                                                .padding(horizontal = 11.dp, vertical = 12.dp)
+                                                .testTag("simple_pro_mode_pill"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = if (simpleUiMode) "نمای ساده" else "حرفه‌ای",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (simpleUiMode) fin.bullish else MaterialTheme.colorScheme.primary,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+
+                                    // Signature BourseView Switcher: نمای بازار / نقشه بازار / جدول تابلو
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                            .border(1.dp, fin.border, RoundedCornerShape(8.dp))
+                                            .padding(3.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        MarketViewMode.entries.forEach { mode ->
+                                            val selected = mode == viewMode
+                                            val modeIcon = when (mode) {
+                                                MarketViewMode.CARDS -> Icons.Outlined.ViewAgenda
+                                                MarketViewMode.TREEMAP -> Icons.Outlined.GridView
+                                                MarketViewMode.TABLE -> Icons.Outlined.TableRows
+                                            }
+                                            Row(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(
+                                                        if (selected) fin.brandHeader
+                                                        else Color.Transparent
+                                                    )
+                                                    .clickable { viewMode = mode }
+                                                    .padding(vertical = 8.dp)
+                                                    .testTag("view_mode_${mode.name.lowercase()}"),
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = modeIcon,
+                                                    contentDescription = null,
+                                                    tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                                Spacer(Modifier.width(5.dp))
+                                                Text(
+                                                    text = mode.titleFa,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    val hasActiveFilter = searchQuery.isNotBlank() ||
+                                        activeFilter != MarketFilter.ALL ||
+                                        selectedSector != null ||
+                                        activeSort != MarketSortOption.VALUE_DESC ||
+                                        tableHeaderOverride
+                                    ActiveFilterResetBanner(
+                                        visible = hasActiveFilter,
+                                        summaryText = TseFormatter.toPersianDigits(
+                                            buildString {
+                                                append("نمایش ${displayedStocks.size} نماد")
+                                                if (activeFilter != MarketFilter.ALL) append(" • ${activeFilter.titleFa}")
+                                                if (selectedSector != null) append(" • صنعت $selectedSector")
+                                                if (activeSort != MarketSortOption.VALUE_DESC && !tableHeaderOverride) {
+                                                    append(" • ${activeSort.shortFa}")
+                                                }
+                                            }
+                                        ),
+                                        onReset = {
+                                            onSearchChange("")
+                                            onFilterSelect(MarketFilter.ALL)
+                                            onSectorSelect(null)
+                                            tableHeaderOverride = false
+                                            onSortSelect(MarketSortOption.VALUE_DESC)
+                                        }
+                                    )
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = TseFormatter.toPersianDigits(
+                                                "${displayedStocks.size} نماد از ${marketState.stocks.size}"
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = if (effectiveViewMode == MarketViewMode.TABLE && tableHeaderOverride) {
+                                                "مرتب‌سازی: ${sortColumn.titleFa}"
+                                            } else {
+                                                "مرتب‌سازی: ${activeSort.shortFa}"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = fin.blueAccent,
+                                            modifier = Modifier.clickable { activeSheet = MarketSheetType.FILTERS }
                                         )
                                     }
                                 }
                             }
+                        }
 
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(MarketViewMode.entries) { mode ->
-                                    val selected = mode == viewMode
-                                    val modeIcon = when (mode) {
-                                        MarketViewMode.CARDS -> Icons.Outlined.ViewAgenda
-                                        MarketViewMode.TREEMAP -> Icons.Outlined.GridView
-                                        MarketViewMode.TABLE -> Icons.Outlined.TableRows
-                                    }
-                                    val (modeBg, modeFg) = when (mode) {
-                                        MarketViewMode.CARDS -> fin.blueSurface to fin.blueAccent
-                                        MarketViewMode.TREEMAP -> fin.orangeSurface to fin.orangeAccent
-                                        MarketViewMode.TABLE -> fin.yellowSurface to fin.yellowAccent
-                                    }
-                                    FilterChip(
-                                        selected = selected,
-                                        onClick = { viewMode = mode },
-                                        leadingIcon = {
-                                            Icon(modeIcon, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        },
-                                        label = {
-                                            Text(
-                                                mode.titleFa,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                            )
-                                        },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = modeBg,
-                                            selectedLabelColor = modeFg,
-                                            selectedLeadingIconColor = modeFg
-                                        ),
-                                        modifier = Modifier.testTag("view_mode_${mode.name.lowercase()}")
+                        if (effectiveViewMode == MarketViewMode.TREEMAP) {
+                            item(contentType = "treemap_heatmap") {
+                                MarketTreemapHeatmapCard(
+                                    sectors = marketState.sectors,
+                                    stocks = displayedStocks,
+                                    selectedSector = selectedSector,
+                                    onSelectSector = onSectorSelect,
+                                    onOpenSymbol = onOpenSymbol
+                                )
+                            }
+                        }
+
+                        if (displayedStocks.isEmpty()) {
+                            item {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 32.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "نمادی با این فیلتر یافت نشد.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
-                            val hasActiveFilter = searchQuery.isNotBlank() ||
-                                activeFilter != MarketFilter.ALL ||
-                                selectedSector != null ||
-                                activeSort != MarketSortOption.VALUE_DESC ||
-                                tableHeaderOverride
-                            ActiveFilterResetBanner(
-                                visible = hasActiveFilter,
-                                summaryText = buildString {
-                                    append("نمایش ${displayedStocks.size} نماد")
-                                    if (activeFilter != MarketFilter.ALL) append(" • ${activeFilter.titleFa}")
-                                    if (selectedSector != null) append(" • صنعت $selectedSector")
-                                    if (activeSort != MarketSortOption.VALUE_DESC && !tableHeaderOverride) {
-                                        append(" • ترتیب: ${activeSort.shortFa}")
+                        } else if (effectiveViewMode == MarketViewMode.TABLE) {
+                            item(contentType = "grid_header") {
+                                MarketDataGridHeader(
+                                    sortColumn = sortColumn,
+                                    sortAscending = sortAscending,
+                                    onSelectSort = { col ->
+                                        tableHeaderOverride = true
+                                        if (sortColumn == col) {
+                                            sortAscending = !sortAscending
+                                        } else {
+                                            sortColumn = col
+                                            sortAscending = (col == MarketSortColumn.SYMBOL || col == MarketSortColumn.PE_RATIO)
+                                        }
                                     }
+                                )
+                            }
+                            items(
+                                items = displayedStocks,
+                                key = { it.insCode },
+                                contentType = { "grid_row" }
+                            ) { stock ->
+                                MarketDataGridRow(
+                                    stock = stock,
+                                    isWatchlisted = stock.insCode in watchlistCodes,
+                                    isPinned = stock.insCode in pinnedCodes,
+                                    onToggleWatchlist = { onToggleWatchlist(stock.insCode) },
+                                    onTogglePin = { onTogglePin(stock.insCode) },
+                                    onClick = { onOpenSymbol(stock) },
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                        placementSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        ),
+                                        fadeOutSpec = tween(durationMillis = 180)
+                                    )
+                                )
+                            }
+                        } else {
+                            responsiveCardGrid(
+                                itemsList = displayedStocks,
+                                columns = gridColumns,
+                                keySelector = { it.insCode },
+                                contentTypeTag = "ticker_card"
+                            ) { stock, cardMod ->
+                                StockTickerCard(
+                                    stock = stock,
+                                    isWatchlisted = stock.insCode in watchlistCodes,
+                                    onToggleWatchlist = { onToggleWatchlist(stock.insCode) },
+                                    onClick = { onOpenSymbol(stock) },
+                                    modifier = cardMod,
+                                    isPinned = stock.insCode in pinnedCodes,
+                                    onTogglePin = { onTogglePin(stock.insCode) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (activeSheet != null) {
+                BackHandler { activeSheet = null }
+                val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                ModalBottomSheet(
+                    onDismissRequest = { activeSheet = null },
+                    sheetState = sheetState,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)
+                ) {
+                    when (activeSheet) {
+                        MarketSheetType.FILTERS -> {
+                            FilterAndSortSheetContent(
+                                activeFilter = activeFilter,
+                                activeSort = activeSort,
+                                selectedSector = selectedSector,
+                                sectors = marketState.sectors,
+                                resultCount = displayedStocks.size,
+                                onFilterSelect = onFilterSelect,
+                                onSortSelect = { opt ->
+                                    tableHeaderOverride = false
+                                    onSortSelect(opt)
                                 },
-                                onReset = {
+                                onSectorSelect = onSectorSelect,
+                                onResetAll = {
                                     onSearchChange("")
                                     onFilterSelect(MarketFilter.ALL)
                                     onSectorSelect(null)
                                     tableHeaderOverride = false
                                     onSortSelect(MarketSortOption.VALUE_DESC)
-                                }
-                            )
-                            Text(
-                                text = "پایش بازار: ${displayedStocks.size} نماد (از کل ${marketState.stocks.size} نماد) • ترتیب: ${if (viewMode == MarketViewMode.TABLE && tableHeaderOverride) sortColumn.titleFa else activeSort.titleFa}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            HorizontalDivider(
-                                thickness = 0.8.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant
+                                },
+                                onDismiss = { activeSheet = null }
                             )
                         }
-                    }
-                }
-
-                if (viewMode == MarketViewMode.TREEMAP) {
-                    item(contentType = "treemap_heatmap") {
-                        MarketTreemapHeatmapCard(
-                            sectors = marketState.sectors,
-                            stocks = displayedStocks,
-                            selectedSector = selectedSector,
-                            onSelectSector = onSectorSelect,
-                            onOpenSymbol = onOpenSymbol
-                        )
-                    }
-                }
-
-                if (displayedStocks.isEmpty()) {
-                    item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 32.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "نمادی با این فیلتر یافت نشد.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                } else if (viewMode == MarketViewMode.TABLE) {
-                    item(contentType = "grid_header") {
-                        MarketDataGridHeader(
-                            sortColumn = sortColumn,
-                            sortAscending = sortAscending,
-                            onSelectSort = { col ->
-                                tableHeaderOverride = true
-                                if (sortColumn == col) {
-                                    sortAscending = !sortAscending
-                                } else {
-                                    sortColumn = col
-                                    sortAscending = (col == MarketSortColumn.SYMBOL || col == MarketSortColumn.PE_RATIO)
+                        MarketSheetType.SENTIMENT -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(
+                                    text = "تحلیل احساسات و رژیم بازار",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                marketState.marketRegime?.let { regime ->
+                                    MarketRegimeBannerCard(regime = regime)
                                 }
+                                MarketSentimentDashboardCard(
+                                    sentiment = sentimentSummary,
+                                    isRefreshing = isRefreshingSentiment || isRefreshing,
+                                    onRefreshSentiment = onRefreshSentiment,
+                                    onViewRisingSymbols = {
+                                        onFilterSelect(MarketFilter.ALL)
+                                        onSortSelect(MarketSortOption.GAINERS_DESC)
+                                        activeSheet = null
+                                        coroutineScope.launch { listState.animateScrollToItem(listStartIndex) }
+                                    },
+                                    onViewFallingSymbols = {
+                                        onFilterSelect(MarketFilter.ALL)
+                                        onSortSelect(MarketSortOption.LOSERS_ASC)
+                                        activeSheet = null
+                                        coroutineScope.launch { listState.animateScrollToItem(listStartIndex) }
+                                    },
+                                    onViewBuyQueues = {
+                                        onFilterSelect(MarketFilter.BUY_QUEUE)
+                                        activeSheet = null
+                                        coroutineScope.launch { listState.animateScrollToItem(listStartIndex) }
+                                    }
+                                )
+                                Spacer(Modifier.height(16.dp))
                             }
-                        )
+                        }
+                        MarketSheetType.MACRO -> {
+                            MacroMarketsSheetContent(
+                                tickers = marketState.macroTickers
+                            )
+                        }
+                        MarketSheetType.SECTORS -> {
+                            SectorsSheetContent(
+                                sectors = marketState.sectors,
+                                selectedSector = selectedSector,
+                                onSelectSector = { sec ->
+                                    onSectorSelect(if (selectedSector == sec) null else sec)
+                                    activeSheet = null
+                                    coroutineScope.launch { listState.animateScrollToItem(listStartIndex) }
+                                },
+                                onClearSector = {
+                                    onSectorSelect(null)
+                                    activeSheet = null
+                                }
+                            )
+                        }
+                        null -> Unit
                     }
-                    items(
-                        items = displayedStocks,
-                        key = { it.insCode },
-                        contentType = { "grid_row" }
-                    ) { stock ->
-                        MarketDataGridRow(
-                            stock = stock,
-                            isWatchlisted = stock.insCode in watchlistCodes,
-                            isPinned = stock.insCode in pinnedCodes,
-                            onToggleWatchlist = { onToggleWatchlist(stock.insCode) },
-                            onTogglePin = { onTogglePin(stock.insCode) },
-                            onClick = { onOpenSymbol(stock) }
-                        )
-                    }
-                } else {
-                    responsiveCardGrid(
-                        itemsList = displayedStocks,
-                        columns = gridColumns,
-                        keySelector = { it.insCode },
-                        contentTypeTag = "ticker_card"
-                    ) { stock, cardMod ->
-                        StockTickerCard(
-                            stock = stock,
-                            isWatchlisted = stock.insCode in watchlistCodes,
-                            onToggleWatchlist = { onToggleWatchlist(stock.insCode) },
-                            onClick = { onOpenSymbol(stock) },
-                            modifier = cardMod,
-                            isPinned = stock.insCode in pinnedCodes,
-                            onTogglePin = { onTogglePin(stock.insCode) }
-                        )
-                    }
-                }
-            }
                 }
             }
         }
@@ -700,168 +711,180 @@ private fun MarketHeroOverviewCard(
     val totalCount = overview.advancersCount + overview.declinersCount
     val breadthRatio = if (totalCount > 0) overview.advancersCount.toFloat() / totalCount.toFloat() else 0.5f
 
-    val heroBorderBrush = Brush.linearGradient(
-        colors = listOf(
-            Color(0xFF38BDF8),
-            Color(0xFFFACC15),
-            Color(0xFFFB923C)
-        )
-    )
-
-    Box(
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shadowElevation = 0.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .border(1.4.dp, heroBorderBrush, RoundedCornerShape(20.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.img_market_hero),
-            contentDescription = "نمای کلی بازار بورس",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .matchParentSize()
-        )
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            Color(0xDE134688),
-                            Color(0xDE3D1D72),
-                            Color(0xDA0E4D56)
-                        )
-                    )
-                )
-        )
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "نبض لحظه‌ای بورس ایران",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = overview.marketStateTitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFFDE047),
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                IconButton(
-                    onClick = onRefresh,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color(0x5538BDF8))
-                        .testTag("refresh_market_button")
-                ) {
-                    if (isRefreshing) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color(0xFF38BDF8), strokeWidth = 2.dp)
-                    } else {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "بروزرسانی بازار", tint = Color.White)
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                IndexTile(
-                    title = "شاخص کل",
-                    value = if (overview.totalIndex > 0.0) TseFormatter.price(overview.totalIndex) else "--",
-                    changePct = if (overview.totalIndex > 0.0) TseFormatter.percent(overview.totalIndexChangePct) else "--",
-                    isUp = totalUp,
-                    accentColor = Color(0xFF38BDF8),
-                    modifier = Modifier.weight(1f)
-                )
-                IndexTile(
-                    title = "شاخص هم‌وزن",
-                    value = if (overview.equalWeightedIndex > 0.0) TseFormatter.price(overview.equalWeightedIndex) else "--",
-                    changePct = if (overview.equalWeightedIndex > 0.0) TseFormatter.percent(overview.equalWeightedChangePct) else "--",
-                    isUp = eqUp,
-                    accentColor = Color(0xFFFB923C),
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "مثبت: ${overview.advancersCount} نماد",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = fin.bullish,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Start,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "ارزش کل: ${TseFormatter.marketValueCompact(overview.totalValueRial)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFCBD5E1),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1.25f)
-                )
-                Text(
-                    text = "منفی: ${overview.declinersCount} نماد",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = fin.bearish,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            LinearProgressIndicator(
-                progress = { breadthRatio },
-                color = fin.bullish,
-                trackColor = fin.bearish.copy(alpha = 0.7f),
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Signature Mofid / BourseView Navy & Teal header accent strip
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(99.dp))
+                    .height(3.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                fin.brandHeader,
+                                MaterialTheme.colorScheme.primary,
+                                fin.mintAccent
+                            )
+                        )
+                    )
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "پول حقیقی سهام: ${TseFormatter.rialToTomansCompact(equityNetFlowRial)}",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (equityNetFlowRial >= 0) fin.bullish else fin.bearish,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (fixedIncomeNetFlowRial != 0L) {
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "صندوق‌های درآمد ثابت: ${TseFormatter.rialToTomansCompact(fixedIncomeNetFlowRial)} • کل بازار: ${TseFormatter.rialToTomansCompact(overview.netMarketIndividualFlowRial)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFCBD5E1),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "نمای کلی بازار و شاخص‌ها",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = overview.marketStateTitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(
+                        onClick = onRefresh,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(fin.brandHeader)
+                            .testTag("refresh_market_button")
+                    ) {
+                        if (isRefreshing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = "بروزرسانی بازار",
+                                tint = Color.White,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    IndexTile(
+                        title = "شاخص کل",
+                        value = if (overview.totalIndex > 0.0) TseFormatter.price(overview.totalIndex) else "--",
+                        changePct = if (overview.totalIndex > 0.0) TseFormatter.percent(overview.totalIndexChangePct) else "--",
+                        isUp = totalUp,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IndexTile(
+                        title = "شاخص هم‌وزن",
+                        value = if (overview.equalWeightedIndex > 0.0) TseFormatter.price(overview.equalWeightedIndex) else "--",
+                        changePct = if (overview.equalWeightedIndex > 0.0) TseFormatter.percent(overview.equalWeightedChangePct) else "--",
+                        isUp = eqUp,
+                        accentColor = fin.mintAccent,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = TseFormatter.toPersianDigits("مثبت: ${overview.advancersCount}"),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = fin.bullish,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Start,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "ارزش: ${TseFormatter.marketValueCompact(overview.totalValueRial)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1.3f)
+                    )
+                    Text(
+                        text = TseFormatter.toPersianDigits("منفی: ${overview.declinersCount}"),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = fin.bearish,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { breadthRatio },
+                    color = fin.bullish,
+                    trackColor = fin.bearish.copy(alpha = 0.35f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(6.dp))
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "پول حقیقی سهام: ${TseFormatter.rialToTomansCompact(equityNetFlowRial)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (equityNetFlowRial >= 0) fin.bullish else fin.bearish,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (fixedIncomeNetFlowRial != 0L) {
+                        Text(
+                            text = "درآمد ثابت: ${TseFormatter.rialToTomansCompact(fixedIncomeNetFlowRial)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
     }
@@ -877,289 +900,623 @@ private fun IndexTile(
     modifier: Modifier = Modifier
 ) {
     val fin = LocalFinancialColors.current
-    val accent = if (isUp) fin.bullish else fin.bearish
+    val badgeBg = if (isUp) fin.bullish else fin.bearish
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        accentColor.copy(alpha = 0.36f),
-                        Color(0xB80E2244)
-                    )
-                )
-            )
-            .border(1.dp, accentColor.copy(alpha = 0.8f), RoundedCornerShape(14.dp))
-            .padding(10.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, fin.border, RoundedCornerShape(10.dp))
+            .padding(11.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(12.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(accentColor)
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Box(
                 modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(accentColor)
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFFCBD5E1),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(badgeBg)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                AnimatedPercentText(
+                    changePct = if (isUp) 1.0 else -1.0,
+                    formattedText = changePct,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
-        Spacer(modifier = Modifier.height(3.dp))
         AnimatedContent(
             targetState = value,
             transitionSpec = {
-                fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(140))
+                (slideInVertically(tween(220, easing = FastOutSlowInEasing)) { h -> -h / 2 } +
+                    fadeIn(animationSpec = tween(200))).togetherWith(
+                    slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { h -> h / 2 } +
+                        fadeOut(animationSpec = tween(140))
+                )
             },
             label = "index_tile_value"
         ) { targetVal ->
             Text(
                 text = targetVal,
-                fontFamily = JetBrainsMonoFamily,
+                fontFamily = VazirmatnFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp,
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Text(
-            text = changePct,
-            fontFamily = JetBrainsMonoFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 12.sp,
-            color = accent,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
 @Composable
-private fun SectorRotationSection(
+private fun BentoPulseGrid(
+    offerings: List<IpoOfferingItem>,
+    sentiment: MarketSentimentSummary,
+    macroTickers: List<MacroTicker>,
     sectors: List<SectorRotationStat>,
     selectedSector: String?,
-    onSelectSector: (String?) -> Unit
+    simpleUiMode: Boolean,
+    onOpenIpoRadar: () -> Unit,
+    onOpenSentiment: () -> Unit,
+    onOpenMacro: () -> Unit,
+    onOpenSectors: () -> Unit
 ) {
     val fin = LocalFinancialColors.current
+    val todayIpoCount = offerings.count { it.status == IpoStatus.TODAY }
+    val leadIpo = offerings.firstOrNull()
+    val ipoAccent = if (todayIpoCount > 0) fin.bullish else fin.indigoAccent
+
+    val sentimentAccent = when {
+        sentiment.sentimentScore >= 58 -> fin.bullish
+        sentiment.sentimentScore <= 42 -> fin.bearish
+        else -> fin.warning
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Bento Tile 1: IPO Radar
+            BentoWidgetTile(
+                title = "عرضه اولیه",
+                headline = if (todayIpoCount > 0 && leadIpo != null) {
+                    "امروز: ${leadIpo.symbol}"
+                } else if (offerings.isNotEmpty()) {
+                    "${TseFormatter.toPersianDigits(offerings.size.toString())} عرضه پیش‌رو"
+                } else {
+                    "تقویم عرضه‌ها"
+                },
+                subtitle = leadIpo?.offeringDateLabel?.let { TseFormatter.toPersianDigits(it) } ?: "بررسی عرضه‌های کدال",
+                icon = Icons.Outlined.AutoAwesome,
+                accentColor = ipoAccent,
+                showPulse = todayIpoCount > 0,
+                onClick = onOpenIpoRadar,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("home_ipo_shortcut_banner")
+            )
+
+            // Bento Tile 2: Sentiment & Market Regime
+            BentoWidgetTile(
+                title = "احساسات و رژیم",
+                headline = "${TseFormatter.toPersianDigits(sentiment.sentimentScore.toString())}/۱۰۰ • ${sentiment.sentimentLabelFa}",
+                subtitle = TseFormatter.toPersianDigits("مثبت ${sentiment.risingCount} | منفی ${sentiment.fallingCount}"),
+                icon = Icons.Outlined.Insights,
+                accentColor = sentimentAccent,
+                showPulse = false,
+                onClick = onOpenSentiment,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("bento_sentiment_tile")
+            )
+        }
+
+        if (!simpleUiMode && (macroTickers.isNotEmpty() || sectors.isNotEmpty())) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (macroTickers.isNotEmpty()) {
+                    val leadMacro = macroTickers.first()
+                    val macroColor = if (leadMacro.changePct >= 0) fin.bullish else fin.bearish
+                    BentoWidgetTile(
+                        title = "طلا، سکه و ارز",
+                        headline = "${leadMacro.titleFa}: ${TseFormatter.percent(leadMacro.changePct)}",
+                        subtitle = TseFormatter.toPersianDigits("${leadMacro.priceFormatted} ${leadMacro.unitFa}"),
+                        icon = Icons.Outlined.CurrencyExchange,
+                        accentColor = macroColor,
+                        showPulse = false,
+                        onClick = onOpenMacro,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("bento_macro_tile")
+                    )
+                }
+
+                if (sectors.isNotEmpty()) {
+                    val topSector = sectors.first()
+                    val sectorColor = if (selectedSector != null || topSector.avgChangePct >= 0) fin.blueAccent else fin.bearish
+                    BentoWidgetTile(
+                        title = "صنایع پیشرو",
+                        headline = selectedSector ?: topSector.sectorName,
+                        subtitle = if (selectedSector != null) {
+                            "فیلتر فعال • تغییر یا حذف"
+                        } else {
+                            "${TseFormatter.percent(topSector.avgChangePct)} • ${TseFormatter.toPersianDigits(sectors.size.toString())} صنعت"
+                        },
+                        icon = Icons.Outlined.PieChart,
+                        accentColor = sectorColor,
+                        showPulse = false,
+                        onClick = onOpenSectors,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("bento_sectors_tile")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BentoWidgetTile(
+    title: String,
+    headline: String,
+    subtitle: String,
+    icon: ImageVector,
+    accentColor: Color,
+    showPulse: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val fin = LocalFinancialColors.current
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(10.dp))
+            .pressBounceClickable(onClick = onClick)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.5.dp)
+                    .background(accentColor)
+            )
+            Column(
+                modifier = Modifier.padding(11.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(25.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(accentColor.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (showPulse) {
+                        PulsingLiveDot(color = accentColor, active = true, size = 7.dp)
+                    }
+                }
+                Text(
+                    text = headline,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = accentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FilterAndSortSheetContent(
+    activeFilter: MarketFilter,
+    activeSort: MarketSortOption,
+    selectedSector: String?,
+    sectors: List<SectorRotationStat>,
+    resultCount: Int,
+    onFilterSelect: (MarketFilter) -> Unit,
+    onSortSelect: (MarketSortOption) -> Unit,
+    onSectorSelect: (String?) -> Unit,
+    onResetAll: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val fin = LocalFinancialColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Outlined.FilterList, contentDescription = null, tint = fin.blueAccent)
+                Text(
+                    text = "فیلتر و مرتب‌سازی نمادها",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Text(
+                text = "${TseFormatter.toPersianDigits(resultCount.toString())} نماد",
+                style = MaterialTheme.typography.labelMedium,
+                color = fin.blueAccent,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Text(
+            text = "دسته‌بندی بازار و پول هوشمند",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            MarketFilter.entries.forEach { filter ->
+                val selected = filter == activeFilter
+                FilterChip(
+                    selected = selected,
+                    onClick = { onFilterSelect(filter) },
+                    shape = RoundedCornerShape(8.dp),
+                    label = {
+                        Text(
+                            text = filter.titleFa,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                        selectedLabelColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("filter_${filter.name.lowercase()}")
+                )
+            }
+        }
+
+        HorizontalDivider(color = fin.border.copy(alpha = 0.6f))
+
+        Text(
+            text = "مرتب‌سازی بر اساس",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            MarketSortOption.entries.forEach { option ->
+                val selected = option == activeSort
+                FilterChip(
+                    selected = selected,
+                    onClick = { onSortSelect(option) },
+                    shape = RoundedCornerShape(8.dp),
+                    label = {
+                        Text(
+                            text = option.titleFa,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                        selectedLabelColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("sort_${option.name.lowercase()}")
+                )
+            }
+        }
+
+        if (sectors.isNotEmpty()) {
+            HorizontalDivider(color = fin.border.copy(alpha = 0.6f))
+            Text(
+                text = "فیلتر صنعت برتر",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                sectors.take(10).forEach { sec ->
+                    val selected = selectedSector == sec.sectorName
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSectorSelect(if (selected) null else sec.sectorName) },
+                        shape = RoundedCornerShape(8.dp),
+                        label = {
+                            Text(
+                                text = sec.sectorName,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = Color.White
+                        )
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp, bottom = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedButton(
+                onClick = onResetAll,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+            ) {
+                Text("پاک کردن فیلترها")
+            }
+            Button(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+            ) {
+                Text("نمایش نتایج")
+            }
+        }
+    }
+}
+
+@Composable
+private fun MacroMarketsSheetContent(tickers: List<MacroTicker>) {
+    val fin = LocalFinancialColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "نرخ لحظه‌ای طلا، سکه، ارز و کامودیتی‌ها",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+        tickers.forEach { ticker ->
+            val isUp = ticker.changePct >= 0
+            val changeAccent = if (isUp) fin.bullish else fin.bearish
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, fin.border, RoundedCornerShape(10.dp))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = ticker.titleFa,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = ticker.sourceLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = TseFormatter.toPersianDigits("${ticker.priceFormatted} ${ticker.unitFa}"),
+                            fontFamily = VazirmatnFamily,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isUp) fin.bullishContainer else fin.bearishContainer)
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = TseFormatter.percent(ticker.changePct),
+                                fontFamily = VazirmatnFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = changeAccent
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun SectorsSheetContent(
+    sectors: List<SectorRotationStat>,
+    selectedSector: String?,
+    onSelectSector: (String) -> Unit,
+    onClearSector: () -> Unit
+) {
+    val fin = LocalFinancialColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "نقشه حرارتی و جریان صنایع",
+                text = "جریان پول و بازدهی صنایع",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                fontWeight = FontWeight.Bold
             )
             if (selectedSector != null) {
                 Text(
                     text = "حذف فیلتر صنعت",
                     style = MaterialTheme.typography.labelMedium,
-                    color = fin.cyanAccent,
-                    maxLines = 1,
-                    softWrap = false,
+                    color = fin.blueAccent,
+                    fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(fin.cyanAccent.copy(alpha = 0.12f))
-                        .clickable { onSelectSector(null) }
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .background(fin.blueSurface)
+                        .clickable(onClick = onClearSector)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
                 )
             }
         }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(sectors.take(10), key = { it.sectorName }) { sector ->
-                val isSelected = selectedSector == sector.sectorName
-                val isInflow = sector.netSmartMoneyRial >= 0L
-                val accent = if (isInflow) fin.bullish else fin.bearish
-                val (tileSurface, tileSurfaceEnd, tileBorder, rankAccent) = when {
-                    isInflow && sector.rank <= 3 -> listOf(fin.tealSurface, fin.tealSurfaceEnd, fin.tealBorder, fin.mintAccent)
-                    isInflow -> listOf(fin.blueSurface, fin.blueSurfaceEnd, fin.blueBorder, fin.blueAccent)
-                    sector.avgChangePct < -1.0 -> listOf(fin.orangeSurface, fin.orangeSurfaceEnd, fin.orangeBorder, fin.orangeAccent)
-                    else -> listOf(fin.yellowSurface, fin.yellowSurfaceEnd, fin.yellowBorder, fin.yellowAccent)
-                }
-                val sTop = tileSurface as Color
-                val sEnd = tileSurfaceEnd as Color
-                val sBorder = tileBorder as Color
-                val sRank = rankAccent as Color
-                val netMT = sector.netSmartMoneyRial / 10_000_000.0
-                Column(
+
+        sectors.take(15).forEach { sector ->
+            val isSelected = selectedSector == sector.sectorName
+            val isInflow = sector.netSmartMoneyRial >= 0L
+            val accent = if (isInflow) fin.bullish else fin.bearish
+            val netMT = sector.netSmartMoneyRial / 10_000_000.0
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (isSelected) fin.blueSurface else MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelected) fin.blueAccent else fin.border,
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    .clickable { onSelectSector(sector.sectorName) }
+            ) {
+                Row(
                     modifier = Modifier
-                        .width(150.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(sTop, sEnd)
-                            )
-                        )
-                        .border(
-                            width = if (isSelected) 1.8.dp else 1.1.dp,
-                            color = if (isSelected) sRank else sBorder,
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                        .pressBounceClickable { onSelectSector(if (isSelected) null else sector.sectorName) }
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.72f))
-                                .padding(horizontal = 5.dp, vertical = 1.dp)
-                        ) {
-                            Text(
-                                text = "#${sector.rank}",
-                                fontFamily = JetBrainsMonoFamily,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = sRank
-                            )
-                        }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = TseFormatter.toPersianDigits("#${sector.rank}  ${sector.sectorName}"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = TseFormatter.toPersianDigits("${sector.bullishCount}/${sector.symbolCount} مثبت • قدرت ${TseFormatter.decimal(sector.avgBuyerPower, 1)}"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = TseFormatter.percent(sector.avgChangePct),
-                            fontFamily = JetBrainsMonoFamily,
-                            fontSize = 11.sp,
+                            fontFamily = VazirmatnFamily,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (sector.avgChangePct >= 0) fin.bullish else fin.bearish
                         )
+                        Text(
+                            text = TseFormatter.toPersianDigits("پول: ${SignalAndRadarEngine.formatTomansShort(netMT)}"),
+                            fontFamily = VazirmatnFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accent
+                        )
                     }
-                    Text(
-                        text = sector.sectorName,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "پول: ${SignalAndRadarEngine.formatTomansShort(netMT)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontSize = 11.sp,
-                        color = accent,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${sector.bullishCount}/${sector.symbolCount} مثبت • قدرت ${TseFormatter.decimal(sector.avgBuyerPower, 1)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
         }
+        Spacer(Modifier.height(16.dp))
     }
 }
-
-@Composable
-private fun MacroMarketsStrip(tickers: List<MacroTicker>) {
-    val fin = LocalFinancialColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = "نوار رصد بازارهای موازی و کامودیتی‌ها",
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(tickers, key = { it.id }) { ticker ->
-                val isUp = ticker.changePct >= 0
-                val changeAccent = if (isUp) fin.bullish else fin.bearish
-                val (catAccent, cardSurface, cardSurfaceEnd, cardBorder) = when {
-                    ticker.id.contains("geram", ignoreCase = true) ||
-                        ticker.id.contains("ons", ignoreCase = true) ||
-                        ticker.id.contains("gold", ignoreCase = true) ||
-                        ticker.id.contains("sekke", ignoreCase = true) ->
-                        listOf(fin.yellowAccent, fin.yellowSurface, fin.yellowSurfaceEnd, fin.yellowBorder)
-                    ticker.id.contains("dollar", ignoreCase = true) ||
-                        ticker.id.contains("usdt", ignoreCase = true) ->
-                        listOf(fin.blueAccent, fin.blueSurface, fin.blueSurfaceEnd, fin.blueBorder)
-                    ticker.id.contains("oil", ignoreCase = true) ||
-                        ticker.id.contains("brent", ignoreCase = true) ->
-                        listOf(fin.orangeAccent, fin.orangeSurface, fin.orangeSurfaceEnd, fin.orangeBorder)
-                    else -> listOf(fin.mintAccent, fin.tealSurface, fin.tealSurfaceEnd, fin.tealBorder)
-                }
-                val mAccent = catAccent as Color
-                val mStart = cardSurface as Color
-                val mEnd = cardSurfaceEnd as Color
-                val mBorder = cardBorder as Color
-                Column(
-                    modifier = Modifier
-                        .width(142.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(mStart, mEnd)
-                            )
-                        )
-                        .border(1.1.dp, mBorder, RoundedCornerShape(13.dp))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = ticker.titleFa,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = TseFormatter.percent(ticker.changePct),
-                            fontFamily = JetBrainsMonoFamily,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = changeAccent,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                    Text(
-                        text = "${ticker.priceFormatted} ${ticker.unitFa}",
-                        fontFamily = JetBrainsMonoFamily,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = mAccent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = ticker.sourceLabel,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontSize = 9.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-    }
-}
-

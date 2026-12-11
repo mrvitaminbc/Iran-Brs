@@ -66,8 +66,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.BoardSentimentBreakdown
 import com.example.model.MarketSentimentSummary
-import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
+import com.example.ui.theme.VazirmatnFamily
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -92,14 +92,6 @@ fun MarketSentimentDashboardCard(
         else -> fin.warning
     }
 
-    val borderBrush = Brush.linearGradient(
-        colors = listOf(
-            sentimentAccent.copy(alpha = 0.55f),
-            fin.cyanAccent.copy(alpha = 0.30f),
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-        )
-    )
-
     val totalCount = sentiment.totalSymbolsCount.coerceAtLeast(
         sentiment.risingCount + sentiment.fallingCount + sentiment.unchangedCount
     ).coerceAtLeast(1)
@@ -121,28 +113,24 @@ fun MarketSentimentDashboardCard(
     )
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = fin.blueSurface,
-        tonalElevation = 1.dp,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.blueBorder, RoundedCornerShape(20.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
             .testTag("market_sentiment_card")
     ) {
-        Column(
+        Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
             modifier = Modifier
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            fin.blueSurface,
-                            fin.blueSurfaceEnd
-                        )
-                    )
-                )
-                .padding(14.dp),
+                .fillMaxWidth()
+                .height(3.dp)
+                .background(fin.brandHeader)
+        )
+        Column(
+            modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header + Live API timestamp + dedicated sentiment refresh trigger
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -151,7 +139,7 @@ fun MarketSentimentDashboardCard(
                 Box(
                     modifier = Modifier
                         .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(sentimentAccent.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -165,20 +153,22 @@ fun MarketSentimentDashboardCard(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "احساسات و عرض بازار (Market Sentiment)",
+                        text = "احساسات و عرض بازار",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val statusSubtitle = buildString {
-                        append(if (sentiment.isFallbackSnapshot) "آخرین نشست معاملاتی" else "دریافت زنده از API بورس")
-                        if (sentiment.sourceTimestampLabel.isNotBlank()) {
-                            append(" • ")
-                            append(sentiment.sourceTimestampLabel)
+                    val statusSubtitle = TseFormatter.toPersianDigits(
+                        buildString {
+                            append(if (sentiment.isFallbackSnapshot) "آخرین نشست معاملاتی" else "دریافت زنده از API بورس")
+                            if (sentiment.sourceTimestampLabel.isNotBlank()) {
+                                append(" • ")
+                                append(sentiment.sourceTimestampLabel)
+                            }
                         }
-                    }
+                    )
                     Text(
                         text = statusSubtitle,
                         style = MaterialTheme.typography.labelSmall,
@@ -192,34 +182,34 @@ fun MarketSentimentDashboardCard(
                     onClick = onRefreshSentiment,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .background(fin.cyanAccent.copy(alpha = 0.12f))
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(fin.blueSurface)
                         .testTag("sentiment_refresh_button")
                 ) {
                     if (isRefreshing) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
-                            color = fin.cyanAccent,
+                            color = fin.blueAccent,
                             strokeWidth = 2.dp
                         )
                     } else {
                         Icon(
                             imageVector = Icons.Outlined.Refresh,
                             contentDescription = "بروزرسانی احساسات بازار",
-                            tint = fin.cyanAccent,
+                            tint = fin.blueAccent,
                             modifier = Modifier.size(19.dp)
                         )
                     }
                 }
             }
 
-            // Gauge + Overall Verdict Summary
+            // Gauge + Verdict
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
-                    .border(0.8.dp, fin.blueBorder.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .border(1.dp, fin.border, RoundedCornerShape(10.dp))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -239,9 +229,9 @@ fun MarketSentimentDashboardCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(sentimentAccent.copy(alpha = 0.16f))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(sentimentAccent.copy(alpha = 0.15f))
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = sentiment.sentimentLabelFa,
@@ -260,7 +250,7 @@ fun MarketSentimentDashboardCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "پایش ${sentiment.totalSymbolsCount} نماد • ${sentiment.tradedSymbolsCount} نماد معامله‌شده",
+                        text = TseFormatter.toPersianDigits("پایش ${sentiment.totalSymbolsCount} نماد • ${sentiment.tradedSymbolsCount} معامله‌شده"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -269,7 +259,7 @@ fun MarketSentimentDashboardCard(
                 }
             }
 
-            // 3 Equal-Width Rising / Unchanged / Falling KPI Cards
+            // 3 Equal-Width Tiles
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -313,13 +303,13 @@ fun MarketSentimentDashboardCard(
                 )
             }
 
-            // Proportional 3-Segment Breadth Bar
+            // Proportional Breadth Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(9.dp)
+                    .height(8.dp)
                     .clip(RoundedCornerShape(99.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 horizontalArrangement = Arrangement.spacedBy(1.5.dp)
             ) {
                 if (risingFrac > 0.005f) {
@@ -348,7 +338,7 @@ fun MarketSentimentDashboardCard(
                 }
             }
 
-            // Value Flow & Queue Summary Chips (with equity vs fixed-income ETF separation)
+            // Flow & Queue Summary Pills
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -361,7 +351,7 @@ fun MarketSentimentDashboardCard(
                 if (sentiment.fixedIncomeNetFlowRial != 0L) {
                     SentimentMetricPill(
                         text = "درآمد ثابت: ${TseFormatter.rialToTomansCompact(sentiment.fixedIncomeNetFlowRial)}",
-                        accentColor = if (sentiment.fixedIncomeNetFlowRial >= 0L) fin.blueAccent else fin.orangeAccent
+                        accentColor = if (sentiment.fixedIncomeNetFlowRial >= 0L) fin.blueAccent else fin.roseAccent
                     )
                 }
                 if (sentiment.goldCommodityNetFlowRial != 0L) {
@@ -379,16 +369,15 @@ fun MarketSentimentDashboardCard(
                     accentColor = fin.bearish
                 )
                 SentimentMetricPill(
-                    text = "صف خرید ${sentiment.buyQueueCount} | فروش ${sentiment.sellQueueCount}",
-                    accentColor = fin.orangeAccent,
+                    text = TseFormatter.toPersianDigits("صف خرید ${sentiment.buyQueueCount} | فروش ${sentiment.sellQueueCount}"),
+                    accentColor = fin.indigoAccent,
                     onClick = onViewBuyQueues,
                     modifier = Modifier.testTag("sentiment_queue_chip")
                 )
             }
 
-            // Expandable Per-Board Breakdown
             if (sentiment.boardBreakdowns.isNotEmpty()) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                HorizontalDivider(color = fin.border.copy(alpha = 0.55f))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -401,7 +390,7 @@ fun MarketSentimentDashboardCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "تفکیک صعود و نزول در تالارهای بورس (${sentiment.boardBreakdowns.size})",
+                        text = "تفکیک صعود و نزول در تالارهای بورس (${TseFormatter.toPersianDigits(sentiment.boardBreakdowns.size.toString())})",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -432,6 +421,7 @@ fun MarketSentimentDashboardCard(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -510,8 +500,8 @@ private fun SentimentGaugeDial(
             modifier = Modifier.padding(bottom = 2.dp)
         ) {
             Text(
-                text = "${animatedScore.toInt()}",
-                fontFamily = JetBrainsMonoFamily,
+                text = TseFormatter.toPersianDigits(animatedScore.toInt().toString()),
+                fontFamily = VazirmatnFamily,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = accentColor,
@@ -539,6 +529,7 @@ private fun SentimentDirectionTile(
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
+    val fin = LocalFinancialColors.current
     val clickableMod = if (onClick != null) {
         Modifier.clickable(onClick = onClick)
     } else {
@@ -548,9 +539,9 @@ private fun SentimentDirectionTile(
     Column(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(13.dp))
-            .background(accentColor.copy(alpha = 0.09f))
-            .border(1.dp, accentColor.copy(alpha = 0.28f), RoundedCornerShape(13.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, fin.border, RoundedCornerShape(10.dp))
             .then(clickableMod)
             .padding(horizontal = 8.dp, vertical = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -575,8 +566,8 @@ private fun SentimentDirectionTile(
             )
         }
         Text(
-            text = "$count",
-            fontFamily = JetBrainsMonoFamily,
+            text = TseFormatter.toPersianDigits(count.toString()),
+            fontFamily = VazirmatnFamily,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             color = accentColor,
@@ -601,20 +592,19 @@ private fun SentimentMetricPill(
     onClick: (() -> Unit)? = null
 ) {
     val base = modifier
-        .clip(RoundedCornerShape(9.dp))
-        .background(accentColor.copy(alpha = 0.11f))
-        .border(0.8.dp, accentColor.copy(alpha = 0.30f), RoundedCornerShape(9.dp))
+        .clip(RoundedCornerShape(6.dp))
+        .background(accentColor.copy(alpha = 0.12f))
     val finalMod = if (onClick != null) {
         base.clickable(onClick = onClick)
     } else {
         base
     }
     Box(
-        modifier = finalMod.padding(horizontal = 8.dp, vertical = 4.dp)
+        modifier = finalMod.padding(horizontal = 9.dp, vertical = 4.dp)
     ) {
         Text(
             text = text,
-            fontFamily = JetBrainsMonoFamily,
+            fontFamily = VazirmatnFamily,
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
             color = accentColor,
@@ -630,6 +620,7 @@ private fun BoardBreakdownRow(
     bullishColor: Color,
     bearishColor: Color
 ) {
+    val fin = LocalFinancialColors.current
     val active = (item.risingCount + item.fallingCount).coerceAtLeast(1)
     val bullWeight = (item.risingCount.toFloat() / active.toFloat()).coerceIn(0.02f, 0.98f)
     val bearWeight = (1f - bullWeight).coerceAtLeast(0.02f)
@@ -637,9 +628,9 @@ private fun BoardBreakdownRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
-            .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, fin.border, RoundedCornerShape(8.dp))
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
@@ -649,7 +640,7 @@ private fun BoardBreakdownRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "${item.board.titleFa} (${item.totalCount})",
+                text = "${item.board.titleFa} (${TseFormatter.toPersianDigits(item.totalCount.toString())})",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -659,8 +650,8 @@ private fun BoardBreakdownRow(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "↑ ${item.risingCount}  |  • ${item.unchangedCount}  |  ↓ ${item.fallingCount}",
-                fontFamily = JetBrainsMonoFamily,
+                text = TseFormatter.toPersianDigits("↑ ${item.risingCount}  |  • ${item.unchangedCount}  |  ↓ ${item.fallingCount}"),
+                fontFamily = VazirmatnFamily,
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.End,
@@ -673,7 +664,7 @@ private fun BoardBreakdownRow(
                 .fillMaxWidth()
                 .height(5.dp)
                 .clip(RoundedCornerShape(99.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
         ) {
             Box(
                 modifier = Modifier

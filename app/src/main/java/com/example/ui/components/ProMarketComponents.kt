@@ -8,11 +8,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -26,11 +24,9 @@ import androidx.compose.material.icons.automirrored.outlined.TrendingDown
 import androidx.compose.material.icons.automirrored.outlined.TrendingFlat
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -48,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -61,8 +56,8 @@ import com.example.model.MarketRegimeAssessment
 import com.example.model.MarketRegimeKind
 import com.example.model.SectorRotationStat
 import com.example.model.StockSnapshot
-import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
+import com.example.ui.theme.VazirmatnFamily
 import kotlin.math.abs
 
 enum class MarketSortColumn(val titleFa: String) {
@@ -100,40 +95,27 @@ fun MarketRegimeBannerCard(
     modifier: Modifier = Modifier
 ) {
     val fin = LocalFinancialColors.current
-    val (accent, cardBg, cardBgEnd, cardBorder) = when (regime.kind) {
-        MarketRegimeKind.STRONG_BULLISH -> listOf(fin.bullish, fin.tealSurface, fin.tealSurfaceEnd, fin.tealBorder)
-        MarketRegimeKind.MODERATE_BULLISH -> listOf(fin.blueAccent, fin.blueSurface, fin.blueSurfaceEnd, fin.blueBorder)
-        MarketRegimeKind.RANGE_CHOPPY -> listOf(fin.yellowAccent, fin.yellowSurface, fin.yellowSurfaceEnd, fin.yellowBorder)
-        MarketRegimeKind.BEARISH_PRESSURE -> listOf(fin.orangeAccent, fin.orangeSurface, fin.orangeSurfaceEnd, fin.orangeBorder)
+    val regimeAccent = when (regime.kind) {
+        MarketRegimeKind.STRONG_BULLISH -> fin.bullish
+        MarketRegimeKind.MODERATE_BULLISH -> fin.blueAccent
+        MarketRegimeKind.RANGE_CHOPPY -> fin.yellowAccent
+        MarketRegimeKind.BEARISH_PRESSURE -> fin.roseAccent
     }
     val regimeIcon = when (regime.kind) {
         MarketRegimeKind.STRONG_BULLISH, MarketRegimeKind.MODERATE_BULLISH -> Icons.AutoMirrored.Outlined.TrendingUp
         MarketRegimeKind.RANGE_CHOPPY -> Icons.AutoMirrored.Outlined.TrendingFlat
         MarketRegimeKind.BEARISH_PRESSURE -> Icons.AutoMirrored.Outlined.TrendingDown
     }
-    val regimeAccent = accent
-    val regimeSurface = cardBg
-    val regimeSurfaceEnd = cardBgEnd
-    val regimeBorder = cardBorder
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = regimeSurface,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                Brush.horizontalGradient(
-                    colors = listOf(
-                        regimeSurface,
-                        regimeSurfaceEnd
-                    )
-                )
-            )
-            .border(1.dp, regimeBorder, RoundedCornerShape(16.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
             .testTag("market_regime_banner")
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -142,12 +124,20 @@ fun MarketRegimeBannerCard(
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(regimeIcon, contentDescription = null, tint = regimeAccent, modifier = Modifier.size(18.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(regimeAccent.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(regimeIcon, contentDescription = null, tint = regimeAccent, modifier = Modifier.size(17.dp))
+                    }
                     Text(
                         text = "رژیم بازار: ${regime.kind.titleFa}",
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = regimeAccent,
                         maxLines = 1,
@@ -156,16 +146,16 @@ fun MarketRegimeBannerCard(
                 }
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(regimeAccent.copy(alpha = 0.16f))
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(regimeAccent)
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "عرضه/تقاضا: ${TseFormatter.decimal(regime.breadthRatioPct, 0)}٪ مثبت",
-                        fontFamily = JetBrainsMonoFamily,
-                        fontSize = 10.sp,
+                        text = "${TseFormatter.decimal(regime.breadthRatioPct, 0)}٪ مثبت",
+                        fontFamily = VazirmatnFamily,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = regimeAccent,
+                        color = Color.White,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -177,24 +167,25 @@ fun MarketRegimeBannerCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "پول حقیقی: ${SignalAndRadarEngine.formatTomansShort(regime.netMarketFlowMT)}",
-                    fontFamily = JetBrainsMonoFamily,
-                    fontSize = 11.sp,
+                    text = "پول حقیقی: ${TseFormatter.toPersianDigits(SignalAndRadarEngine.formatTomansShort(regime.netMarketFlowMT))}",
+                    fontFamily = VazirmatnFamily,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = if (regime.netMarketFlowMT >= 0.0) fin.bullish else fin.bearish,
                     maxLines = 1,
                     softWrap = false
                 )
                 Text(
-                    text = "صف خرید ${regime.buyQueueCount} | صف فروش ${regime.sellQueueCount}",
-                    fontFamily = JetBrainsMonoFamily,
-                    fontSize = 11.sp,
+                    text = TseFormatter.toPersianDigits("صف خرید ${regime.buyQueueCount} | صف فروش ${regime.sellQueueCount}"),
+                    fontFamily = VazirmatnFamily,
+                    fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     softWrap = false
                 )
             }
             Text(
-                text = regime.signalGateNoteFa,
+                text = TseFormatter.toPersianDigits(regime.signalGateNoteFa),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -214,7 +205,7 @@ fun PinnedQuickWatchlistBar(
         modifier = modifier
             .fillMaxWidth()
             .testTag("pinned_quick_watch_bar"),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -222,9 +213,9 @@ fun PinnedQuickWatchlistBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Filled.PushPin, contentDescription = null, tint = fin.yellowAccent, modifier = Modifier.size(16.dp))
+                Icon(Icons.Filled.PushPin, contentDescription = null, tint = fin.blueAccent, modifier = Modifier.size(16.dp))
                 Text(
-                    text = "دسترسی سریع نمادهای پین‌شده (${pinnedStocks.size}/۵)",
+                    text = "دسترسی سریع نمادهای پین‌شده (${TseFormatter.toPersianDigits(pinnedStocks.size.toString())}/۵)",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -233,7 +224,7 @@ fun PinnedQuickWatchlistBar(
         }
         if (pinnedStocks.isEmpty()) {
             Text(
-                text = "برای دسترسی ۱-لمسی، حداکثر ۵ نماد مهم را با آیکون سنجاق پین کنید.",
+                text = "برای دسترسی سریع، حداکثر ۵ نماد مهم را با کشیدن کارت به چپ یا آیکون سنجاق پین کنید.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -242,35 +233,19 @@ fun PinnedQuickWatchlistBar(
                 items(pinnedStocks, key = { it.insCode }) { stock ->
                     val isUp = stock.lastChangePct >= 0.0
                     val accent = if (isUp) fin.bullish else fin.bearish
-                    val cardSurface = if (isUp) fin.yellowSurface else fin.orangeSurface
-                    val cardSurfaceEnd = if (isUp) fin.yellowSurfaceEnd else fin.orangeSurfaceEnd
-                    val cardBorder = if (isUp) fin.yellowBorder else fin.orangeBorder
                     Surface(
-                        shape = RoundedCornerShape(13.dp),
-                        color = cardSurface,
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier
                             .width(154.dp)
-                            .clip(RoundedCornerShape(13.dp))
-                            .border(
-                                width = 1.dp,
-                                color = cardBorder,
-                                shape = RoundedCornerShape(13.dp)
-                            )
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, fin.border, RoundedCornerShape(10.dp))
                             .clickable { onOpenSymbol(stock) }
                             .testTag("pinned_card_${stock.symbol}")
                     ) {
                         Column(
-                            modifier = Modifier
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            cardSurface,
-                                            cardSurfaceEnd
-                                        )
-                                    )
-                                )
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -295,8 +270,8 @@ fun PinnedQuickWatchlistBar(
                                     Icon(
                                         imageVector = Icons.Filled.PushPin,
                                         contentDescription = "برداشتن پین ${stock.symbol}",
-                                        tint = fin.yellowAccent,
-                                        modifier = Modifier.size(16.dp)
+                                        tint = fin.blueAccent,
+                                        modifier = Modifier.size(15.dp)
                                     )
                                 }
                             }
@@ -305,22 +280,19 @@ fun PinnedQuickWatchlistBar(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = TseFormatter.price(stock.lastPrice),
-                                    fontFamily = JetBrainsMonoFamily,
+                                AnimatedPriceText(
+                                    price = stock.lastPrice,
+                                    formattedText = TseFormatter.price(stock.lastPrice),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    softWrap = false
+                                    showDirectionArrow = false
                                 )
-                                Text(
-                                    text = TseFormatter.percent(stock.lastChangePct),
-                                    fontFamily = JetBrainsMonoFamily,
+                                AnimatedPercentText(
+                                    changePct = stock.lastChangePct,
+                                    formattedText = TseFormatter.percent(stock.lastChangePct),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = accent,
-                                    maxLines = 1,
-                                    softWrap = false
+                                    color = accent
                                 )
                             }
                             SignalBadge(signalType = stock.signal.signalType, score = stock.signal.score)
@@ -342,6 +314,13 @@ private data class TreemapTile(
     val onClick: () -> Unit
 )
 
+private enum class TreemapBoardScope(val titleFa: String) {
+    ALL("همه"),
+    TSE("بورس"),
+    IFB("فرابورس"),
+    ETF("صندوق‌ها")
+}
+
 @Composable
 fun MarketTreemapHeatmapCard(
     sectors: List<SectorRotationStat>,
@@ -352,15 +331,31 @@ fun MarketTreemapHeatmapCard(
     modifier: Modifier = Modifier
 ) {
     val fin = LocalFinancialColors.current
-    var showSectors by remember { mutableStateOf(true) }
+    var showSectors by remember { mutableStateOf(false) }
+    var boardScope by remember { mutableStateOf(TreemapBoardScope.ALL) }
 
-    val tiles: List<TreemapTile> = remember(sectors, stocks, selectedSector, showSectors) {
+    val scopedStocks = remember(stocks, boardScope, selectedSector) {
+        val byBoard = when (boardScope) {
+            TreemapBoardScope.ALL -> stocks
+            TreemapBoardScope.TSE -> stocks.filter { it.board == com.example.model.MarketBoard.BOURSE }
+            TreemapBoardScope.IFB -> stocks.filter {
+                it.board == com.example.model.MarketBoard.FARABOURSE ||
+                    it.board == com.example.model.MarketBoard.PAYEH
+            }
+            TreemapBoardScope.ETF -> stocks.filter {
+                it.board == com.example.model.MarketBoard.ETF || it.etfCancelNav != null
+            }
+        }
+        if (selectedSector != null) byBoard.filter { it.sectorName == selectedSector } else byBoard
+    }
+
+    val tiles: List<TreemapTile> = remember(sectors, scopedStocks, selectedSector, showSectors) {
         if (showSectors && sectors.isNotEmpty()) {
             sectors.sortedByDescending { it.totalValueRial }.take(12).map { sec ->
                 TreemapTile(
                     id = sec.sectorName,
                     title = sec.sectorName,
-                    subtitle = "${sec.bullishCount}/${sec.symbolCount} مثبت",
+                    subtitle = TseFormatter.toPersianDigits("${sec.bullishCount}/${sec.symbolCount} مثبت"),
                     changePct = sec.avgChangePct,
                     valueRial = sec.totalValueRial.coerceAtLeast(1L),
                     isSelected = selectedSector == sec.sectorName,
@@ -368,8 +363,7 @@ fun MarketTreemapHeatmapCard(
                 )
             }
         } else {
-            val pool = if (selectedSector != null) stocks.filter { it.sectorName == selectedSector } else stocks
-            pool.sortedByDescending { it.valueRial }.take(14).map { st ->
+            scopedStocks.sortedByDescending { it.valueRial }.take(16).map { st ->
                 TreemapTile(
                     id = st.insCode,
                     title = st.symbol,
@@ -392,133 +386,173 @@ fun MarketTreemapHeatmapCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = fin.blueSurface,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.blueBorder, RoundedCornerShape(16.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
             .testTag("market_treemap_card")
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "نقشه حرارتی تناسبی بازار (Treemap)",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "مساحت بر اساس ارزش معاملات و رنگ بر اساس بازدهی",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(
-                        selected = showSectors,
-                        onClick = { showSectors = true },
-                        label = { Text("صنایع", style = MaterialTheme.typography.labelSmall) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = fin.tealSurface,
-                            selectedLabelColor = fin.bullish
-                        )
-                    )
-                    FilterChip(
-                        selected = !showSectors,
-                        onClick = { showSectors = false },
-                        label = { Text("نمادها", style = MaterialTheme.typography.labelSmall) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = fin.orangeSurface,
-                            selectedLabelColor = fin.orangeAccent
-                        )
-                    )
-                }
-            }
-
-            if (rows.isEmpty()) {
-                Text(
-                    text = "داده‌ای برای رسم نقشه حرارتی یافت نشد.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(276.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(fin.brandHeader)
+            )
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val rowTotals = rows.map { r -> r.sumOf { it.valueRial }.coerceAtLeast(1L).toFloat() }
-                    val grandTotal = rowTotals.sum().coerceAtLeast(1f)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "نقشه بازار (Market Map)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "مساحت بر اساس ارزش معاملات • رنگ مطابق بازدهی لحظه‌ای",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = !showSectors,
+                            onClick = { showSectors = false },
+                            shape = RoundedCornerShape(8.dp),
+                            label = { Text("نمادها", style = MaterialTheme.typography.labelSmall) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = fin.brandHeader,
+                                selectedLabelColor = Color.White
+                            )
+                        )
+                        FilterChip(
+                            selected = showSectors,
+                            onClick = { showSectors = true },
+                            shape = RoundedCornerShape(8.dp),
+                            label = { Text("صنایع", style = MaterialTheme.typography.labelSmall) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = fin.brandHeader,
+                                selectedLabelColor = Color.White
+                            )
+                        )
+                    }
+                }
 
-                    rows.forEachIndexed { rIdx, rowTiles ->
-                        val rowWeight = (rowTotals[rIdx] / grandTotal).coerceIn(0.18f, 0.55f)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(rowWeight),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            val rowSum = rowTotals[rIdx]
-                            rowTiles.forEach { tile ->
-                                val itemWeight = (tile.valueRial.toFloat() / rowSum).coerceIn(0.14f, 0.72f)
-                                val intensity = (abs(tile.changePct) / 4.0).toFloat().coerceIn(0.28f, 0.90f)
-                                val (tileBg, tileAccent) = when {
-                                    tile.changePct > 0.25 -> fin.bullish.copy(alpha = intensity * 0.26f + 0.14f) to fin.bullish
-                                    tile.changePct < -0.25 -> fin.bearish.copy(alpha = intensity * 0.26f + 0.14f) to fin.bearish
-                                    else -> fin.yellowSurface to fin.yellowAccent
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(itemWeight)
-                                        .fillMaxHeight()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(tileBg)
-                                        .border(
-                                            width = if (tile.isSelected) 2.dp else 1.dp,
-                                            color = if (tile.isSelected) fin.blueAccent else tileAccent.copy(alpha = 0.55f),
-                                            shape = RoundedCornerShape(10.dp)
-                                        )
-                                        .clickable(onClick = tile.onClick)
-                                        .padding(6.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
+                if (!showSectors) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(TreemapBoardScope.entries) { scope ->
+                            val selected = boardScope == scope
+                            FilterChip(
+                                selected = selected,
+                                onClick = { boardScope = scope },
+                                shape = RoundedCornerShape(8.dp),
+                                label = {
+                                    Text(
+                                        text = scope.titleFa,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
+                }
+
+                if (rows.isEmpty()) {
+                    Text(
+                        text = "داده‌ای برای رسم نقشه بازار یافت نشد.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(330.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF0F172A))
+                            .padding(3.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        val rowTotals = rows.map { r -> r.sumOf { it.valueRial }.coerceAtLeast(1L).toFloat() }
+                        val grandTotal = rowTotals.sum().coerceAtLeast(1f)
+
+                        rows.forEachIndexed { rIdx, rowTiles ->
+                            val rowWeight = (rowTotals[rIdx] / grandTotal).coerceIn(0.18f, 0.55f)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(rowWeight),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                val rowSum = rowTotals[rIdx]
+                                rowTiles.forEach { tile ->
+                                    val itemWeight = (tile.valueRial.toFloat() / rowSum).coerceIn(0.14f, 0.72f)
+                                    val tileBg = when {
+                                        tile.changePct >= 3.0 -> Color(0xFF15803D)
+                                        tile.changePct >= 1.2 -> Color(0xFF16A34A)
+                                        tile.changePct > 0.15 -> Color(0xFF22C55E)
+                                        tile.changePct <= -3.0 -> Color(0xFFB91C1C)
+                                        tile.changePct <= -1.2 -> Color(0xFFDC2626)
+                                        tile.changePct < -0.15 -> Color(0xFFEF4444)
+                                        else -> Color(0xFF475569)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(itemWeight)
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(tileBg)
+                                            .border(
+                                                width = if (tile.isSelected) 2.dp else 0.5.dp,
+                                                color = if (tile.isSelected) Color.White else Color.Black.copy(alpha = 0.25f),
+                                                shape = RoundedCornerShape(5.dp)
+                                            )
+                                            .clickable(onClick = tile.onClick)
+                                            .padding(4.dp),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Text(
-                                            text = tile.title,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            textAlign = TextAlign.Center
-                                        )
-                                        Text(
-                                            text = TseFormatter.percent(tile.changePct),
-                                            fontFamily = JetBrainsMonoFamily,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = tileAccent
-                                        )
-                                        Text(
-                                            text = tile.subtitle,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontSize = 9.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Text(
+                                                text = tile.title,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                textAlign = TextAlign.Center
+                                            )
+                                            Text(
+                                                text = TseFormatter.percent(tile.changePct),
+                                                fontFamily = VazirmatnFamily,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color.White
+                                            )
+                                            Text(
+                                                text = tile.subtitle,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontSize = 9.sp,
+                                                color = Color.White.copy(alpha = 0.85f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -539,21 +573,10 @@ fun MarketDataGridHeader(
 ) {
     val fin = LocalFinancialColors.current
     Surface(
-        shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
-        color = Color.Transparent,
+        shape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp),
+        color = fin.brandHeader,
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-            .background(
-                Brush.horizontalGradient(
-                    colors = listOf(
-                        fin.cyanAccent.copy(alpha = 0.18f),
-                        fin.indigoAccent.copy(alpha = 0.16f),
-                        fin.violetAccent.copy(alpha = 0.14f)
-                    )
-                )
-            )
-            .border(1.dp, fin.cyanAccent.copy(alpha = 0.40f), RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
             .testTag("market_data_grid_header")
     ) {
         Row(
@@ -635,14 +658,14 @@ private fun SortHeaderCell(
             style = MaterialTheme.typography.labelSmall,
             fontSize = 10.sp,
             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-            color = if (isActive) fin.blueAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (isActive) fin.mintAccent else Color.White.copy(alpha = 0.88f),
             maxLines = 1
         )
         if (isActive) {
             Icon(
                 imageVector = if (ascending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward,
                 contentDescription = null,
-                tint = fin.blueAccent,
+                tint = fin.mintAccent,
                 modifier = Modifier.size(12.dp)
             )
         }
@@ -669,24 +692,17 @@ fun MarketDataGridRow(
         else -> fin.warning
     }
 
-    val rowBgTint = when {
-        stock.signal.score >= 65 -> fin.tealSurface.copy(alpha = 0.60f)
-        stock.signal.score <= 38 -> fin.orangeSurface.copy(alpha = 0.55f)
-        else -> fin.blueSurface.copy(alpha = 0.32f)
-    }
-
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .background(rowBgTint)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .clickable(onClick = onClick)
             .testTag("grid_row_${stock.symbol}")
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 7.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1.35f)) {
@@ -701,7 +717,7 @@ fun MarketDataGridRow(
                     if (stock.isFakeOrderBookSuspected) {
                         Text(
                             text = "!",
-                            fontFamily = JetBrainsMonoFamily,
+                            fontFamily = VazirmatnFamily,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = fin.warning
@@ -721,29 +737,25 @@ fun MarketDataGridRow(
                 modifier = Modifier.weight(1.15f),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    text = TseFormatter.price(stock.lastPrice),
-                    fontFamily = JetBrainsMonoFamily,
+                AnimatedPriceText(
+                    price = stock.lastPrice,
+                    formattedText = TseFormatter.price(stock.lastPrice),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
+                    showDirectionArrow = false
                 )
-                Text(
-                    text = TseFormatter.percent(stock.lastChangePct),
-                    fontFamily = JetBrainsMonoFamily,
+                AnimatedPercentText(
+                    changePct = stock.lastChangePct,
+                    formattedText = TseFormatter.percent(stock.lastChangePct),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    color = chgColor,
-                    maxLines = 1,
-                    softWrap = false
+                    color = chgColor
                 )
             }
 
             Text(
                 text = "${TseFormatter.decimal(buyerPower, 1)}x",
-                fontFamily = JetBrainsMonoFamily,
+                fontFamily = VazirmatnFamily,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (buyerPower >= 1.5) fin.bullish else if (buyerPower <= 0.75) fin.bearish else MaterialTheme.colorScheme.onSurface,
@@ -755,7 +767,7 @@ fun MarketDataGridRow(
 
             Text(
                 text = "${TseFormatter.decimal(volRatio, 1)}x",
-                fontFamily = JetBrainsMonoFamily,
+                fontFamily = VazirmatnFamily,
                 fontSize = 11.sp,
                 color = if (volRatio >= 1.8) fin.blueAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -766,7 +778,7 @@ fun MarketDataGridRow(
 
             Text(
                 text = stock.computedPe?.let { TseFormatter.decimal(it, 1) } ?: "--",
-                fontFamily = JetBrainsMonoFamily,
+                fontFamily = VazirmatnFamily,
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
@@ -784,12 +796,12 @@ fun MarketDataGridRow(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .background(sigColor.copy(alpha = 0.16f))
+                        .background(sigColor.copy(alpha = 0.14f))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = "${stock.signal.score}",
-                        fontFamily = JetBrainsMonoFamily,
+                        text = TseFormatter.toPersianDigits(stock.signal.score.toString()),
+                        fontFamily = VazirmatnFamily,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = sigColor
@@ -807,7 +819,7 @@ fun MarketDataGridRow(
                 Icon(
                     imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                     contentDescription = if (isPinned) "حذف پین" else "پین نماد",
-                    tint = if (isPinned) fin.yellowAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (isPinned) fin.blueAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp)
                 )
             }

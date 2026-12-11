@@ -1,6 +1,5 @@
 package com.example.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -29,10 +28,13 @@ data class FinancialColors(
     val blueSurface: Color = BlueSurfaceDark,
     val blueSurfaceEnd: Color = BlueSurfaceEndDark,
     val blueBorder: Color = BlueBorderDark,
-    val orangeAccent: Color = SunsetOrangeDark,
-    val orangeSurface: Color = OrangeSurfaceDark,
-    val orangeSurfaceEnd: Color = OrangeSurfaceEndDark,
-    val orangeBorder: Color = OrangeBorderDark,
+    val roseAccent: Color = CrimsonRoseDark,
+    val roseSurface: Color = RoseSurfaceDark,
+    val roseSurfaceEnd: Color = RoseSurfaceEndDark,
+    val roseBorder: Color = RoseBorderDark,
+    val indigoSurface: Color = IndigoSurfaceDark,
+    val indigoSurfaceEnd: Color = IndigoSurfaceEndDark,
+    val indigoBorder: Color = IndigoBorderDark,
     val yellowAccent: Color = WarmYellowDark,
     val yellowSurface: Color = YellowSurfaceDark,
     val yellowSurfaceEnd: Color = YellowSurfaceEndDark,
@@ -42,7 +44,8 @@ data class FinancialColors(
     val violetBorder: Color = VioletBorderDark,
     val tealSurface: Color = TealSurfaceDark,
     val tealSurfaceEnd: Color = TealSurfaceEndDark,
-    val tealBorder: Color = TealBorderDark
+    val tealBorder: Color = TealBorderDark,
+    val brandHeader: Color = MofidNavyHeaderDark
 )
 
 val LocalFinancialColors = staticCompositionLocalOf {
@@ -63,10 +66,13 @@ val LocalFinancialColors = staticCompositionLocalOf {
         blueSurface = BlueSurfaceDark,
         blueSurfaceEnd = BlueSurfaceEndDark,
         blueBorder = BlueBorderDark,
-        orangeAccent = SunsetOrangeDark,
-        orangeSurface = OrangeSurfaceDark,
-        orangeSurfaceEnd = OrangeSurfaceEndDark,
-        orangeBorder = OrangeBorderDark,
+        roseAccent = CrimsonRoseDark,
+        roseSurface = RoseSurfaceDark,
+        roseSurfaceEnd = RoseSurfaceEndDark,
+        roseBorder = RoseBorderDark,
+        indigoSurface = IndigoSurfaceDark,
+        indigoSurfaceEnd = IndigoSurfaceEndDark,
+        indigoBorder = IndigoBorderDark,
         yellowAccent = WarmYellowDark,
         yellowSurface = YellowSurfaceDark,
         yellowSurfaceEnd = YellowSurfaceEndDark,
@@ -76,23 +82,24 @@ val LocalFinancialColors = staticCompositionLocalOf {
         violetBorder = VioletBorderDark,
         tealSurface = TealSurfaceDark,
         tealSurfaceEnd = TealSurfaceEndDark,
-        tealBorder = TealBorderDark
+        tealBorder = TealBorderDark,
+        brandHeader = MofidNavyHeaderDark
     )
 }
 
 private val DarkColorScheme = darkColorScheme(
-    primary = ElectricCyan,
-    onPrimary = TerminalBgDark,
-    primaryContainer = Color(0xFF0E3052),
-    onPrimaryContainer = Color(0xFFBAE6FD),
+    primary = BourseBluePrimary,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF172C4F),
+    onPrimaryContainer = Color(0xFFDBEAFE),
     secondary = MintTeal,
-    onSecondary = TerminalBgDark,
+    onSecondary = Color(0xFF06201D),
     secondaryContainer = BullishContainerDark,
     onSecondaryContainer = BullishNeon,
-    tertiary = SunsetOrangeDark,
-    onTertiary = TerminalBgDark,
-    tertiaryContainer = OrangeSurfaceDark,
-    onTertiaryContainer = Color(0xFFFFEDD5),
+    tertiary = ElectricIndigo,
+    onTertiary = Color.White,
+    tertiaryContainer = IndigoSurfaceDark,
+    onTertiaryContainer = Color(0xFFE0E7FF),
     error = BearishCrimson,
     onError = Color.White,
     errorContainer = BearishContainerDark,
@@ -104,31 +111,31 @@ private val DarkColorScheme = darkColorScheme(
     surfaceVariant = TerminalSurfaceElevatedDark,
     onSurfaceVariant = TextSecondaryDark,
     surfaceContainerLowest = TerminalBgDark,
-    surfaceContainerLow = Color(0xFF0F1627),
-    surfaceContainer = TerminalSurfaceDark,
+    surfaceContainerLow = Color(0xFF121A26),
+    surfaceContainer = Color(0xFF16202F),
     surfaceContainerHigh = TerminalSurfaceHighDark,
     surfaceContainerHighest = TerminalSurfaceHighestDark,
     outline = TerminalBorderDark,
-    outlineVariant = Color(0xFF1D2944)
+    outlineVariant = Color(0xFF223044)
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = CobaltBlueLight,
+    primary = BourseBlueLightTheme,
     onPrimary = Color.White,
-    primaryContainer = BlueSurfaceLight,
-    onPrimaryContainer = Color(0xFF075985),
-    secondary = Color(0xFF0D9488),
+    primaryContainer = Color(0xFFDBEAFE),
+    onPrimaryContainer = Color(0xFF1E3A8A),
+    secondary = Color(0xFF00897B),
     onSecondary = Color.White,
     secondaryContainer = BullishContainerLight,
     onSecondaryContainer = Color(0xFF065F46),
-    tertiary = SunsetOrangeLight,
+    tertiary = Color(0xFF4338CA),
     onTertiary = Color.White,
-    tertiaryContainer = OrangeSurfaceLight,
-    onTertiaryContainer = Color(0xFF9A3412),
-    error = BearishCrimson,
+    tertiaryContainer = IndigoSurfaceLight,
+    onTertiaryContainer = Color(0xFF312E81),
+    error = Color(0xFFDC2626),
     onError = Color.White,
     errorContainer = BearishContainerLight,
-    onErrorContainer = Color(0xFF9F1239),
+    onErrorContainer = Color(0xFF991B1B),
     background = TerminalBgLight,
     onBackground = TextPrimaryLight,
     surface = TerminalSurfaceLight,
@@ -137,24 +144,24 @@ private val LightColorScheme = lightColorScheme(
     onSurfaceVariant = TextSecondaryLight,
     surfaceContainerLowest = Color(0xFFFFFFFF),
     surfaceContainerLow = TerminalSurfaceLowLight,
-    surfaceContainer = Color(0xFFF0F6FE),
+    surfaceContainer = Color(0xFFF0F4FA),
     surfaceContainerHigh = TerminalSurfaceElevatedLight,
     surfaceContainerHighest = TerminalSurfaceHighLight,
     outline = TerminalBorderLight,
-    outlineVariant = Color(0xFFDCE6F4)
+    outlineVariant = Color(0xFFD5DFED)
 )
 
 val TerminalShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
-    extraLarge = RoundedCornerShape(24.dp)
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(10.dp),
+    large = RoundedCornerShape(12.dp),
+    extraLarge = RoundedCornerShape(16.dp)
 )
 
 @Composable
 fun TseSignalTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
@@ -168,7 +175,7 @@ fun TseSignalTheme(
             warningContainer = AmberContainerDark,
             border = TerminalBorderDark,
             cardElevated = TerminalSurfaceElevatedDark,
-            cyanAccent = ElectricCyan,
+            cyanAccent = BourseBlueBright,
             indigoAccent = ElectricIndigo,
             violetAccent = ElectricViolet,
             mintAccent = MintTeal,
@@ -176,10 +183,13 @@ fun TseSignalTheme(
             blueSurface = BlueSurfaceDark,
             blueSurfaceEnd = BlueSurfaceEndDark,
             blueBorder = BlueBorderDark,
-            orangeAccent = SunsetOrangeDark,
-            orangeSurface = OrangeSurfaceDark,
-            orangeSurfaceEnd = OrangeSurfaceEndDark,
-            orangeBorder = OrangeBorderDark,
+            roseAccent = CrimsonRoseDark,
+            roseSurface = RoseSurfaceDark,
+            roseSurfaceEnd = RoseSurfaceEndDark,
+            roseBorder = RoseBorderDark,
+            indigoSurface = IndigoSurfaceDark,
+            indigoSurfaceEnd = IndigoSurfaceEndDark,
+            indigoBorder = IndigoBorderDark,
             yellowAccent = WarmYellowDark,
             yellowSurface = YellowSurfaceDark,
             yellowSurfaceEnd = YellowSurfaceEndDark,
@@ -189,30 +199,34 @@ fun TseSignalTheme(
             violetBorder = VioletBorderDark,
             tealSurface = TealSurfaceDark,
             tealSurfaceEnd = TealSurfaceEndDark,
-            tealBorder = TealBorderDark
+            tealBorder = TealBorderDark,
+            brandHeader = MofidNavyHeaderDark
         )
     } else {
         FinancialColors(
-            bullish = Color(0xFF047857),
+            bullish = Color(0xFF16A34A),
             bullishContainer = BullishContainerLight,
-            bearish = Color(0xFFBE123C),
+            bearish = Color(0xFFDC2626),
             bearishContainer = BearishContainerLight,
-            warning = Color(0xFFB45309),
+            warning = WarmYellowLight,
             warningContainer = AmberContainerLight,
             border = TerminalBorderLight,
             cardElevated = TerminalSurfaceElevatedLight,
-            cyanAccent = Color(0xFF0284C7),
-            indigoAccent = Color(0xFF4338CA),
-            violetAccent = Color(0xFF6D28D9),
-            mintAccent = Color(0xFF0F766E),
+            cyanAccent = CobaltBlueLight,
+            indigoAccent = Color(0xFF3949AB),
+            violetAccent = Color(0xFF5E35B1),
+            mintAccent = Color(0xFF00897B),
             blueAccent = CobaltBlueLight,
             blueSurface = BlueSurfaceLight,
             blueSurfaceEnd = BlueSurfaceEndLight,
             blueBorder = BlueBorderLight,
-            orangeAccent = SunsetOrangeLight,
-            orangeSurface = OrangeSurfaceLight,
-            orangeSurfaceEnd = OrangeSurfaceEndLight,
-            orangeBorder = OrangeBorderLight,
+            roseAccent = CrimsonRoseLight,
+            roseSurface = RoseSurfaceLight,
+            roseSurfaceEnd = RoseSurfaceEndLight,
+            roseBorder = RoseBorderLight,
+            indigoSurface = IndigoSurfaceLight,
+            indigoSurfaceEnd = IndigoSurfaceEndLight,
+            indigoBorder = IndigoBorderLight,
             yellowAccent = WarmYellowLight,
             yellowSurface = YellowSurfaceLight,
             yellowSurfaceEnd = YellowSurfaceEndLight,
@@ -222,7 +236,8 @@ fun TseSignalTheme(
             violetBorder = VioletBorderLight,
             tealSurface = TealSurfaceLight,
             tealSurfaceEnd = TealSurfaceEndLight,
-            tealBorder = TealBorderLight
+            tealBorder = TealBorderLight,
+            brandHeader = MofidNavyHeaderLight
         )
     }
 

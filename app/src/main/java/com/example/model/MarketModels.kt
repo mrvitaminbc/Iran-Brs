@@ -789,3 +789,27 @@ data class PortfolioValuationSummary(
     val items: List<HoldingValuationItem>
 )
 
+enum class IpoStatus(val titleFa: String, val badgeFa: String) {
+    TODAY("عرضه اولیه امروز", "امروز"),
+    UPCOMING("عرضه‌های روزهای آتی", "روزهای آتی"),
+    RECENT("عرضه‌های اخیر / در حال پذیرش", "اخیر / پذیرش")
+}
+
+data class IpoOfferingItem(
+    val id: String,
+    val symbol: String,
+    val companyName: String,
+    val marketBoardFa: String,
+    val status: IpoStatus,
+    val offeringDateLabel: String,
+    val priceRangeLabel: String,
+    val maxSharesPerPerson: String,
+    val methodLabel: String,
+    val sourceLabel: String,
+    val title: String,
+    val summary: String,
+    val url: String? = null,
+    val matchedInsCode: String? = null,
+    val estimatedCashLabel: String? = null
+)
+

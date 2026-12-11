@@ -121,16 +121,21 @@ interface TsetmcApiService {
             }
         }
 
+        private fun isQuickRetryableIo(err: java.io.IOException): Boolean =
+            err !is java.net.SocketTimeoutException &&
+                err !is java.net.UnknownHostException &&
+                err !is javax.net.ssl.SSLException
+
         private fun buildConfiguredBuilder(
             withCustomInterceptor: ((okhttp3.Interceptor.Chain) -> okhttp3.Response)? = null
         ): OkHttpClient.Builder {
             val builder = OkHttpClient.Builder()
                 .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
                 .retryOnConnectionFailure(true)
-                .connectTimeout(12, TimeUnit.SECONDS)
-                .readTimeout(25, TimeUnit.SECONDS)
-                .writeTimeout(15, TimeUnit.SECONDS)
-                .callTimeout(35, TimeUnit.SECONDS)
+                .connectTimeout(5, TimeUnit.SECONDS)
+                .readTimeout(9, TimeUnit.SECONDS)
+                .writeTimeout(8, TimeUnit.SECONDS)
+                .callTimeout(13, TimeUnit.SECONDS)
 
             if (withCustomInterceptor != null) {
                 builder.addInterceptor(withCustomInterceptor)
@@ -146,15 +151,15 @@ interface TsetmcApiService {
                         val response = chain.proceed(request)
                         if (isIdempotentGet && attempt == 0 && isTransientHttpCode(response.code)) {
                             response.close()
-                            Thread.sleep(320L)
+                            Thread.sleep(200L)
                             attempt++
                             continue
                         }
                         return@addInterceptor response
                     } catch (io: java.io.IOException) {
                         lastIo = io
-                        if (!isIdempotentGet || attempt >= 1) throw io
-                        Thread.sleep(320L)
+                        if (!isIdempotentGet || attempt >= 1 || !isQuickRetryableIo(io)) throw io
+                        Thread.sleep(200L)
                         attempt++
                     }
                 }

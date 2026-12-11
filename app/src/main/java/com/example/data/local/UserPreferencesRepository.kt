@@ -37,6 +37,7 @@ class UserPreferencesRepository(private val context: Context) {
         val CUSTOM_API_HEADER_NAME = stringPreferencesKey("custom_api_header_name")
         val CUSTOM_API_KEY = stringPreferencesKey("custom_api_key")
         val CUSTOM_API_DISPLAY_NAME = stringPreferencesKey("custom_api_display_name")
+        val SIMPLE_UI_MODE = booleanPreferencesKey("simple_ui_mode")
     }
 
     val pinnedCodes: Flow<Set<String>> = context.dataStore.data.map { prefs ->
@@ -52,7 +53,11 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     val darkThemeEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[Keys.DARK_THEME] ?: true
+        prefs[Keys.DARK_THEME] ?: false
+    }
+
+    val simpleUiMode: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.SIMPLE_UI_MODE] ?: false
     }
 
     val backgroundAlertsEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
@@ -115,6 +120,12 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setDarkTheme(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.DARK_THEME] = enabled
+        }
+    }
+
+    suspend fun setSimpleUiMode(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SIMPLE_UI_MODE] = enabled
         }
     }
 

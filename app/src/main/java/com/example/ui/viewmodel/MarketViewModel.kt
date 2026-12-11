@@ -15,6 +15,7 @@ import com.example.data.repository.UserDataRepository
 import com.example.data.remote.MarketNewsParser
 import com.example.data.repository.DataSourceMode
 import com.example.data.repository.MarketRepository
+import com.example.domain.IpoRadarEngine
 import com.example.domain.MarketClock
 import com.example.domain.MarketSessionStatus
 import com.example.domain.OfflineBackupPayload
@@ -31,6 +32,7 @@ import com.example.model.CustomApiConfig
 import com.example.model.CustomApiMode
 import com.example.model.CustomApiTestState
 import com.example.model.CustomScreenerStrategy
+import com.example.model.IpoOfferingItem
 import com.example.model.JournalPerformanceSummary
 import com.example.model.MacroTicker
 import com.example.model.MarketBoard
@@ -172,6 +174,7 @@ sealed interface MarketUiState {
         val sectors: List<SectorRotationStat> = emptyList(),
         val news: List<MarketNewsItem> = emptyList(),
         val preNewsAnomalies: List<PreNewsAnomaly> = emptyList(),
+        val ipoOfferings: List<IpoOfferingItem> = emptyList(),
         val macroTickers: List<MacroTicker> = emptyList(),
         val optionsSummary: OptionsMarketSummary = OptionsAndEtfAnalyzer.summarizeOptions(emptyList()),
         val blockTrades: List<BlockTradeItem> = emptyList(),
@@ -218,6 +221,9 @@ class MarketViewModel(
 
     val pinnedCodes: StateFlow<Set<String>> = prefsRepo.pinnedCodes
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    val simpleUiMode: StateFlow<Boolean> = prefsRepo.simpleUiMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private val _marketState = MutableStateFlow<MarketUiState>(MarketUiState.Loading)
     val marketState: StateFlow<MarketUiState> = _marketState.asStateFlow()
@@ -297,6 +303,7 @@ class MarketViewModel(
     val customApiTestState: StateFlow<CustomApiTestState> = _customApiTestState.asStateFlow()
 
     private var prefetchJob: Job? = null
+    private var phase2EnrichJob: Job? = null
 
     private fun <T> Flow<T>.catchFirestoreErrors(fallback: T, label: String): Flow<T> =
         catch { error ->
@@ -560,16 +567,13 @@ class MarketViewModel(
                 repository.updateCustomApiConfig(initialApiCfg)
             }
             val cached = runCatching { repository.loadCachedMarketBundle() }.getOrNull()
-            val isFullCached = cached != null && MarketRepository.isFullMarketCacheReady(
-                cached.stocks,
-                cached.overview.advancersCount,
-                cached.overview.declinersCount
-            )
-            if (cached != null && isFullCached && _marketState.value !is MarketUiState.Ready) {
+            val hasAnyCached = cached != null && cached.stocks.isNotEmpty()
+            if (cached != null && hasAnyCached && _marketState.value !is MarketUiState.Ready) {
                 _marketState.value = MarketUiState.Ready(
                     overview = cached.overview,
                     stocks = cached.stocks,
                     sectors = cached.sectors,
+                    ipoOfferings = cached.ipoOfferings,
                     sourceMode = cached.sourceMode,
                     lastRefreshedMillis = System.currentTimeMillis(),
                     isDeltaUpdate = false,
@@ -579,7 +583,7 @@ class MarketViewModel(
                 WidgetSnapshotStore.save(appContext, cached.overview, cached.stocks, watchlistCodes.value)
                 MarketSummaryWidgetProvider.requestUpdateAll(appContext)
             }
-            refreshMarket(showLoadingOnEmpty = !isFullCached)
+            refreshMarket(showLoadingOnEmpty = !hasAnyCached)
         }
         startAutoRefreshLoop()
     }
@@ -612,31 +616,75 @@ class MarketViewModel(
                 _marketState.value = MarketUiState.Loading
             }
             _isRefreshing.value = true
+            phase2EnrichJob?.cancel()
             try {
-                val bundle = repository.fetchMarketFeed(useSandbox = _useSandboxMode.value)
+                val coreResult = repository.fetchCoreMarketFeed(useSandbox = _useSandboxMode.value)
+                val coreBundle = coreResult.bundle
+                val prevReady = _marketState.value as? MarketUiState.Ready
+                val mergedOptions = if (coreBundle.optionsSummary.contracts.isNotEmpty() || prevReady == null) {
+                    coreBundle.optionsSummary
+                } else {
+                    prevReady.optionsSummary
+                }
                 _marketState.value = MarketUiState.Ready(
-                    overview = bundle.overview,
-                    stocks = bundle.stocks,
-                    sectors = bundle.sectors,
-                    news = bundle.news,
-                    preNewsAnomalies = bundle.preNewsAnomalies,
-                    macroTickers = bundle.macroTickers,
-                    optionsSummary = bundle.optionsSummary,
-                    blockTrades = bundle.blockTrades,
-                    sourceMode = bundle.sourceMode,
+                    overview = coreBundle.overview,
+                    stocks = coreBundle.stocks,
+                    sectors = coreBundle.sectors,
+                    news = coreBundle.news.ifEmpty { prevReady?.news.orEmpty() },
+                    preNewsAnomalies = coreBundle.preNewsAnomalies.ifEmpty { prevReady?.preNewsAnomalies.orEmpty() },
+                    ipoOfferings = coreBundle.ipoOfferings.ifEmpty { prevReady?.ipoOfferings.orEmpty() },
+                    macroTickers = coreBundle.macroTickers.ifEmpty { prevReady?.macroTickers.orEmpty() },
+                    optionsSummary = mergedOptions,
+                    blockTrades = coreBundle.blockTrades.ifEmpty { prevReady?.blockTrades.orEmpty() },
+                    sourceMode = coreBundle.sourceMode,
                     lastRefreshedMillis = System.currentTimeMillis(),
-                    isDeltaUpdate = bundle.isDeltaUpdate,
-                    marketRegime = bundle.marketRegime,
-                    marketSentiment = bundle.marketSentiment,
+                    isDeltaUpdate = coreBundle.isDeltaUpdate,
+                    marketRegime = coreBundle.marketRegime,
+                    marketSentiment = coreBundle.marketSentiment,
                     liveConnectionWarning = null
                 )
-                WidgetSnapshotStore.save(appContext, bundle.overview, bundle.stocks, watchlistCodes.value)
+                WidgetSnapshotStore.save(appContext, coreBundle.overview, coreBundle.stocks, watchlistCodes.value)
                 MarketSummaryWidgetProvider.requestUpdateAll(appContext)
+                _isRefreshing.value = false
+
                 if (!_useSandboxMode.value) {
-                    val targets = (watchlistCodes.value + bundle.stocks.take(4).map { it.insCode }).distinct()
-                    if (prefetchJob?.isActive != true) {
-                        prefetchJob = viewModelScope.launch {
-                            runCatching { repository.prefetchWatchlistCandles(targets) }
+                    phase2EnrichJob = viewModelScope.launch {
+                        try {
+                            val fullBundle = repository.enrichCoreMarketBundle(coreResult)
+                            val latest = _marketState.value as? MarketUiState.Ready ?: return@launch
+                            _marketState.value = latest.copy(
+                                overview = fullBundle.overview,
+                                stocks = fullBundle.stocks,
+                                sectors = fullBundle.sectors,
+                                news = fullBundle.news.ifEmpty { latest.news },
+                                preNewsAnomalies = fullBundle.preNewsAnomalies.ifEmpty { latest.preNewsAnomalies },
+                                ipoOfferings = fullBundle.ipoOfferings.ifEmpty { latest.ipoOfferings },
+                                macroTickers = fullBundle.macroTickers.ifEmpty { latest.macroTickers },
+                                optionsSummary = if (fullBundle.optionsSummary.contracts.isNotEmpty()) {
+                                    fullBundle.optionsSummary
+                                } else {
+                                    latest.optionsSummary
+                                },
+                                blockTrades = fullBundle.blockTrades.ifEmpty { latest.blockTrades },
+                                sourceMode = fullBundle.sourceMode,
+                                isDeltaUpdate = fullBundle.isDeltaUpdate,
+                                marketRegime = fullBundle.marketRegime,
+                                marketSentiment = fullBundle.marketSentiment,
+                                lastRefreshedMillis = System.currentTimeMillis()
+                            )
+                            WidgetSnapshotStore.save(appContext, fullBundle.overview, fullBundle.stocks, watchlistCodes.value)
+                            MarketSummaryWidgetProvider.requestUpdateAll(appContext)
+
+                            val targets = (watchlistCodes.value + fullBundle.stocks.take(4).map { it.insCode }).distinct()
+                            if (prefetchJob?.isActive != true) {
+                                prefetchJob = viewModelScope.launch {
+                                    runCatching { repository.prefetchWatchlistCandles(targets) }
+                                }
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Phase-2 enrichment warning", e)
                         }
                     }
                 }
@@ -654,6 +702,7 @@ class MarketViewModel(
                             overview = cached.overview,
                             stocks = cached.stocks,
                             sectors = cached.sectors,
+                            ipoOfferings = cached.ipoOfferings,
                             sourceMode = cached.sourceMode,
                             lastRefreshedMillis = System.currentTimeMillis(),
                             isDeltaUpdate = false,
@@ -713,13 +762,16 @@ class MarketViewModel(
             _isRefreshing.value = true
             try {
                 val rawNews = repository.fetchMarketRawNews(forceRefresh = true)
-                val matchedNews = MarketNewsParser.enrichAndMatchNews(rawNews, current.stocks)
-                val updatedStocks = SignalAndRadarEngine.applyNewsAndConvictionEnrichment(current.stocks, matchedNews)
+                val latest = (_marketState.value as? MarketUiState.Ready) ?: current
+                val matchedNews = MarketNewsParser.enrichAndMatchNews(rawNews, latest.stocks)
+                val updatedStocks = SignalAndRadarEngine.applyNewsAndConvictionEnrichment(latest.stocks, matchedNews)
                 val anomalies = SignalAndRadarEngine.detectPreNewsAnomalies(updatedStocks, matchedNews)
-                _marketState.value = current.copy(
+                val ipos = IpoRadarEngine.detectIpoOfferings(rawNews, updatedStocks)
+                _marketState.value = latest.copy(
                     stocks = updatedStocks,
                     news = matchedNews,
                     preNewsAnomalies = anomalies,
+                    ipoOfferings = ipos,
                     lastRefreshedMillis = System.currentTimeMillis()
                 )
             } catch (e: CancellationException) {
@@ -1077,6 +1129,12 @@ class MarketViewModel(
         viewModelScope.launch {
             userRepository.updateDarkTheme(currentUserId, dark)
                 .onFailure { err -> _syncErrorMessage.value = err.localizedMessage ?: "خطا در ذخیره پوسته" }
+        }
+    }
+
+    fun setSimpleUiMode(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepo.setSimpleUiMode(enabled)
         }
     }
 

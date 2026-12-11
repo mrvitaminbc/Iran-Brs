@@ -2,9 +2,13 @@ package com.example
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -32,6 +37,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -50,14 +56,13 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -67,6 +72,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
@@ -111,6 +117,7 @@ import com.example.domain.PortfolioValuationEngine
 import com.example.model.StockSnapshot
 import com.example.ui.components.PulsingLiveDot
 import com.example.ui.components.TseFormatter
+import com.example.ui.components.directionalTabTransition
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.MarketPulseScreen
 import com.example.ui.screens.NewsAndInsiderScreen
@@ -118,9 +125,9 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SignalsScreen
 import com.example.ui.screens.SymbolDetailScreen
 import com.example.ui.screens.WatchlistAndAiScreen
-import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
 import com.example.ui.theme.TseSignalTheme
+import com.example.ui.theme.VazirmatnFamily
 import com.example.ui.viewmodel.DetailUiState
 import com.example.ui.viewmodel.MarketUiState
 import com.example.ui.viewmodel.MarketViewModel
@@ -149,11 +156,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         val prefsRepo = UserPreferencesRepository(applicationContext)
-        val (initialGuestMode, initialBypass) = runCatching {
+        val (initialGuestMode, initialBypass, initialDarkTheme) = runCatching {
             runBlocking(Dispatchers.IO) {
-                prefsRepo.guestModeEnabled.first() to prefsRepo.offlineGoogleBypassEnabled.first()
+                Triple(
+                    prefsRepo.guestModeEnabled.first(),
+                    prefsRepo.offlineGoogleBypassEnabled.first(),
+                    prefsRepo.darkThemeEnabled.first()
+                )
             }
-        }.getOrDefault(false to false)
+        }.getOrDefault(Triple(false, false, false))
 
         setContent {
             val auth = remember { runCatching { Firebase.auth }.getOrNull() }
@@ -161,6 +172,7 @@ class MainActivity : ComponentActivity() {
                 .collectAsStateWithLifecycle(initialValue = runCatching { auth?.currentUser }.getOrNull())
             val guestModeEnabled by prefsRepo.guestModeEnabled.collectAsStateWithLifecycle(initialValue = initialGuestMode)
             val offlineGoogleBypass by prefsRepo.offlineGoogleBypassEnabled.collectAsStateWithLifecycle(initialValue = initialBypass)
+            val darkThemePref by prefsRepo.darkThemeEnabled.collectAsStateWithLifecycle(initialValue = initialDarkTheme)
             val scope = rememberCoroutineScope()
             val context = LocalContext.current
             val credentialManager = remember(context) { CredentialManager.create(context) }
@@ -171,7 +183,7 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 val user = currentUser
                 if (user == null && !guestModeEnabled) {
-                    TseSignalTheme(darkTheme = true) {
+                    TseSignalTheme(darkTheme = darkThemePref) {
                         AuthScreen(
                             onAuthSuccess = {
                                 scope.launch { prefsRepo.setGuestModeEnabled(false) }
@@ -270,6 +282,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TseSignalAppRoot(
     viewModel: MarketViewModel,
@@ -315,6 +328,7 @@ fun TseSignalAppRoot(
     val signalFilter by viewModel.signalFilter.collectAsStateWithLifecycle()
     val refreshSeconds by viewModel.refreshIntervalSeconds.collectAsStateWithLifecycle()
     val darkTheme by viewModel.darkThemeEnabled.collectAsStateWithLifecycle()
+    val simpleUiMode by viewModel.simpleUiMode.collectAsStateWithLifecycle()
     val backgroundAlertsEnabled by viewModel.backgroundAlertsEnabled.collectAsStateWithLifecycle()
     val useSandbox by viewModel.useSandboxMode.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
@@ -348,16 +362,17 @@ fun TseSignalAppRoot(
         return
     }
 
-    // RTL Layout renders index 0 at the far right and index 4 at the far left (last from right):
-    // نبض بازار -> دیده‌بان و تحلیل -> سیگنال‌ها -> اخبار -> تنظیمات
+    // 4 clean primary destinations in RTL floating capsule dock; Settings opens in a top-bar modal sheet
     val tabs = listOf(
         NavTab(R.string.nav_market, Icons.AutoMirrored.Filled.ShowChart, Icons.AutoMirrored.Outlined.ShowChart, "nav_market"),
         NavTab(R.string.nav_ai_desk, Icons.Filled.Star, Icons.Outlined.StarBorder, "nav_ai_desk"),
         NavTab(R.string.nav_signals, Icons.Filled.Analytics, Icons.Outlined.Analytics, "nav_signals"),
-        NavTab(R.string.nav_radar, Icons.Filled.Newspaper, Icons.Outlined.Newspaper, "nav_news_insider"),
-        NavTab(R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
+        NavTab(R.string.nav_radar, Icons.Filled.Newspaper, Icons.Outlined.Newspaper, "nav_news_insider")
     )
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
+    var newsRequestedSubTab by rememberSaveable { mutableStateOf<Int?>(null) }
+    var newsRequestedSubTabNonce by rememberSaveable { mutableIntStateOf(0) }
     var showQuickSearch by rememberSaveable { mutableStateOf(false) }
 
     val readyStocks = (marketState as? MarketUiState.Ready)?.stocks.orEmpty()
@@ -372,57 +387,66 @@ fun TseSignalAppRoot(
 
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
+            containerColor = MaterialTheme.colorScheme.background,
             topBar = {
                 val fin = LocalFinancialColors.current
                 val currentTab = tabs[selectedTab.coerceIn(0, tabs.lastIndex)]
-                val (barLeft, barRight, barBorder) = when (selectedTab) {
-                    1 -> Triple(fin.yellowSurface, fin.orangeSurfaceEnd, fin.yellowBorder)
-                    2 -> Triple(fin.tealSurface, fin.blueSurfaceEnd, fin.tealBorder)
-                    3 -> Triple(fin.orangeSurface, fin.violetSurfaceEnd, fin.orangeBorder)
-                    4 -> Triple(fin.violetSurface, fin.blueSurfaceEnd, fin.violetBorder)
-                    else -> Triple(fin.blueSurface, fin.violetSurfaceEnd, fin.blueBorder)
-                }
                 Surface(
-                    color = barLeft,
-                    tonalElevation = 2.dp
+                    color = fin.brandHeader,
+                    tonalElevation = 0.dp
                 ) {
-                    Column(
-                        modifier = Modifier.background(
-                            androidx.compose.ui.graphics.Brush.horizontalGradient(
-                                colors = listOf(barLeft, barRight)
-                            )
-                        )
-                    ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .windowInsetsPadding(WindowInsets.statusBars)
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
                                 modifier = Modifier.weight(1f),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                PulsingLiveDot(
-                                    color = if (sessionStatus.phase.shouldAutoPoll) fin.bullish else fin.yellowAccent,
-                                    active = sessionStatus.phase.shouldAutoPoll
-                                )
-                                Column {
-                                    Text(
-                                        text = stringResource(currentTab.titleRes),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(fin.mintAccent.copy(alpha = 0.22f))
+                                        .border(0.8.dp, fin.mintAccent.copy(alpha = 0.55f), RoundedCornerShape(8.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = currentTab.selectedIcon,
+                                        contentDescription = null,
+                                        tint = Color(0xFF4ADE80),
+                                        modifier = Modifier.size(19.dp)
                                     )
+                                }
+                                Column {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(currentTab.titleRes),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        PulsingLiveDot(
+                                            color = if (sessionStatus.phase.shouldAutoPoll) Color(0xFF4ADE80) else Color(0xFFFACC15),
+                                            active = sessionStatus.phase.shouldAutoPoll,
+                                            size = 7.dp
+                                        )
+                                    }
                                     Text(
-                                        text = "${sessionStatus.phase.titleFa} • ${sessionStatus.tehranTimeLabel}",
+                                        text = "${sessionStatus.phase.titleFa} • ${TseFormatter.toPersianDigits(sessionStatus.tehranTimeLabel)}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = Color(0xFFBFD7ED),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -431,19 +455,19 @@ fun TseSignalAppRoot(
 
                             if (portfolioSummary != null) {
                                 val todayUp = portfolioSummary.totalTodayPnlRial >= 0L
-                                val pillAccent = if (todayUp) fin.bullish else fin.bearish
-                                val pillBg = if (todayUp) fin.bullishContainer else fin.bearishContainer
+                                val pillAccent = if (todayUp) Color(0xFF4ADE80) else Color(0xFFFCA5A5)
+                                val pillBg = if (todayUp) Color(0x2E10B981) else Color(0x2EEF4444)
                                 Row(
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(RoundedCornerShape(8.dp))
                                         .background(pillBg)
-                                        .border(0.9.dp, pillAccent.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                                        .border(0.7.dp, pillAccent.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
                                         .clickable { selectedTab = 1 }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        .padding(horizontal = 9.dp, vertical = 6.dp)
                                         .testTag("top_portfolio_summary_pill"),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.AccountBalanceWallet,
@@ -453,7 +477,7 @@ fun TseSignalAppRoot(
                                     )
                                     Text(
                                         text = TseFormatter.percent(portfolioSummary.totalTodayPnlPct),
-                                        fontFamily = JetBrainsMonoFamily,
+                                        fontFamily = VazirmatnFamily,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = pillAccent,
@@ -463,41 +487,47 @@ fun TseSignalAppRoot(
                                 }
                             }
 
-                            Row(
+                            IconButton(
+                                onClick = { showQuickSearch = true },
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
-                                    .border(
-                                        0.9.dp,
-                                        fin.blueBorder,
-                                        RoundedCornerShape(12.dp)
-                                    )
-                                    .clickable { showQuickSearch = true }
-                                    .padding(horizontal = 10.dp, vertical = 7.dp)
-                                    .testTag("global_quick_search_button"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.White.copy(alpha = 0.13f))
+                                    .border(0.7.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(8.dp))
+                                    .testTag("global_quick_search_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Search,
                                     contentDescription = "جستجوی سریع نماد",
-                                    tint = fin.blueAccent,
-                                    modifier = Modifier.size(17.dp)
+                                    tint = Color.White,
+                                    modifier = Modifier.size(19.dp)
                                 )
-                                Text(
-                                    text = "جستجو",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    softWrap = false
+                            }
+
+                            IconButton(
+                                onClick = { showSettingsSheet = true },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.White.copy(alpha = 0.13f))
+                                    .border(0.7.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(8.dp))
+                                    .testTag("nav_settings")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Settings,
+                                    contentDescription = stringResource(R.string.nav_settings),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
                         }
-                        HorizontalDivider(
-                            thickness = 1.dp,
-                            color = barBorder.copy(alpha = 0.65f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.dp)
+                                .background(fin.mintAccent)
                         )
                     }
                 }
@@ -505,53 +535,86 @@ fun TseSignalAppRoot(
             bottomBar = {
                 if (!useRail) {
                     val fin = LocalFinancialColors.current
-                    Column {
-                        HorizontalDivider(
-                            thickness = 1.dp,
-                            color = fin.blueBorder.copy(alpha = 0.55f)
-                        )
-                        NavigationBar(
-                            containerColor = fin.blueSurfaceEnd,
-                            tonalElevation = 4.dp,
-                            windowInsets = WindowInsets.navigationBars
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = 4.dp,
+                        tonalElevation = 0.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .windowInsetsPadding(WindowInsets.navigationBars)
                         ) {
-                            tabs.forEachIndexed { idx, tab ->
-                                val selected = selectedTab == idx
-                                val (tabBg, tabFg) = when (idx) {
-                                    0 -> fin.blueSurface to fin.blueAccent
-                                    1 -> fin.yellowSurface to fin.yellowAccent
-                                    2 -> fin.tealSurface to fin.bullish
-                                    3 -> fin.orangeSurface to fin.orangeAccent
-                                    else -> fin.violetSurface to fin.violetAccent
-                                }
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { selectedTab = idx },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = stringResource(tab.titleRes)
+                            HorizontalDivider(thickness = 0.9.dp, color = fin.border)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                tabs.forEachIndexed { idx, tab ->
+                                    val selected = selectedTab == idx
+                                    val activeBlue = MaterialTheme.colorScheme.primary
+                                    val pillBg by animateColorAsState(
+                                        targetValue = if (selected) activeBlue.copy(alpha = 0.12f) else Color.Transparent,
+                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                        label = "dock_pill_bg_$idx"
+                                    )
+                                    val contentTint by animateColorAsState(
+                                        targetValue = if (selected) activeBlue else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        animationSpec = tween(durationMillis = 160),
+                                        label = "dock_tint_$idx"
+                                    )
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { selectedTab = idx }
+                                            .padding(vertical = 2.dp, horizontal = 4.dp)
+                                            .testTag(tab.tag),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(28.dp)
+                                                .height(2.5.dp)
+                                                .clip(RoundedCornerShape(2.dp))
+                                                .background(if (selected) activeBlue else Color.Transparent)
                                         )
-                                    },
-                                    label = {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(pillBg)
+                                                .padding(horizontal = 14.dp, vertical = 4.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                contentDescription = stringResource(tab.titleRes),
+                                                tint = contentTint,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
                                         Text(
-                                            text = stringResource(tab.titleRes),
+                                            text = when (idx) {
+                                                0 -> "بازار"
+                                                1 -> "دیده‌بان"
+                                                2 -> "تحلیل"
+                                                else -> "کدال"
+                                            },
                                             maxLines = 1,
                                             softWrap = false,
                                             overflow = TextOverflow.Ellipsis,
                                             fontSize = 11.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = contentTint
                                         )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = tabFg,
-                                        selectedTextColor = tabFg,
-                                        indicatorColor = tabBg,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                    ),
-                                    modifier = Modifier.testTag(tab.tag)
-                                )
+                                    }
+                                }
                             }
                         }
                     }
@@ -562,29 +625,13 @@ fun TseSignalAppRoot(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                            colors = listOf(
-                                fin.blueSurfaceEnd.copy(alpha = 0.55f),
-                                MaterialTheme.colorScheme.background,
-                                fin.orangeSurfaceEnd.copy(alpha = 0.28f),
-                                fin.tealSurfaceEnd.copy(alpha = 0.35f)
-                            )
-                        )
-                    )
+                    .background(MaterialTheme.colorScheme.background)
                     .padding(innerPadding)
             ) {
                 if (useRail) {
-                    NavigationRail(containerColor = fin.blueSurfaceEnd) {
+                    NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
                         tabs.forEachIndexed { idx, tab ->
                             val selected = selectedTab == idx
-                            val (tabBg, tabFg) = when (idx) {
-                                0 -> fin.blueSurface to fin.blueAccent
-                                1 -> fin.yellowSurface to fin.yellowAccent
-                                2 -> fin.tealSurface to fin.bullish
-                                3 -> fin.orangeSurface to fin.orangeAccent
-                                else -> fin.violetSurface to fin.violetAccent
-                            }
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { selectedTab = idx },
@@ -596,9 +643,9 @@ fun TseSignalAppRoot(
                                 },
                                 label = { Text(stringResource(tab.titleRes), maxLines = 1) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = tabFg,
-                                    selectedTextColor = tabFg,
-                                    indicatorColor = tabBg,
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = fin.blueSurface,
                                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 ),
@@ -619,7 +666,10 @@ fun TseSignalAppRoot(
                     AnimatedContent(
                         targetState = selectedTab,
                         transitionSpec = {
-                            fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(130))
+                            directionalTabTransition(
+                                isForward = targetState > initialState,
+                                isRtl = true
+                            )
                         },
                         label = "main_tab_transition"
                     ) { tabIdx ->
@@ -641,14 +691,21 @@ fun TseSignalAppRoot(
                                 onEnterSandbox = viewModel::switchToSandboxMode,
                                 onToggleWatchlist = viewModel::toggleWatchlist,
                                 onOpenSymbol = viewModel::openSymbolDetail,
-                                onOpenSettings = { selectedTab = 4 },
+                                onOpenSettings = { showSettingsSheet = true },
+                                onOpenIpoRadar = {
+                                    newsRequestedSubTab = 2
+                                    newsRequestedSubTabNonce += 1
+                                    selectedTab = 3
+                                },
                                 modifier = contentModifier,
                                 pinnedCodes = pinnedCodes,
                                 onTogglePin = viewModel::togglePinnedSymbol,
                                 activeSort = marketSort,
                                 onSortSelect = viewModel::selectMarketSort,
                                 isRefreshingSentiment = isRefreshingSentiment,
-                                onRefreshSentiment = viewModel::refreshMarketSentiment
+                                onRefreshSentiment = viewModel::refreshMarketSentiment,
+                                simpleUiMode = simpleUiMode,
+                                onToggleSimpleUiMode = viewModel::setSimpleUiMode
                             )
                             1 -> WatchlistAndAiScreen(
                                 marketState = marketState,
@@ -704,58 +761,101 @@ fun TseSignalAppRoot(
                                 onRetryLive = viewModel::retryLiveConnection,
                                 onEnterSandbox = viewModel::switchToSandboxMode,
                                 onOpenSymbol = viewModel::openSymbolDetail,
-                                onOpenSettings = { selectedTab = 4 },
+                                onOpenSettings = { showSettingsSheet = true },
+                                simpleUiMode = simpleUiMode,
                                 modifier = contentModifier
                             )
-                            3 -> NewsAndInsiderScreen(
+                            else -> NewsAndInsiderScreen(
                                 marketState = marketState,
                                 isRefreshing = isRefreshing,
                                 onRefreshNews = viewModel::refreshNewsNow,
                                 onRetryLive = viewModel::retryLiveConnection,
                                 onEnterSandbox = viewModel::switchToSandboxMode,
                                 onOpenSymbol = viewModel::openSymbolDetail,
-                                onOpenSettings = { selectedTab = 4 },
-                                modifier = contentModifier
-                            )
-                            else -> SettingsScreen(
-                                customApiConfig = customApiConfig,
-                                customApiTestState = customApiTestState,
-                                refreshSeconds = refreshSeconds,
-                                darkThemeEnabled = darkTheme,
-                                backgroundAlertsEnabled = backgroundAlertsEnabled,
-                                useSandboxMode = useSandbox,
-                                userDisplayName = userDisplayName,
-                                userEmail = userEmail,
-                                isGuestUser = isGuestUser,
-                                isLocalOnlyMode = isLocalOnlyMode,
-                                offlineGoogleBypass = offlineGoogleBypass,
-                                isSigningIn = isSigningIn,
-                                authActionMessage = authActionMessage,
-                                syncErrorMessage = syncErrorMessage,
-                                backupStatusMessage = backupStatusMessage,
-                                onTestCustomApi = viewModel::testCustomApiConnection,
-                                onSaveCustomApi = viewModel::saveAndApplyCustomApi,
-                                onResetCustomApi = viewModel::resetCustomApiToOfficial,
-                                onClearCustomApiTestState = viewModel::clearCustomApiTestState,
-                                onSelectRefreshInterval = viewModel::setRefreshInterval,
-                                onToggleTheme = viewModel::toggleTheme,
-                                onToggleBackgroundAlerts = viewModel::setBackgroundAlertsEnabled,
-                                onSwitchToSandbox = viewModel::switchToSandboxMode,
-                                onRetryLive = viewModel::retryLiveConnection,
-                                onDismissSyncError = viewModel::clearSyncError,
-                                onToggleOfflineGoogleBypass = onToggleOfflineGoogleBypass,
-                                onSignInWithGoogle = onSignInWithGoogle,
-                                onSignOut = onSignOut,
-                                onDismissBackupStatus = viewModel::clearBackupStatusMessage,
-                                onBuildJournalCsv = viewModel::buildJournalCsv,
-                                onBuildPortfoliosCsv = viewModel::buildPortfoliosCsv,
-                                onBuildFullBackupJson = viewModel::buildFullBackupJson,
-                                onImportFullBackupJson = viewModel::importFullBackupJson,
+                                onOpenSettings = { showSettingsSheet = true },
+                                requestedSubTab = newsRequestedSubTab,
+                                requestedSubTabNonce = newsRequestedSubTabNonce,
                                 modifier = contentModifier
                             )
                         }
                     }
                 }
+            }
+        }
+    }
+
+    if (showSettingsSheet) {
+        BackHandler { showSettingsSheet = false }
+        val settingsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showSettingsSheet = false },
+            sheetState = settingsSheetState,
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.nav_settings),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    IconButton(
+                        onClick = { showSettingsSheet = false },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("close_settings_sheet")
+                    ) {
+                        Icon(Icons.Outlined.Close, contentDescription = "بستن تنظیمات")
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                SettingsScreen(
+                    customApiConfig = customApiConfig,
+                    customApiTestState = customApiTestState,
+                    refreshSeconds = refreshSeconds,
+                    darkThemeEnabled = darkTheme,
+                    backgroundAlertsEnabled = backgroundAlertsEnabled,
+                    useSandboxMode = useSandbox,
+                    userDisplayName = userDisplayName,
+                    userEmail = userEmail,
+                    isGuestUser = isGuestUser,
+                    isLocalOnlyMode = isLocalOnlyMode,
+                    offlineGoogleBypass = offlineGoogleBypass,
+                    isSigningIn = isSigningIn,
+                    authActionMessage = authActionMessage,
+                    syncErrorMessage = syncErrorMessage,
+                    backupStatusMessage = backupStatusMessage,
+                    onTestCustomApi = viewModel::testCustomApiConnection,
+                    onSaveCustomApi = viewModel::saveAndApplyCustomApi,
+                    onResetCustomApi = viewModel::resetCustomApiToOfficial,
+                    onClearCustomApiTestState = viewModel::clearCustomApiTestState,
+                    onSelectRefreshInterval = viewModel::setRefreshInterval,
+                    onToggleTheme = viewModel::toggleTheme,
+                    onToggleBackgroundAlerts = viewModel::setBackgroundAlertsEnabled,
+                    onSwitchToSandbox = viewModel::switchToSandboxMode,
+                    onRetryLive = viewModel::retryLiveConnection,
+                    onDismissSyncError = viewModel::clearSyncError,
+                    onToggleOfflineGoogleBypass = onToggleOfflineGoogleBypass,
+                    onSignInWithGoogle = onSignInWithGoogle,
+                    onSignOut = onSignOut,
+                    onDismissBackupStatus = viewModel::clearBackupStatusMessage,
+                    onBuildJournalCsv = viewModel::buildJournalCsv,
+                    onBuildPortfoliosCsv = viewModel::buildPortfoliosCsv,
+                    onBuildFullBackupJson = viewModel::buildFullBackupJson,
+                    onImportFullBackupJson = viewModel::importFullBackupJson,
+                    simpleUiMode = simpleUiMode,
+                    onToggleSimpleUiMode = viewModel::setSimpleUiMode,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 680.dp)
+                )
             }
         }
     }
@@ -934,13 +1034,13 @@ private fun QuickSymbolSearchDialog(
                                         Column(horizontalAlignment = Alignment.End) {
                                             Text(
                                                 text = TseFormatter.price(stock.lastPrice),
-                                                fontFamily = JetBrainsMonoFamily,
+                                                fontFamily = VazirmatnFamily,
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 12.sp
                                             )
                                             Text(
                                                 text = TseFormatter.percent(stock.lastChangePct),
-                                                fontFamily = JetBrainsMonoFamily,
+                                                fontFamily = VazirmatnFamily,
                                                 fontSize = 11.sp,
                                                 color = if (stock.lastChangePct >= 0) fin.bullish else fin.bearish
                                             )

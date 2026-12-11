@@ -38,7 +38,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -61,8 +63,8 @@ import com.example.model.SignalAssessment
 import com.example.model.VolumeProfileResult
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
+import com.example.ui.theme.VazirmatnFamily
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -161,8 +163,8 @@ fun ConfluenceGauge(
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                text = "$score",
-                fontFamily = JetBrainsMonoFamily,
+                text = TseFormatter.toPersianDigits(score.toString()),
+                fontFamily = VazirmatnFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp,
                 color = accentColor
@@ -200,9 +202,10 @@ fun InteractiveCandlestickChart(
     modifier: Modifier = Modifier
 ) {
     val fin = LocalFinancialColors.current
-    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+    val haptic = LocalHapticFeedback.current
+    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
     val crosshairColor = ElectricCyan.copy(alpha = 0.7f)
-    val surfaceBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+    val surfaceBg = MaterialTheme.colorScheme.surfaceContainerLow
     val textMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
 
     val allCandles = remember(candles) { candles.takeLast(120) }
@@ -224,6 +227,9 @@ fun InteractiveCandlestickChart(
     val effectiveSelectedIdx = (selectedLocalIdx ?: internalSelectedIdx)
         .coerceIn(0, (displayCandles.size - 1).coerceAtLeast(0))
     val updateSelectedIdx: (Int) -> Unit = { idx ->
+        if (idx != effectiveSelectedIdx) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
         internalSelectedIdx = idx
         onSelectLocalIdx?.invoke(idx)
     }
@@ -231,9 +237,9 @@ fun InteractiveCandlestickChart(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(surfaceBg)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
             .padding(12.dp)
     ) {
         val active = displayCandles.getOrNull(effectiveSelectedIdx)
@@ -244,26 +250,28 @@ fun InteractiveCandlestickChart(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = active.dateLabel,
+                    text = TseFormatter.toPersianDigits(active.dateLabel),
                     style = MaterialTheme.typography.labelMedium,
-                    color = ElectricCyan
+                    fontWeight = FontWeight.Bold,
+                    color = fin.blueAccent
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "O:${TseFormatter.price(active.open)}  H:${TseFormatter.price(active.high)}",
-                        fontFamily = JetBrainsMonoFamily,
+                        text = "باز:${TseFormatter.price(active.open)}  بیش:${TseFormatter.price(active.high)}",
+                        fontFamily = VazirmatnFamily,
                         fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "L:${TseFormatter.price(active.low)}  C:${TseFormatter.price(active.close)}",
-                        fontFamily = JetBrainsMonoFamily,
+                        text = "کم:${TseFormatter.price(active.low)}  پایان:${TseFormatter.price(active.close)}",
+                        fontFamily = VazirmatnFamily,
                         fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
                         color = if (active.close >= active.open) fin.bullish else fin.bearish
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
         }
 
         if (onZoomChange != null || onPanChange != null) {
@@ -272,31 +280,45 @@ fun InteractiveCandlestickChart(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "بازه: ${displayCandles.size} کندل از ${allCandles.size}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (onPanChange != null) {
+                if (onZoomChange != null) {
+                    val presets = listOf(30, 60, 90, 120).filter { it <= allCandles.size.coerceAtLeast(30) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        presets.forEach { presetCount ->
+                            val targetCount = presetCount.coerceAtMost(allCandles.size.coerceAtLeast(1))
+                            val isSelectedPreset = abs(clampedVisible - targetCount) <= 5
+                            ChartToolbarButton(
+                                label = "${TseFormatter.toPersianDigits(presetCount.toString())} روز",
+                                enabled = true,
+                                selected = isSelectedPreset
+                            ) {
+                                onZoomChange(targetCount)
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        text = TseFormatter.toPersianDigits("${displayCandles.size} کندل"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (onPanChange != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                         ChartToolbarButton("◀", enabled = clampedPanBack < maxPanBack) {
                             onPanChange((clampedPanBack + 12).coerceAtMost(maxPanBack))
+                        }
+                        if (clampedPanBack > 0) {
+                            ChartToolbarButton("امروز", enabled = true, selected = true) {
+                                onPanChange(0)
+                            }
                         }
                         ChartToolbarButton("▶", enabled = clampedPanBack > 0) {
                             onPanChange((clampedPanBack - 12).coerceAtLeast(0))
                         }
                     }
-                    if (onZoomChange != null) {
-                        ChartToolbarButton("+", enabled = clampedVisible > 24) {
-                            onZoomChange((clampedVisible - 15).coerceAtLeast(24))
-                        }
-                        ChartToolbarButton("−", enabled = clampedVisible < allCandles.size) {
-                            onZoomChange((clampedVisible + 20).coerceAtMost(allCandles.size))
-                        }
-                    }
                 }
             }
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
         }
 
         // Charts always render time Left-to-Right
@@ -413,7 +435,7 @@ fun InteractiveCandlestickChart(
                         )
                         val pocText = textMeasurer.measure(
                             text = AnnotatedString("POC ${TseFormatter.price(volumeProfile.pocPrice)}"),
-                            style = TextStyle(color = AmberGold, fontSize = 9.sp, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold)
+                            style = TextStyle(color = AmberGold, fontSize = 9.sp, fontFamily = VazirmatnFamily, fontWeight = FontWeight.Bold)
                         )
                         drawText(pocText, topLeft = Offset(4f, (pocY - pocText.size.height - 2f).coerceAtLeast(0f)))
                     }
@@ -498,7 +520,7 @@ fun InteractiveCandlestickChart(
                             )
                             val measured = textMeasurer.measure(
                                 text = AnnotatedString("$tag ${TseFormatter.price(pVal)}"),
-                                style = TextStyle(color = lineColor, fontSize = 9.sp, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold)
+                                style = TextStyle(color = lineColor, fontSize = 9.sp, fontFamily = VazirmatnFamily, fontWeight = FontWeight.Bold)
                             )
                             val tx = (size.width - measured.size.width - 6f).coerceAtLeast(4f)
                             drawText(measured, topLeft = Offset(tx, (ly - measured.size.height - 1f).coerceAtLeast(0f)))
@@ -528,7 +550,7 @@ fun InteractiveCandlestickChart(
                                 style = TextStyle(
                                     color = fibColor,
                                     fontSize = 9.sp,
-                                    fontFamily = JetBrainsMonoFamily,
+                                    fontFamily = VazirmatnFamily,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             )
@@ -672,34 +694,43 @@ fun InteractiveCandlestickChart(
 private fun ChartToolbarButton(
     label: String,
     enabled: Boolean,
+    selected: Boolean = false,
     onClick: () -> Unit
 ) {
+    val fin = LocalFinancialColors.current
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(
-                if (enabled) ElectricCyan.copy(alpha = 0.16f)
-                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                when {
+                    selected -> fin.brandHeader
+                    enabled -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    else -> MaterialTheme.colorScheme.surfaceContainer
+                }
             )
             .border(
                 1.dp,
-                if (enabled) ElectricCyan.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-                RoundedCornerShape(6.dp)
+                if (selected) fin.brandHeader else fin.border,
+                RoundedCornerShape(8.dp)
             )
             .then(
                 if (enabled) Modifier.pointerInput(onClick) {
                     detectTapGestures { onClick() }
                 } else Modifier
             )
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = 9.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            fontFamily = JetBrainsMonoFamily,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (enabled) ElectricCyan else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+            fontFamily = VazirmatnFamily,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = when {
+                selected -> Color.White
+                enabled -> MaterialTheme.colorScheme.onSurface
+                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+            }
         )
     }
 }
@@ -715,8 +746,8 @@ fun RsiMacdSubChart(
     modifier: Modifier = Modifier
 ) {
     val fin = LocalFinancialColors.current
-    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-    val bg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+    val bg = MaterialTheme.colorScheme.surfaceContainerLow
 
     val total = overlays.rsi14.size
     val maxWindow = min(120, total)
@@ -739,8 +770,8 @@ fun RsiMacdSubChart(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(bg)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(
@@ -763,7 +794,7 @@ fun RsiMacdSubChart(
                 )
                 Text(
                     text = rsiVal?.let { TseFormatter.decimal(it, 1) } ?: "--",
-                    fontFamily = JetBrainsMonoFamily,
+                    fontFamily = VazirmatnFamily,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = rsiColor
@@ -781,7 +812,7 @@ fun RsiMacdSubChart(
                     text = if (macdV != null && sigV != null && histV != null) {
                         "M:${TseFormatter.decimal(macdV, 1)} S:${TseFormatter.decimal(sigV, 1)} H:${TseFormatter.decimal(histV, 1)}"
                     } else "--",
-                    fontFamily = JetBrainsMonoFamily,
+                    fontFamily = VazirmatnFamily,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = if ((histV ?: 0.0) >= 0.0) fin.bullish else fin.bearish
@@ -924,9 +955,9 @@ fun OrderBookDepthView(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -962,8 +993,8 @@ fun OrderBookDepthView(
                             .background(fin.bullishContainer)
                     )
                     Text(
-                        text = "${lvl.bidCount} | ${TseFormatter.volumeShort(lvl.bidVolume)}",
-                        fontFamily = JetBrainsMonoFamily,
+                        text = TseFormatter.toPersianDigits("${lvl.bidCount} | ${TseFormatter.volumeShort(lvl.bidVolume)}"),
+                        fontFamily = VazirmatnFamily,
                         fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(horizontal = 6.dp)
@@ -972,7 +1003,7 @@ fun OrderBookDepthView(
 
                 Text(
                     text = TseFormatter.price(lvl.bidPrice),
-                    fontFamily = JetBrainsMonoFamily,
+                    fontFamily = VazirmatnFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
                     color = fin.bullish,
@@ -982,7 +1013,7 @@ fun OrderBookDepthView(
 
                 Text(
                     text = TseFormatter.price(lvl.askPrice),
-                    fontFamily = JetBrainsMonoFamily,
+                    fontFamily = VazirmatnFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
                     color = fin.bearish,
@@ -1005,8 +1036,8 @@ fun OrderBookDepthView(
                             .background(fin.bearishContainer)
                     )
                     Text(
-                        text = "${TseFormatter.volumeShort(lvl.askVolume)} | ${lvl.askCount}",
-                        fontFamily = JetBrainsMonoFamily,
+                        text = TseFormatter.toPersianDigits("${TseFormatter.volumeShort(lvl.askVolume)} | ${lvl.askCount}"),
+                        fontFamily = VazirmatnFamily,
                         fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(horizontal = 6.dp)
@@ -1023,16 +1054,16 @@ fun IntradaySmartMoneyChart(
     modifier: Modifier = Modifier
 ) {
     val fin = LocalFinancialColors.current
-    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-    val bg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+    val bg = MaterialTheme.colorScheme.surfaceContainer
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(bg)
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
-            .padding(10.dp),
+            .border(1.dp, fin.border, RoundedCornerShape(10.dp))
+            .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
@@ -1044,13 +1075,13 @@ fun IntradaySmartMoneyChart(
                 text = "روند روزانه قدرت خریدار و ورود پول (۹:۰۰ تا ۱۲:۳۰)",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = ElectricCyan
+                color = fin.blueAccent
             )
             if (points.isNotEmpty()) {
                 val latest = points.last()
                 Text(
                     text = "قدرت ${TseFormatter.decimal(latest.buyerPowerRatio)}x | سرانه خرید ${TseFormatter.decimal(latest.buyerPerCapitaMT, 0)} م.ت",
-                    fontFamily = JetBrainsMonoFamily,
+                    fontFamily = VazirmatnFamily,
                     fontSize = 10.sp,
                     color = if (latest.buyerPowerRatio >= 1.3) fin.bullish else MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1128,8 +1159,8 @@ fun IntradaySmartMoneyChart(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "شروع: ${points.first().timeLabel}",
-                fontFamily = JetBrainsMonoFamily,
+                text = "شروع: ${TseFormatter.toPersianDigits(points.first().timeLabel)}",
+                fontFamily = VazirmatnFamily,
                 fontSize = 10.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1139,8 +1170,8 @@ fun IntradaySmartMoneyChart(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = "آخرین: ${points.last().timeLabel}",
-                fontFamily = JetBrainsMonoFamily,
+                text = "آخرین: ${TseFormatter.toPersianDigits(points.last().timeLabel)}",
+                fontFamily = VazirmatnFamily,
                 fontSize = 10.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1155,16 +1186,16 @@ fun RelativeStrengthChart(
 ) {
     val fin = LocalFinancialColors.current
     val accent = if (rs.isOutperforming) fin.bullish else fin.bearish
-    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-    val bg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+    val bg = MaterialTheme.colorScheme.surfaceContainerLow
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(bg)
-            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-            .padding(10.dp),
+            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+            .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
@@ -1180,7 +1211,7 @@ fun RelativeStrengthChart(
             )
             Text(
                 text = TseFormatter.percent(rs.rsReturnDeltaPct),
-                fontFamily = JetBrainsMonoFamily,
+                fontFamily = VazirmatnFamily,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = accent

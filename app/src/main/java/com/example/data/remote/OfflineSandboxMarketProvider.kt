@@ -362,6 +362,35 @@ object OfflineSandboxMarketProvider {
             publishDateTime = "امروز ۱۱:۲۰",
             source = NewsSourceKind.SENA,
             explicitSymbol = "وبملت"
+        ),
+        RawNewsRecord(
+            title = "اطلاعیه ناظر: عرضه اولیه سهام شرکت دانش‌بنیان (فنوآور) امروز به روش ثبت سفارش",
+            summary = "عرضه اولیه ۱۲ درصد از سهام شرکت فن‌آوری پردازش نوین (${com.example.domain.MarketClock.currentJalaliDate().toFormattedLabel()}) در دامنه قیمت ۲,۸۵۰ تا ۳,۱۰۰ ریال و حداکثر ۶۰۰ سهم برای هر کد حقیقی و حقوقی.",
+            publishDateTime = "امروز ۰۸:۳۵",
+            source = NewsSourceKind.SUPERVISOR,
+            explicitSymbol = "فنوآور"
+        ),
+        RawNewsRecord(
+            title = "آگهی عرضه اولیه سهام شرکت صنعتی (سپارک) در فرابورس ایران — تاریخ ${com.example.domain.MarketClock.currentJalaliDate(daysOffset = 2).toFormattedLabel()}",
+            summary = "شرایط عرضه اولیه فرابورس: دامنه قیمت ۴,۲۰۰ تا ۴,۶۵۰ ریال با سهمیه حداکثر ۵۰۰ سهم برای هر کد معاملاتی به روش بوک‌بیلدینگ.",
+            publishDateTime = "کدال • روز جاری",
+            source = NewsSourceKind.CODAL,
+            explicitSymbol = "سپارک",
+            url = "https://www.codal.ir"
+        ),
+        RawNewsRecord(
+            title = "اعلام جزئیات عرضه اولیه صندوق سهامی (نویدیک) در بازار بورس — تاریخ ${com.example.domain.MarketClock.currentJalaliDate(daysOffset = 5).toFormattedLabel()}",
+            summary = "پذیره‌نویسی اولیه واحدهای سرمایه‌گذاری به روش قیمت ثابت ۱۰,۰۰۰ ریال با سقف ۱,۵۰۰ واحد برای هر کد حقیقی.",
+            publishDateTime = "بورس‌نیوز • پیش‌رو",
+            source = NewsSourceKind.BOURSENEWS,
+            explicitSymbol = "نویدیک"
+        ),
+        RawNewsRecord(
+            title = "اطلاعیه کدال: گزارش کشف قیمت و تخصیص عرضه اولیه (پارس‌انرژی) با قیمت ۳,۴۸۰ ریال",
+            summary = "عرضه اولیه شرکت تولید برق پارس‌انرژی در تاریخ ${com.example.domain.MarketClock.currentJalaliDate(daysOffset = -4).toFormattedLabel()} با مشارکت ۱.۹ میلیون کد با تخصیص ۴۲۰ سهم به پایان رسید.",
+            publishDateTime = com.example.domain.MarketClock.currentJalaliDate(daysOffset = -4).toFormattedLabel(),
+            source = NewsSourceKind.CODAL,
+            explicitSymbol = "پارس‌انرژی"
         )
     )
 }

@@ -75,8 +75,8 @@ import com.example.model.ScreenerOperator
 import com.example.model.StockSnapshot
 import com.example.ui.components.TseFormatter
 import com.example.ui.components.pressBounceClickable
-import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFinancialColors
+import com.example.ui.theme.VazirmatnFamily
 
 @Composable
 fun CustomScreenerHeaderCard(
@@ -97,16 +97,23 @@ fun CustomScreenerHeaderCard(
     val activeStrategy = strategies.firstOrNull { it.id == selectedStrategyId } ?: strategies.firstOrNull()
 
     ElevatedCard(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = fin.blueSurface
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.blueBorder, RoundedCornerShape(18.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
             .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
     ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(fin.brandHeader)
+            )
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -232,7 +239,7 @@ fun CustomScreenerHeaderCard(
                             )
                             Text(
                                 text = "برتری: ${TseFormatter.percent(backtestResult.excessReturnPct)}",
-                                fontFamily = JetBrainsMonoFamily,
+                                fontFamily = VazirmatnFamily,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = excessColor,
@@ -245,7 +252,7 @@ fun CustomScreenerHeaderCard(
                                 Text("نرخ برد", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     "${TseFormatter.decimal(backtestResult.winRatePct, 0)}٪",
-                                    fontFamily = JetBrainsMonoFamily,
+                                    fontFamily = VazirmatnFamily,
                                     fontWeight = FontWeight.Bold,
                                     color = if (backtestResult.winRatePct >= 50.0) fin.bullish else fin.warning,
                                     maxLines = 1,
@@ -256,7 +263,7 @@ fun CustomScreenerHeaderCard(
                                 Text("میانگین خالص", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     TseFormatter.percent(backtestResult.avgReturnPct),
-                                    fontFamily = JetBrainsMonoFamily,
+                                    fontFamily = VazirmatnFamily,
                                     fontWeight = FontWeight.Bold,
                                     color = if (backtestResult.avgReturnPct >= 0.0) fin.bullish else fin.bearish,
                                     maxLines = 1,
@@ -267,7 +274,7 @@ fun CustomScreenerHeaderCard(
                                 Text("بازده معیار", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     TseFormatter.percent(backtestResult.benchmarkReturnPct),
-                                    fontFamily = JetBrainsMonoFamily,
+                                    fontFamily = VazirmatnFamily,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     softWrap = false
@@ -277,7 +284,7 @@ fun CustomScreenerHeaderCard(
                                 Text("حداکثر افت", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     "-${TseFormatter.decimal(backtestResult.maxDrawdownPct, 1)}٪",
-                                    fontFamily = JetBrainsMonoFamily,
+                                    fontFamily = VazirmatnFamily,
                                     fontWeight = FontWeight.Bold,
                                     color = fin.warning,
                                     maxLines = 1,
@@ -295,6 +302,7 @@ fun CustomScreenerHeaderCard(
                     }
                 }
             }
+        }
         }
     }
 
@@ -461,18 +469,18 @@ fun OptionsSentimentHeaderCard(
     val pcrColor = when {
         summary.putCallRatio < 0.45 -> fin.bullish
         summary.putCallRatio > 0.95 -> fin.bearish
-        else -> fin.orangeAccent
+        else -> fin.indigoAccent
     }
 
     ElevatedCard(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = fin.orangeSurface
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.orangeBorder, RoundedCornerShape(18.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
             .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -491,7 +499,7 @@ fun OptionsSentimentHeaderCard(
                 )
                 Text(
                     text = "PCR: ${TseFormatter.decimal(summary.putCallRatio, 2)}",
-                    fontFamily = JetBrainsMonoFamily,
+                    fontFamily = VazirmatnFamily,
                     fontWeight = FontWeight.Bold,
                     color = pcrColor,
                     maxLines = 1,
@@ -508,11 +516,11 @@ fun OptionsSentimentHeaderCard(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("ارزش کل Call", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(TseFormatter.marketValueCompact(summary.callValueRial), fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, color = fin.bullish, maxLines = 1, softWrap = false)
+                    Text(TseFormatter.marketValueCompact(summary.callValueRial), fontFamily = VazirmatnFamily, fontWeight = FontWeight.Bold, color = fin.bullish, maxLines = 1, softWrap = false)
                 }
                 Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                     Text("ارزش کل Put", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(TseFormatter.marketValueCompact(summary.putValueRial), fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, color = fin.bearish, maxLines = 1, softWrap = false)
+                    Text(TseFormatter.marketValueCompact(summary.putValueRial), fontFamily = VazirmatnFamily, fontWeight = FontWeight.Bold, color = fin.bearish, maxLines = 1, softWrap = false)
                 }
             }
             OutlinedTextField(
@@ -589,20 +597,18 @@ fun OptionContractCard(
     val fin = LocalFinancialColors.current
     val isCall = contract.kind == OptionKind.CALL
     val accent = if (isCall) fin.bullish else fin.bearish
-    val cardBg = if (isCall) fin.tealSurface else fin.orangeSurface
-    val cardBorder = if (isCall) fin.tealBorder else fin.orangeBorder
 
     ElevatedCard(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = cardBg
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
         modifier = modifier
             .fillMaxWidth()
             .testTag("option_card_${contract.symbol}")
-            .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, cardBorder, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
             .pressBounceClickable(onClick = onClick)
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -635,7 +641,7 @@ fun OptionContractCard(
                 }
                 Text(
                     text = "اهرم ${TseFormatter.decimal(contract.impliedLeverage, 1)}x",
-                    fontFamily = JetBrainsMonoFamily,
+                    fontFamily = VazirmatnFamily,
                     fontSize = 11.sp,
                     color = fin.blueAccent,
                     fontWeight = FontWeight.Bold,
@@ -679,7 +685,7 @@ fun OptionContractCard(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = "اعمال: ${TseFormatter.price(contract.strikePrice)}",
-                    fontFamily = JetBrainsMonoFamily,
+                    fontFamily = VazirmatnFamily,
                     fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -687,7 +693,7 @@ fun OptionContractCard(
                 )
                 Text(
                     text = "پرمیوم: ${TseFormatter.price(contract.premiumPrice)}",
-                    fontFamily = JetBrainsMonoFamily,
+                    fontFamily = VazirmatnFamily,
                     fontSize = 11.sp,
                     color = accent,
                     maxLines = 1,
@@ -697,7 +703,7 @@ fun OptionContractCard(
                 )
                 Text(
                     text = "ارزش: ${TseFormatter.marketValueCompact(contract.valueRial)}",
-                    fontFamily = JetBrainsMonoFamily,
+                    fontFamily = VazirmatnFamily,
                     fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -712,7 +718,7 @@ fun OptionContractCard(
             ) {
                 Text(
                     text = "موقعیت باز: ${TseFormatter.volumeShort(contract.openInterest)} • حجم: ${TseFormatter.volumeShort(contract.volume)}",
-                    fontFamily = JetBrainsMonoFamily,
+                    fontFamily = VazirmatnFamily,
                     fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -742,15 +748,15 @@ fun BlockTradeCard(
     val chgColor = if (item.changePct >= 0) fin.bullish else fin.bearish
 
     ElevatedCard(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = fin.blueSurface
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, fin.blueBorder, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
             .then(if (onClick != null) Modifier.pressBounceClickable(onClick = onClick) else Modifier)
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -775,7 +781,7 @@ fun BlockTradeCard(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
+                            .background(fin.blueSurface)
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(item.tag, fontSize = 10.sp, color = fin.blueAccent, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
@@ -783,7 +789,7 @@ fun BlockTradeCard(
                 }
                 Text(
                     text = TseFormatter.percent(item.changePct),
-                    fontFamily = JetBrainsMonoFamily,
+                    fontFamily = VazirmatnFamily,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = chgColor,
@@ -799,9 +805,9 @@ fun BlockTradeCard(
                 overflow = TextOverflow.Ellipsis
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("قیمت: ${TseFormatter.price(item.price)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text("حجم: ${TseFormatter.volumeShort(item.volume)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-                Text("ارزش: ${TseFormatter.marketValueCompact(item.valueRial)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, color = fin.blueAccent, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                Text("قیمت: ${TseFormatter.price(item.price)}", fontFamily = VazirmatnFamily, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text("حجم: ${TseFormatter.volumeShort(item.volume)}", fontFamily = VazirmatnFamily, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                Text("ارزش: ${TseFormatter.marketValueCompact(item.valueRial)}", fontFamily = VazirmatnFamily, fontSize = 11.sp, color = fin.blueAccent, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
             }
         }
     }
@@ -821,14 +827,14 @@ fun EtfBubbleHeaderCard(
     val bubbleCount = withNav.count { (it.etfNavBubblePct ?: 0.0) >= 1.5 }
 
     ElevatedCard(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = fin.yellowSurface
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.yellowBorder, RoundedCornerShape(18.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -846,7 +852,7 @@ fun EtfBubbleHeaderCard(
                 )
                 Text(
                     text = "میانگین: ${TseFormatter.percent(avgBubble)}",
-                    fontFamily = JetBrainsMonoFamily,
+                    fontFamily = VazirmatnFamily,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (avgBubble <= 0.0) fin.bullish else fin.warning,
@@ -890,12 +896,12 @@ fun EtfBubbleScannerCard(
     }
     val cardSurface = when {
         bubble != null && bubble <= -0.8 -> fin.tealSurface
-        bubble != null && bubble >= 1.5 -> fin.orangeSurface
+        bubble != null && bubble >= 1.5 -> fin.roseSurface
         else -> fin.yellowSurface
     }
     val cardBorder = when {
         bubble != null && bubble <= -0.8 -> fin.tealBorder
-        bubble != null && bubble >= 1.5 -> fin.orangeBorder
+        bubble != null && bubble >= 1.5 -> fin.roseBorder
         else -> fin.yellowBorder
     }
     val feeClass = remember(stock.insCode, stock.board, stock.symbol, stock.name) {
@@ -903,15 +909,15 @@ fun EtfBubbleScannerCard(
     }
 
     ElevatedCard(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = cardSurface
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, cardBorder, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
             .pressBounceClickable(onClick = onClick)
             .testTag("etf_bubble_card_${stock.symbol}")
     ) {
@@ -937,7 +943,7 @@ fun EtfBubbleScannerCard(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
+                            .background(fin.blueSurface)
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(category.titleFa, fontSize = 10.sp, color = fin.blueAccent, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
@@ -948,7 +954,7 @@ fun EtfBubbleScannerCard(
                         if (bubble >= 0.0) "حباب +${TseFormatter.decimal(bubble, 2)}٪"
                         else "تخفیف ${TseFormatter.decimal(bubble, 2)}٪"
                     } else "NAV نامشخص",
-                    fontFamily = JetBrainsMonoFamily,
+                    fontFamily = VazirmatnFamily,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = navColor,
@@ -964,10 +970,10 @@ fun EtfBubbleScannerCard(
                 overflow = TextOverflow.Ellipsis
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("تابلو: ${TseFormatter.price(stock.lastPrice)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text("تابلو: ${TseFormatter.price(stock.lastPrice)}", fontFamily = VazirmatnFamily, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Text(
                     text = "NAV: ${stock.etfCancelNav?.let { TseFormatter.price(it) } ?: "--"}",
-                    fontFamily = JetBrainsMonoFamily,
+                    fontFamily = VazirmatnFamily,
                     fontSize = 11.sp,
                     color = fin.blueAccent,
                     maxLines = 1,
@@ -977,7 +983,7 @@ fun EtfBubbleScannerCard(
                 )
                 Text(
                     text = TseFormatter.percent(stock.lastChangePct),
-                    fontFamily = JetBrainsMonoFamily,
+                    fontFamily = VazirmatnFamily,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (stock.lastChangePct >= 0.0) fin.bullish else fin.bearish,

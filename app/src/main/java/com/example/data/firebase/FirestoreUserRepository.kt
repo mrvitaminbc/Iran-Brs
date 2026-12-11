@@ -49,7 +49,7 @@ data class UserProfileDoc(
     val portfolioCapitalRial: Long = 1_000_000_000L,
     val riskPerTradePct: Double = 2.0,
     val refreshIntervalSeconds: Long = 30L,
-    val darkThemeEnabled: Boolean = true,
+    val darkThemeEnabled: Boolean = false,
     val backgroundAlertsEnabled: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -182,7 +182,7 @@ class FirestoreUserRepository(
                     "portfolioCapitalRial" to 1_000_000_000L,
                     "riskPerTradePct" to 2.0,
                     "refreshIntervalSeconds" to 30L,
-                    "darkThemeEnabled" to true,
+                    "darkThemeEnabled" to false,
                     "backgroundAlertsEnabled" to false,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()

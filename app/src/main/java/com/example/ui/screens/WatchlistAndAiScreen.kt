@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,16 +54,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.launch
 import com.example.ui.components.PulsingLiveDot
 import com.example.ui.components.TseFormatter
+import com.example.ui.components.directionalTabTransition
 import com.example.ui.components.responsiveCardGrid
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -125,8 +127,6 @@ fun WatchlistAndAiScreen(
 ) {
     val fin = LocalFinancialColors.current
     val context = LocalContext.current
-    val listState = rememberLazyListState()
-    val coroutineScope = rememberCoroutineScope()
     val alertRuleInsCodes = remember(alertRules) { alertRules.mapTo(HashSet()) { it.insCode } }
     var permissionDeniedNote by remember { mutableStateOf(false) }
     var activeDeskTab by remember { mutableStateOf(WatchlistDeskTab.PORTFOLIO_WATCH) }
@@ -154,107 +154,114 @@ fun WatchlistAndAiScreen(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val gridColumns = if (maxWidth >= 600.dp) 2 else 1
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-        item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(fin.blueSurface, fin.violetSurface)
-                        )
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = fin.blueBorder,
-                        shape = RoundedCornerShape(18.dp)
-                    )
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
+        Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .border(
+                            width = 1.dp,
+                            color = fin.border,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(fin.blueAccent.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.AutoAwesome,
-                            contentDescription = null,
-                            tint = fin.blueAccent,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = "دیده‌بان، پرتفوی و تحلیل هوشمند",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "مدیریت پرتفوی، ژورنال، هشدارهای پس‌زمینه و دستیار Gemini",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-
-        // Segmented Desk Tab Switcher (declutters vertical scroll while keeping full access)
-        item(contentType = "watchlist_jump_bar") {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.testTag("watchlist_jump_pills")
-            ) {
-                items(WatchlistDeskTab.entries, key = { it.name }) { tab ->
-                    val selected = tab == activeDeskTab
-                    val (selBg, selFg) = when (tab) {
-                        WatchlistDeskTab.PORTFOLIO_WATCH -> fin.tealSurface to fin.mintAccent
-                        WatchlistDeskTab.AI_ANALYST -> fin.violetSurface to fin.violetAccent
-                        WatchlistDeskTab.JOURNAL -> fin.orangeSurface to fin.orangeAccent
-                        WatchlistDeskTab.ALERTS -> fin.yellowSurface to fin.yellowAccent
-                        WatchlistDeskTab.ALL -> fin.blueSurface to fin.blueAccent
-                    }
-                    FilterChip(
-                        selected = selected,
-                        onClick = {
-                            activeDeskTab = tab
-                            if (tab == WatchlistDeskTab.ALERTS) expandAlertsSection = true
-                            coroutineScope.launch { listState.animateScrollToItem(1) }
-                        },
-                        label = {
-                            Text(
-                                text = tab.titleFa,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(fin.brandHeader),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AutoAwesome,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
                             )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.82f),
-                            selectedContainerColor = selBg,
-                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            selectedLabelColor = selFg
-                        ),
-                        modifier = Modifier.testTag("desk_tab_${tab.name.lowercase()}")
-                    )
+                        }
+                        Column {
+                            Text(
+                                text = "دیده‌بان، پرتفوی و دستیار هوشمند",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "مدیریت پرتفوی، ژورنال، هشدارهای پس‌زمینه و تحلیل Gemini",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.testTag("watchlist_jump_pills")
+                ) {
+                    items(WatchlistDeskTab.entries, key = { it.name }) { tab ->
+                        val selected = tab == activeDeskTab
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                activeDeskTab = tab
+                                if (tab == WatchlistDeskTab.ALERTS) expandAlertsSection = true
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            label = {
+                                Text(
+                                    text = tab.titleFa,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                selectedContainerColor = fin.brandHeader,
+                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                selectedLabelColor = Color.White
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = fin.border,
+                                selectedBorderColor = fin.brandHeader
+                            ),
+                            modifier = Modifier.testTag("desk_tab_${tab.name.lowercase()}")
+                        )
+                    }
                 }
             }
-        }
 
+            AnimatedContent(
+                targetState = activeDeskTab,
+                transitionSpec = {
+                    directionalTabTransition(
+                        isForward = targetState.ordinal > initialState.ordinal,
+                        isRtl = true
+                    )
+                },
+                label = "watchlist_desk_tab_transition"
+            ) { currentDeskTab ->
+            val tabListState = rememberLazyListState()
+            LazyColumn(
+                state = tabListState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
         // My Portfolio Live P&L Section
-        if (activeDeskTab == WatchlistDeskTab.PORTFOLIO_WATCH || activeDeskTab == WatchlistDeskTab.ALL) {
+        if (currentDeskTab == WatchlistDeskTab.PORTFOLIO_WATCH || currentDeskTab == WatchlistDeskTab.ALL) {
         item(contentType = "my_portfolio") {
             MyPortfolioCard(
                 portfolios = portfolios,
@@ -273,34 +280,32 @@ fun WatchlistAndAiScreen(
         }
 
         // AI Analyst Desk
-        if (activeDeskTab == WatchlistDeskTab.AI_ANALYST || activeDeskTab == WatchlistDeskTab.ALL) {
+        if (currentDeskTab == WatchlistDeskTab.AI_ANALYST || currentDeskTab == WatchlistDeskTab.ALL) {
         item {
             ElevatedCard(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.elevatedCardColors(
-                    containerColor = fin.violetSurface
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
-                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.dp),
+                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .border(
                         width = 1.dp,
-                        color = fin.violetBorder,
-                        shape = RoundedCornerShape(18.dp)
+                        color = fin.border,
+                        shape = RoundedCornerShape(12.dp)
                     )
                     .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
             ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .background(fin.violetAccent)
+                    )
                 Column(
-                    modifier = Modifier
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    fin.violetSurface,
-                                    fin.violetSurfaceEnd
-                                )
-                            )
-                        )
-                        .padding(14.dp),
+                    modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -387,6 +392,7 @@ fun WatchlistAndAiScreen(
 
                     Button(
                         onClick = onRequestAiBriefing,
+                        shape = RoundedCornerShape(8.dp),
                         enabled = marketState is MarketUiState.Ready &&
                             aiState !is AiPanelState.Loading &&
                             aiState !is AiPanelState.Streaming,
@@ -399,6 +405,7 @@ fun WatchlistAndAiScreen(
                         Spacer(Modifier.width(6.dp))
                         Text("تولید گزارش هوشمند بازار")
                     }
+                }
                 }
             }
         }
@@ -415,7 +422,7 @@ fun WatchlistAndAiScreen(
         }
 
         // Portfolio Risk Settings & Real Trade Journal
-        if (activeDeskTab == WatchlistDeskTab.JOURNAL || activeDeskTab == WatchlistDeskTab.ALL) {
+        if (currentDeskTab == WatchlistDeskTab.JOURNAL || currentDeskTab == WatchlistDeskTab.ALL) {
         item(contentType = "journal_card") {
             val livePrices = remember(marketState) {
                 (marketState as? MarketUiState.Ready)?.stocks?.associate { it.insCode to it.lastPrice }.orEmpty()
@@ -434,27 +441,28 @@ fun WatchlistAndAiScreen(
         }
 
         // Background Monitor & Alerts Card (Collapsible)
-        if (activeDeskTab == WatchlistDeskTab.ALERTS || activeDeskTab == WatchlistDeskTab.ALL) {
+        if (currentDeskTab == WatchlistDeskTab.ALERTS || currentDeskTab == WatchlistDeskTab.ALL) {
         item(contentType = "alerts_card") {
             ElevatedCard(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.elevatedCardColors(
-                    containerColor = fin.yellowSurface
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
-                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.dp),
+                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, fin.yellowBorder, RoundedCornerShape(18.dp))
+                    .border(1.dp, fin.border, RoundedCornerShape(12.dp))
                     .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
             ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .background(fin.yellowAccent)
+                    )
                 Column(
-                    modifier = Modifier
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(fin.yellowSurface, fin.yellowSurfaceEnd)
-                            )
-                        )
-                        .padding(14.dp)
+                    modifier = Modifier.padding(14.dp)
                 ) {
                     Row(
                         modifier = Modifier
@@ -577,6 +585,7 @@ fun WatchlistAndAiScreen(
                                     editingAlertRule = null
                                     showAlertEditor = true
                                 },
+                                shape = RoundedCornerShape(8.dp),
                                 enabled = allReadyStocks.isNotEmpty() || watchlistStocks.isNotEmpty(),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -595,6 +604,7 @@ fun WatchlistAndAiScreen(
                                     addableWatchlist.forEach { stock ->
                                         FilterChip(
                                             selected = false,
+                                            shape = RoundedCornerShape(8.dp),
                                             onClick = { onAddAlertRule(stock.insCode, stock.symbol) },
                                             label = { Text("+ هشدار ${stock.symbol}", style = MaterialTheme.typography.labelSmall) }
                                         )
@@ -604,12 +614,13 @@ fun WatchlistAndAiScreen(
                         }
                     }
                 }
+                }
             }
         }
         }
 
         // Watchlist Section
-        if (activeDeskTab == WatchlistDeskTab.PORTFOLIO_WATCH || activeDeskTab == WatchlistDeskTab.ALL) {
+        if (currentDeskTab == WatchlistDeskTab.PORTFOLIO_WATCH || currentDeskTab == WatchlistDeskTab.ALL) {
         item(contentType = "watchlist_header") {
             val activePortfolioName = activePortfolioId?.let { id -> portfolios.firstOrNull { it.id == id }?.name }
             Text(
@@ -646,6 +657,8 @@ fun WatchlistAndAiScreen(
                     modifier = cardMod
                 )
             }
+        }
+        }
         }
         }
         }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -82,7 +83,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -139,7 +140,9 @@ fun SettingsScreen(
     onBuildPortfoliosCsv: () -> String,
     onBuildFullBackupJson: () -> String,
     onImportFullBackupJson: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    simpleUiMode: Boolean = false,
+    onToggleSimpleUiMode: (Boolean) -> Unit = {}
 ) {
     val fin = LocalFinancialColors.current
     val context = LocalContext.current
@@ -274,17 +277,8 @@ fun SettingsScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(fin.blueSurface, fin.orangeSurface)
-                        )
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = fin.blueBorder,
-                        shape = RoundedCornerShape(18.dp)
-                    )
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(fin.brandHeader)
                     .padding(horizontal = 14.dp, vertical = 14.dp)
             ) {
                 Row(
@@ -299,28 +293,29 @@ fun SettingsScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(fin.indigoAccent.copy(alpha = 0.22f)),
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color.White.copy(alpha = 0.14f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Settings,
                                 contentDescription = null,
-                                tint = fin.indigoAccent,
-                                modifier = Modifier.size(24.dp)
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = "تنظیمات و اتصال API شخصی",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
                             )
                             Text(
                                 text = "مدیریت منبع داده، APIهای عمومی/اختصاصی و حساب کاربری",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = Color(0xFFCBD5E1)
                             )
                         }
                     }
@@ -331,15 +326,15 @@ fun SettingsScreen(
                         else -> "TSETMC رسمی"
                     }
                     val activeSourceColor = when {
-                        useSandboxMode -> fin.warning
-                        customApiConfig.isCustomActive -> fin.cyanAccent
-                        else -> fin.bullish
+                        useSandboxMode -> Color(0xFFFACC15)
+                        customApiConfig.isCustomActive -> Color(0xFF38BDF8)
+                        else -> Color(0xFF4ADE80)
                     }
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(activeSourceColor.copy(alpha = 0.18f))
-                            .border(1.dp, activeSourceColor.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .border(1.dp, activeSourceColor.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -349,7 +344,7 @@ fun SettingsScreen(
                             text = activeSourceLabel,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = activeSourceColor
+                            color = Color.White
                         )
                     }
                 }
@@ -361,7 +356,7 @@ fun SettingsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(10.dp))
                         .background(fin.bearishContainer)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -396,21 +391,28 @@ fun SettingsScreen(
         // Personal & Public Custom API Card
         item(contentType = "custom_api_card") {
             ElevatedCard(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.elevatedCardColors(
-                    containerColor = fin.blueSurface
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
-                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .border(
                         width = if (customApiConfig.isCustomActive) 1.5.dp else 1.dp,
-                        color = if (customApiConfig.isCustomActive) fin.blueAccent else fin.blueBorder,
-                        shape = RoundedCornerShape(18.dp)
+                        color = if (customApiConfig.isCustomActive) fin.blueAccent else fin.border,
+                        shape = RoundedCornerShape(12.dp)
                     )
                     .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
                     .testTag("custom_api_card")
             ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(fin.brandHeader)
+                )
                 Column(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -461,15 +463,15 @@ fun SettingsScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(
-                                        if (selected) fin.cyanAccent.copy(alpha = 0.12f)
-                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                        if (selected) fin.blueSurface
+                                        else MaterialTheme.colorScheme.surfaceContainer
                                     )
                                     .border(
                                         width = 1.dp,
-                                        color = if (selected) fin.cyanAccent.copy(alpha = 0.55f) else fin.border,
-                                        shape = RoundedCornerShape(12.dp)
+                                        color = if (selected) fin.blueAccent else fin.border,
+                                        shape = RoundedCornerShape(8.dp)
                                     )
                                     .clickable {
                                         draftMode = modeOption
@@ -511,7 +513,7 @@ fun SettingsScreen(
                                 label = { Text("نام نمایشی (اختیاری)") },
                                 placeholder = { Text("مثلاً: سرویس بورس شخصی من", style = MaterialTheme.typography.bodySmall) },
                                 singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("custom_api_name_input")
@@ -558,7 +560,7 @@ fun SettingsScreen(
                                     { Text("آدرس باید با http:// یا https:// شروع شود و دامنه معتبر داشته باشد.") }
                                 } else null,
                                 singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("custom_api_url_input")
@@ -587,6 +589,7 @@ fun SettingsScreen(
                                             }
                                             onClearCustomApiTestState()
                                         },
+                                        shape = RoundedCornerShape(8.dp),
                                         label = { Text(auth.titleFa, maxLines = 1) },
                                         modifier = Modifier.testTag("custom_api_auth_${auth.name.lowercase()}")
                                     )
@@ -604,7 +607,7 @@ fun SettingsScreen(
                                     },
                                     placeholder = { Text(draftAuthType.defaultHeaderOrParam) },
                                     singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("custom_api_header_input")
@@ -630,7 +633,7 @@ fun SettingsScreen(
                                     },
                                     visualTransformation = if (showApiKeyPlain) VisualTransformation.None else PasswordVisualTransformation(),
                                     singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("custom_api_key_input")
@@ -640,8 +643,9 @@ fun SettingsScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                                    .border(1.dp, fin.border, RoundedCornerShape(8.dp))
                                     .padding(10.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.Top
@@ -739,6 +743,7 @@ fun SettingsScreen(
                         FilledTonalButton(
                             onClick = { onTestCustomApi(draftConfig) },
                             enabled = isUrlValidForDraft && customApiTestState !is CustomApiTestState.Testing,
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .minimumInteractiveComponentSize()
@@ -752,6 +757,7 @@ fun SettingsScreen(
                         Button(
                             onClick = { onSaveCustomApi(draftConfig) },
                             enabled = isUrlValidForDraft,
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .minimumInteractiveComponentSize()
@@ -766,6 +772,7 @@ fun SettingsScreen(
                     if (customApiConfig.isCustomActive || draftMode != CustomApiMode.OFFICIAL_TSETMC) {
                         TextButton(
                             onClick = onResetCustomApi,
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .minimumInteractiveComponentSize()
@@ -777,23 +784,31 @@ fun SettingsScreen(
                         }
                     }
                 }
+                }
             }
         }
 
         // Terminal Appearance, Refresh Interval & Data Mode Card
         item(contentType = "terminal_settings_card") {
             ElevatedCard(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.elevatedCardColors(
-                    containerColor = fin.tealSurface
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
-                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, fin.tealBorder, RoundedCornerShape(18.dp))
+                    .border(1.dp, fin.border, RoundedCornerShape(12.dp))
                     .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
                     .testTag("terminal_settings_card")
             ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(fin.mintAccent)
+                )
                 Column(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -816,6 +831,33 @@ fun SettingsScreen(
                             checked = darkThemeEnabled,
                             onCheckedChange = onToggleTheme,
                             modifier = Modifier.testTag("theme_switch")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Outlined.Tune, contentDescription = null, tint = fin.blueAccent)
+                            Column {
+                                Text("نمای ساده (کاربری آسان)", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    text = "نمایش خلوت‌تر با تمرکز بر نبض بازار، عرضه اولیه و سیگنال‌های کلیدی",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = simpleUiMode,
+                            onCheckedChange = onToggleSimpleUiMode,
+                            modifier = Modifier.testTag("simple_ui_mode_switch")
                         )
                     }
 
@@ -884,6 +926,7 @@ fun SettingsScreen(
                             FilterChip(
                                 selected = refreshSeconds == sec,
                                 onClick = { onSelectRefreshInterval(sec) },
+                                shape = RoundedCornerShape(8.dp),
                                 label = { Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
                                 modifier = Modifier.testTag("refresh_interval_$sec")
                             )
@@ -896,6 +939,7 @@ fun SettingsScreen(
                     ) {
                         OutlinedButton(
                             onClick = onRetryLive,
+                            shape = RoundedCornerShape(8.dp),
                             colors = if (!useSandboxMode) ButtonDefaults.outlinedButtonColors(
                                 contentColor = fin.bullish
                             ) else ButtonDefaults.outlinedButtonColors(),
@@ -910,6 +954,7 @@ fun SettingsScreen(
                         }
                         OutlinedButton(
                             onClick = onSwitchToSandbox,
+                            shape = RoundedCornerShape(8.dp),
                             colors = if (useSandboxMode) ButtonDefaults.outlinedButtonColors(
                                 contentColor = fin.warning
                             ) else ButtonDefaults.outlinedButtonColors(),
@@ -924,23 +969,31 @@ fun SettingsScreen(
                         }
                     }
                 }
+                }
             }
         }
 
         // Account & Cloud Sync Card
         item(contentType = "account_card") {
             ElevatedCard(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.elevatedCardColors(
-                    containerColor = fin.violetSurface
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
-                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, fin.violetBorder, RoundedCornerShape(18.dp))
+                    .border(1.dp, fin.border, RoundedCornerShape(12.dp))
                     .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
                     .testTag("account_card")
             ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(fin.indigoAccent)
+                )
                 Column(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1033,6 +1086,7 @@ fun SettingsScreen(
                             Button(
                                 onClick = onSignInWithGoogle,
                                 enabled = !isSigningIn,
+                                shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .minimumInteractiveComponentSize()
@@ -1054,6 +1108,7 @@ fun SettingsScreen(
 
                         OutlinedButton(
                             onClick = onSignOut,
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .minimumInteractiveComponentSize()
@@ -1065,23 +1120,31 @@ fun SettingsScreen(
                         }
                     }
                 }
+                }
             }
         }
 
         // Offline CSV & JSON Backup / Restore Card
         item(contentType = "backup_export_card") {
             ElevatedCard(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.elevatedCardColors(
-                    containerColor = fin.yellowSurface
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
-                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, fin.yellowBorder, RoundedCornerShape(18.dp))
+                    .border(1.dp, fin.border, RoundedCornerShape(12.dp))
                     .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
                     .testTag("backup_export_card")
             ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(fin.yellowAccent)
+                )
                 Column(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1103,8 +1166,9 @@ fun SettingsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(fin.blueAccent.copy(alpha = 0.12f))
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(fin.blueSurface)
+                                .border(1.dp, fin.blueBorder, RoundedCornerShape(8.dp))
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -1127,6 +1191,7 @@ fun SettingsScreen(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { journalCsvLauncher.launch("tse_journal.csv") },
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .minimumInteractiveComponentSize()
@@ -1138,6 +1203,7 @@ fun SettingsScreen(
                         }
                         OutlinedButton(
                             onClick = { portfoliosCsvLauncher.launch("tse_portfolios.csv") },
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .minimumInteractiveComponentSize()
@@ -1152,6 +1218,7 @@ fun SettingsScreen(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { jsonExportLauncher.launch("tse_backup.json") },
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .minimumInteractiveComponentSize()
@@ -1163,6 +1230,7 @@ fun SettingsScreen(
                         }
                         Button(
                             onClick = { jsonImportLauncher.launch(arrayOf("application/json", "*/*")) },
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .minimumInteractiveComponentSize()
@@ -1173,6 +1241,7 @@ fun SettingsScreen(
                             Text("بازیابی JSON", maxLines = 1)
                         }
                     }
+                }
                 }
             }
         }

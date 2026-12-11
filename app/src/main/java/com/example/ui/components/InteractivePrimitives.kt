@@ -1,6 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -13,7 +17,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -41,11 +52,17 @@ import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -55,10 +72,211 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LocalFinancialColors
+import kotlinx.coroutines.delay
+
+/**
+ * Smooth directional transition for tab and sub-tab switches (RTL aware).
+ */
+fun directionalTabTransition(
+    isForward: Boolean,
+    isRtl: Boolean = true
+): ContentTransform {
+    val enterSign = when {
+        isRtl && isForward -> -1
+        isRtl && !isForward -> 1
+        !isRtl && isForward -> 1
+        else -> -1
+    }
+    return (slideInHorizontally(
+        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        initialOffsetX = { fullWidth -> (fullWidth * 0.14f).toInt() * enterSign }
+    ) + fadeIn(
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+    ) + scaleIn(
+        initialScale = 0.975f,
+        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+    )).togetherWith(
+        slideOutHorizontally(
+            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+            targetOffsetX = { fullWidth -> -(fullWidth * 0.10f).toInt() * enterSign }
+        ) + fadeOut(
+            animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing)
+        ) + scaleOut(
+            targetScale = 0.985f,
+            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+        )
+    )
+}
+
+/**
+ * Animated live price text with vertical tick slide, subtle scale pop, directional ▲/▼ cue,
+ * and emerald/rose glow highlight on live price changes.
+ */
+@Composable
+fun AnimatedPriceText(
+    price: Long,
+    formattedText: String,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    fontSize: TextUnit = 15.sp,
+    fontWeight: FontWeight = FontWeight.Bold,
+    fontFamily: FontFamily? = com.example.ui.theme.VazirmatnFamily,
+    style: TextStyle = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+    showDirectionArrow: Boolean = true
+) {
+    val fin = LocalFinancialColors.current
+    var lastPrice by remember { mutableLongStateOf(price) }
+    var flashDir by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(price) {
+        if (price != lastPrice && price > 0L && lastPrice > 0L) {
+            flashDir = if (price > lastPrice) 1 else -1
+            lastPrice = price
+            delay(850L)
+            flashDir = 0
+        } else {
+            lastPrice = price
+        }
+    }
+
+    val flashBg by animateColorAsState(
+        targetValue = when (flashDir) {
+            1 -> fin.bullishContainer.copy(alpha = 0.72f)
+            -1 -> fin.bearishContainer.copy(alpha = 0.72f)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(durationMillis = 320),
+        label = "animated_price_glow"
+    )
+    val popScale by animateFloatAsState(
+        targetValue = if (flashDir != 0) 1.045f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "animated_price_scale"
+    )
+    val displayColor by animateColorAsState(
+        targetValue = when (flashDir) {
+            1 -> fin.bullish
+            -1 -> fin.bearish
+            else -> color
+        },
+        animationSpec = tween(durationMillis = 280),
+        label = "animated_price_color"
+    )
+
+    Row(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = popScale
+                scaleY = popScale
+            }
+            .clip(RoundedCornerShape(6.dp))
+            .background(flashBg)
+            .padding(horizontal = if (flashDir != 0) 4.dp else 0.dp, vertical = 1.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        AnimatedVisibility(
+            visible = showDirectionArrow && flashDir != 0,
+            enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.6f),
+            exit = fadeOut(tween(240)) + scaleOut(targetScale = 0.6f)
+        ) {
+            Text(
+                text = if (flashDir > 0) "▲" else "▼",
+                fontSize = (fontSize.value * 0.65f).sp,
+                fontWeight = FontWeight.Bold,
+                color = if (flashDir > 0) fin.bullish else fin.bearish
+            )
+        }
+        AnimatedContent(
+            targetState = formattedText to (if (flashDir >= 0) -1 else 1),
+            transitionSpec = {
+                val sign = targetState.second
+                (slideInVertically(tween(220, easing = FastOutSlowInEasing)) { h -> h / 2 * sign } +
+                    fadeIn(tween(200))).togetherWith(
+                    slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { h -> -h / 2 * sign } +
+                        fadeOut(tween(150))
+                )
+            },
+            label = "animated_price_roll"
+        ) { (label, _) ->
+            Text(
+                text = label,
+                style = style.copy(fontFeatureSettings = "tnum"),
+                fontFamily = fontFamily,
+                fontSize = fontSize,
+                fontWeight = fontWeight,
+                color = displayColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/**
+ * Animated percentage change text with smooth vertical roll and color transition.
+ */
+@Composable
+fun AnimatedPercentText(
+    changePct: Double,
+    formattedText: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    fontSize: TextUnit = 12.sp,
+    fontWeight: FontWeight = FontWeight.Bold,
+    fontFamily: FontFamily? = com.example.ui.theme.VazirmatnFamily
+) {
+    var prevPct by remember { mutableDoubleStateOf(changePct) }
+    var slideSign by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(changePct) {
+        if (changePct != prevPct) {
+            slideSign = if (changePct > prevPct) -1 else 1
+            prevPct = changePct
+        }
+    }
+    val smoothColor by animateColorAsState(
+        targetValue = color,
+        animationSpec = tween(durationMillis = 280),
+        label = "animated_pct_color"
+    )
+    AnimatedContent(
+        targetState = formattedText,
+        transitionSpec = {
+            (slideInVertically(tween(210, easing = FastOutSlowInEasing)) { h -> h / 2 * slideSign } +
+                fadeIn(tween(190))).togetherWith(
+                slideOutVertically(tween(170, easing = FastOutSlowInEasing)) { h -> -h / 2 * slideSign } +
+                    fadeOut(tween(140))
+            )
+        },
+        modifier = modifier,
+        label = "animated_pct_roll"
+    ) { pctStr ->
+        Text(
+            text = pctStr,
+            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+            fontFamily = fontFamily,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            color = smoothColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
 
 /**
  * Tactile spring scale press feedback paired with Material 3 ripple indication.
@@ -177,7 +395,7 @@ fun ShimmerMarketLoadingView(
     ) {
         item {
             ElevatedCard(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -202,7 +420,7 @@ fun ShimmerMarketLoadingView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(144.dp)
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(brush)
             )
         }
@@ -216,7 +434,7 @@ fun ShimmerMarketLoadingView(
                         modifier = Modifier
                             .weight(1f)
                             .height(66.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .background(brush)
                     )
                 }
@@ -226,8 +444,8 @@ fun ShimmerMarketLoadingView(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -297,9 +515,9 @@ fun ActiveFilterResetBanner(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
-                .border(1.dp, fin.cyanAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(10.dp))
+                .background(fin.blueSurface)
+                .border(1.dp, fin.blueBorder, RoundedCornerShape(10.dp))
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -313,6 +531,7 @@ fun ActiveFilterResetBanner(
             Spacer(Modifier.width(8.dp))
             FilledTonalButton(
                 onClick = onReset,
+                shape = RoundedCornerShape(8.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Icon(Icons.Outlined.FilterAltOff, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -343,7 +562,19 @@ fun <T> androidx.compose.foundation.lazy.LazyListScope.responsiveCardGrid(
             key = { idx -> keySelector(itemsList[idx]) },
             contentType = { contentTypeTag }
         ) { idx ->
-            cardContent(itemsList[idx], Modifier.fillMaxWidth())
+            cardContent(
+                itemsList[idx],
+                Modifier
+                    .fillMaxWidth()
+                    .animateItem(
+                        fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        placementSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        fadeOutSpec = tween(durationMillis = 180)
+                    )
+            )
         }
     } else {
         val rows = itemsList.chunked(columns)
@@ -356,6 +587,14 @@ fun <T> androidx.compose.foundation.lazy.LazyListScope.responsiveCardGrid(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .animateItem(
+                        fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        placementSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        fadeOutSpec = tween(durationMillis = 180)
+                    )
                     .padding(bottom = if (rowIdx < rows.lastIndex) 0.dp else 0.dp),
                 horizontalArrangement = Arrangement.spacedBy(horizontalGap),
                 verticalAlignment = Alignment.Top

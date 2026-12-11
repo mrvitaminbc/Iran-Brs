@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -89,6 +90,8 @@ import com.example.model.SignalType
 import com.example.model.StockFullAnalysis
 import com.example.model.StockSnapshot
 import com.example.ui.components.AiSampleNoticeBanner
+import com.example.ui.components.AnimatedPercentText
+import com.example.ui.components.AnimatedPriceText
 import com.example.ui.components.ConfluenceGauge
 import com.example.ui.components.InteractiveCandlestickChart
 import com.example.ui.components.IntradaySmartMoneyChart
@@ -97,8 +100,9 @@ import com.example.ui.components.RelativeStrengthChart
 import com.example.ui.components.RsiMacdSubChart
 import com.example.ui.components.SignalBadge
 import com.example.ui.components.TseFormatter
-import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.components.directionalTabTransition
 import com.example.ui.theme.LocalFinancialColors
+import com.example.ui.theme.VazirmatnFamily
 import com.example.ui.viewmodel.AiPanelState
 import com.example.ui.viewmodel.DetailUiState
 import com.example.util.ChartSnapshotSharer
@@ -155,13 +159,18 @@ fun SymbolDetailScreen(
                 title = {
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(snapshot.symbol, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = snapshot.symbol,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
                             SignalBadge(snapshot.signal.signalType, snapshot.signal.score)
                         }
                         Text(
                             text = "${snapshot.name} • ${snapshot.board.titleFa}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = Color(0xFFCBD5E1)
                         )
                     }
                 },
@@ -170,7 +179,11 @@ fun SymbolDetailScreen(
                         onClick = onBack,
                         modifier = Modifier.testTag("detail_back_button")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "بازگشت")
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "بازگشت",
+                            tint = Color.White
+                        )
                     }
                 },
                 actions = {
@@ -187,7 +200,7 @@ fun SymbolDetailScreen(
                             Icon(
                                 imageVector = Icons.Outlined.Share,
                                 contentDescription = "اشتراک‌گذاری تحلیل",
-                                tint = fin.blueAccent
+                                tint = Color(0xFFE2E8F0)
                             )
                         }
                     }
@@ -198,7 +211,7 @@ fun SymbolDetailScreen(
                         Icon(
                             imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                             contentDescription = if (isPinned) "برداشتن پین" else "پین سریع",
-                            tint = if (isPinned) fin.blueAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = if (isPinned) Color(0xFF60A5FA) else Color(0xFFE2E8F0)
                         )
                     }
                     IconButton(
@@ -208,11 +221,16 @@ fun SymbolDetailScreen(
                         Icon(
                             imageVector = if (isWatchlisted) Icons.Filled.Star else Icons.Outlined.StarBorder,
                             contentDescription = "دیده‌بان",
-                            tint = if (isWatchlisted) fin.warning else MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = if (isWatchlisted) Color(0xFFFACC15) else Color(0xFFE2E8F0)
                         )
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = fin.brandHeader,
+                    titleContentColor = Color.White,
+                    navigationIconContentColor = Color.White,
+                    actionIconContentColor = Color.White
+                )
             )
         }
     ) { innerPadding ->
@@ -282,7 +300,7 @@ private fun PinnedTickerStrip(snapshot: StockSnapshot) {
         else -> MaterialTheme.colorScheme.surfaceVariant
     }
 
-    Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+    Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -292,24 +310,31 @@ private fun PinnedTickerStrip(snapshot: StockSnapshot) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("آخرین:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    text = TseFormatter.price(snapshot.lastPrice),
-                    fontFamily = JetBrainsMonoFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
+                AnimatedPriceText(
+                    price = snapshot.lastPrice,
+                    formattedText = TseFormatter.price(snapshot.lastPrice),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
                 )
-                Text(
-                    text = TseFormatter.percent(snapshot.lastChangePct),
-                    fontFamily = JetBrainsMonoFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    color = if (snapshot.lastChangePct >= 0) fin.bullish else fin.bearish
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (snapshot.lastChangePct >= 0) fin.bullish else fin.bearish)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    AnimatedPercentText(
+                        changePct = snapshot.lastChangePct,
+                        formattedText = TseFormatter.percent(snapshot.lastChangePct),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "قدرت: ${TseFormatter.decimal(snapshot.clientFlow.buyerPowerRatio)}",
-                    fontFamily = JetBrainsMonoFamily,
+                    fontFamily = VazirmatnFamily,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (snapshot.clientFlow.buyerPowerRatio >= 1.5) fin.bullish else MaterialTheme.colorScheme.onSurfaceVariant
@@ -329,7 +354,7 @@ private fun PinnedTickerStrip(snapshot: StockSnapshot) {
                 }
             }
         }
-        HorizontalDivider(color = fin.border.copy(alpha = 0.6f))
+        HorizontalDivider(thickness = 1.dp, color = fin.border)
     }
 }
 
@@ -436,82 +461,107 @@ private fun SymbolDetailBody(
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface)
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .padding(horizontal = 14.dp, vertical = 6.dp)
                 .testTag("symbol_detail_tabs"),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             items(SymbolDetailTab.entries, key = { it.name }) { tab ->
                 val selected = tab == activeDetailTab
-                val (selBg, selFg) = when (tab) {
-                    SymbolDetailTab.OVERVIEW_CHART -> fin.blueSurface to fin.blueAccent
-                    SymbolDetailTab.TABLO_FUNDAMENTALS -> fin.orangeSurface to fin.orangeAccent
-                    SymbolDetailTab.AI_ASSISTANT -> fin.violetSurface to fin.violetAccent
-                    SymbolDetailTab.ALL -> fin.yellowSurface to fin.yellowAccent
-                }
                 FilterChip(
                     selected = selected,
                     onClick = { activeDetailTab = tab },
+                    shape = RoundedCornerShape(8.dp),
                     label = {
                         Text(
                             text = tab.titleFa,
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                         )
                     },
                     colors = FilterChipDefaults.filterChipColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        selectedContainerColor = selBg,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        selectedContainerColor = fin.brandHeader,
                         labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        selectedLabelColor = selFg
+                        selectedLabelColor = Color.White
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = selected,
+                        borderColor = fin.border,
+                        selectedBorderColor = fin.brandHeader
                     ),
                     modifier = Modifier.testTag("detail_tab_${tab.name.lowercase()}")
                 )
             }
         }
-        HorizontalDivider(thickness = 0.8.dp, color = MaterialTheme.colorScheme.outlineVariant)
+        HorizontalDivider(thickness = 1.dp, color = fin.border)
+        AnimatedContent(
+            targetState = activeDetailTab,
+            transitionSpec = {
+                directionalTabTransition(
+                    isForward = targetState.ordinal > initialState.ordinal,
+                    isRtl = true
+                )
+            },
+            label = "symbol_detail_tab_transition"
+        ) { currentDetailTab ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Price Header Card
-            if (activeDetailTab == SymbolDetailTab.OVERVIEW_CHART || activeDetailTab == SymbolDetailTab.ALL) {
+            // Chart-First Price Header Card
+            if (currentDetailTab == SymbolDetailTab.OVERVIEW_CHART || currentDetailTab == SymbolDetailTab.ALL) {
             item(contentType = "price_header") {
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = fin.blueSurface,
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, fin.blueBorder, RoundedCornerShape(16.dp))
+                    .border(1.dp, fin.border, RoundedCornerShape(12.dp))
             ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(fin.brandHeader)
+                )
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column {
                             Text("آخرین معامله", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = TseFormatter.price(s.lastPrice),
-                                    fontFamily = JetBrainsMonoFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 22.sp
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AnimatedPriceText(
+                                    price = s.lastPrice,
+                                    formattedText = TseFormatter.price(s.lastPrice),
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.ExtraBold
                                 )
-                                Text(
-                                    text = TseFormatter.percent(s.lastChangePct),
-                                    fontFamily = JetBrainsMonoFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
-                                    color = if (s.lastChangePct >= 0) fin.bullish else fin.bearish
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (s.lastChangePct >= 0) fin.bullish else fin.bearish)
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    AnimatedPercentText(
+                                        changePct = s.lastChangePct,
+                                        formattedText = TseFormatter.percent(s.lastChangePct),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
                             }
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text("قیمت پایانی", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
                                 text = "${TseFormatter.price(s.closingPrice)} (${TseFormatter.percent(s.closingChangePct)})",
-                                fontFamily = JetBrainsMonoFamily,
+                                fontFamily = VazirmatnFamily,
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp,
+                                fontSize = 13.sp,
                                 color = if (s.closingChangePct >= 0) fin.bullish else fin.bearish
                             )
                         }
@@ -521,21 +571,22 @@ private fun SymbolDetailBody(
                     val pos = ((s.lastPrice - s.minPrice).toFloat() / rangeSpan).coerceIn(0f, 1f)
                     Column {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("کف روز: ${TseFormatter.price(s.minPrice)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, color = fin.bearish)
-                            Text("حجم: ${TseFormatter.volumeShort(s.volume)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("سقف روز: ${TseFormatter.price(s.maxPrice)}", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, color = fin.bullish)
+                            Text("کف روز: ${TseFormatter.price(s.minPrice)}", fontFamily = VazirmatnFamily, fontSize = 11.sp, color = fin.bearish)
+                            Text("حجم: ${TseFormatter.volumeShort(s.volume)}", fontFamily = VazirmatnFamily, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("سقف روز: ${TseFormatter.price(s.maxPrice)}", fontFamily = VazirmatnFamily, fontSize = 11.sp, color = fin.bullish)
                         }
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(5.dp))
                         LinearProgressIndicator(
                             progress = { pos },
                             color = fin.blueAccent,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(99.dp))
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(4.dp))
                         )
                     }
+                }
                 }
             }
         }
@@ -548,6 +599,7 @@ private fun SymbolDetailBody(
                         FilterChip(
                             selected = showEma,
                             onClick = { showEma = !showEma },
+                            shape = RoundedCornerShape(8.dp),
                             label = { Text("EMA 9/20", style = MaterialTheme.typography.labelMedium) }
                         )
                     }
@@ -555,6 +607,7 @@ private fun SymbolDetailBody(
                         FilterChip(
                             selected = showBollinger,
                             onClick = { showBollinger = !showBollinger },
+                            shape = RoundedCornerShape(8.dp),
                             label = { Text("Bollinger", style = MaterialTheme.typography.labelMedium) }
                         )
                     }
@@ -562,6 +615,7 @@ private fun SymbolDetailBody(
                         FilterChip(
                             selected = showFibonacci,
                             onClick = { showFibonacci = !showFibonacci },
+                            shape = RoundedCornerShape(8.dp),
                             label = { Text("فیبوناچی", style = MaterialTheme.typography.labelMedium) }
                         )
                     }
@@ -569,6 +623,7 @@ private fun SymbolDetailBody(
                         FilterChip(
                             selected = showIchimoku,
                             onClick = { showIchimoku = !showIchimoku },
+                            shape = RoundedCornerShape(8.dp),
                             label = { Text("ایچیموکو", style = MaterialTheme.typography.labelMedium) }
                         )
                     }
@@ -576,6 +631,7 @@ private fun SymbolDetailBody(
                         FilterChip(
                             selected = showVolumeProfile,
                             onClick = { showVolumeProfile = !showVolumeProfile },
+                            shape = RoundedCornerShape(8.dp),
                             label = { Text("پروفایل حجم (POC)", style = MaterialTheme.typography.labelMedium) }
                         )
                     }
@@ -583,6 +639,7 @@ private fun SymbolDetailBody(
                         FilterChip(
                             selected = showTradePlan,
                             onClick = { showTradePlan = !showTradePlan },
+                            shape = RoundedCornerShape(8.dp),
                             label = { Text("خطوط معامله", style = MaterialTheme.typography.labelMedium) }
                         )
                     }
@@ -590,6 +647,7 @@ private fun SymbolDetailBody(
                         FilterChip(
                             selected = !showMacdSub,
                             onClick = { showMacdSub = false },
+                            shape = RoundedCornerShape(8.dp),
                             label = { Text("RSI (14)", style = MaterialTheme.typography.labelMedium) }
                         )
                     }
@@ -597,6 +655,7 @@ private fun SymbolDetailBody(
                         FilterChip(
                             selected = showMacdSub,
                             onClick = { showMacdSub = true },
+                            shape = RoundedCornerShape(8.dp),
                             label = { Text("MACD", style = MaterialTheme.typography.labelMedium) }
                         )
                     }
@@ -670,23 +729,20 @@ private fun SymbolDetailBody(
 
         // Confluence Signal, 4-Pillar Breakdown & Trade Plan
         item {
-            val sigSurface = when {
-                isBull -> fin.tealSurface
-                sig.signalType == SignalType.NEUTRAL -> fin.yellowSurface
-                else -> fin.orangeSurface
-            }
-            val sigBorder = when {
-                isBull -> fin.tealBorder
-                sig.signalType == SignalType.NEUTRAL -> fin.yellowBorder
-                else -> fin.orangeBorder
-            }
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = sigSurface,
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, sigBorder, RoundedCornerShape(18.dp))
+                    .border(1.dp, fin.border, RoundedCornerShape(12.dp))
             ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(signalAccent)
+                )
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         ConfluenceGauge(
@@ -748,7 +804,7 @@ private fun SymbolDetailBody(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(8.dp))
                                 .background(fin.bearishContainer)
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
@@ -769,14 +825,15 @@ private fun SymbolDetailBody(
                         PillarScoreBar("تکنیکال", sig.technicalScore, fin.blueAccent, Modifier.weight(1f))
                         PillarScoreBar("پول هوشمند", sig.smartMoneyScore, fin.bullish, Modifier.weight(1f))
                         PillarScoreBar("جهش حجم", sig.volumeSurgeScore, fin.warning, Modifier.weight(1f))
-                        PillarScoreBar("بنیادی", sig.fundamentalScore, Color(0xFFA855F7), Modifier.weight(1f))
+                        PillarScoreBar("بنیادی", sig.fundamentalScore, fin.indigoAccent, Modifier.weight(1f))
                     }
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .border(1.dp, fin.border, RoundedCornerShape(8.dp))
                             .padding(10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -794,9 +851,9 @@ private fun SymbolDetailBody(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(fin.blueAccent.copy(alpha = 0.08f))
-                            .border(1.dp, fin.blueAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(fin.blueSurface)
+                            .border(1.dp, fin.blueBorder, RoundedCornerShape(8.dp))
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -837,6 +894,7 @@ private fun SymbolDetailBody(
                                 tradeLoggedConfirmed = true
                             },
                             enabled = sizingPlan.recommendedShares > 0L && !tradeLoggedConfirmed,
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .minimumInteractiveComponentSize()
@@ -851,6 +909,7 @@ private fun SymbolDetailBody(
                         }
                         OutlinedButton(
                             onClick = { showAlertEditor = true },
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .minimumInteractiveComponentSize()
@@ -868,12 +927,13 @@ private fun SymbolDetailBody(
                         }
                     }
                 }
+                }
             }
         }
         }
 
         // ETF NAV Bubble Arbitrage Card (shown automatically for ETFs)
-        if ((activeDetailTab == SymbolDetailTab.TABLO_FUNDAMENTALS || activeDetailTab == SymbolDetailTab.ALL) &&
+        if ((currentDetailTab == SymbolDetailTab.TABLO_FUNDAMENTALS || currentDetailTab == SymbolDetailTab.ALL) &&
             s.etfCancelNav != null && s.etfNavBubblePct != null
         ) {
             item {
@@ -887,12 +947,19 @@ private fun SymbolDetailBody(
                     else -> "نزدیک به ارزش ذاتی (تعادل NAV)"
                 }
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = navColor.copy(alpha = 0.08f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, navColor.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                        .border(1.dp, fin.border, RoundedCornerShape(12.dp))
                 ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .background(navColor)
+                    )
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -900,12 +967,20 @@ private fun SymbolDetailBody(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("ارزش ذاتی و حباب صندوق (ETF NAV)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text(
-                                text = if (bubble >= 0) "حباب +${TseFormatter.decimal(bubble, 2)}٪" else "تخفیف ${TseFormatter.decimal(bubble, 2)}٪",
-                                fontFamily = JetBrainsMonoFamily,
-                                fontWeight = FontWeight.Bold,
-                                color = navColor
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(navColor)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = if (bubble >= 0) "حباب +${TseFormatter.decimal(bubble, 2)}٪" else "تخفیف ${TseFormatter.decimal(bubble, 2)}٪",
+                                    fontFamily = VazirmatnFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             DetailMetric("قیمت تابلو", TseFormatter.price(s.lastPrice), MaterialTheme.colorScheme.onSurface)
@@ -914,12 +989,13 @@ private fun SymbolDetailBody(
                         }
                         Text(statusLabel, style = MaterialTheme.typography.bodySmall, color = navColor)
                     }
+                    }
                 }
             }
         }
 
         // Historical Walk-Forward Backtest Card
-        if (activeDetailTab == SymbolDetailTab.TABLO_FUNDAMENTALS || activeDetailTab == SymbolDetailTab.ALL) {
+        if (currentDetailTab == SymbolDetailTab.TABLO_FUNDAMENTALS || currentDetailTab == SymbolDetailTab.ALL) {
         analysis.backtest?.let { bt ->
             item {
                 BacktestPerformanceCard(backtest = bt)
@@ -930,12 +1006,19 @@ private fun SymbolDetailBody(
         item {
             val fund = analysis.fundamentals
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = fin.yellowSurface,
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, fin.yellowBorder, RoundedCornerShape(16.dp))
+                    .border(1.dp, fin.border, RoundedCornerShape(12.dp))
             ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(fin.brandHeader)
+                )
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1019,6 +1102,7 @@ private fun SymbolDetailBody(
                         )
                     }
                 }
+                }
             }
         }
 
@@ -1028,7 +1112,7 @@ private fun SymbolDetailBody(
         }
 
         // Pump & Dump Early Warning Card
-        if ((activeDetailTab == SymbolDetailTab.OVERVIEW_CHART || activeDetailTab == SymbolDetailTab.ALL) &&
+        if ((currentDetailTab == SymbolDetailTab.OVERVIEW_CHART || currentDetailTab == SymbolDetailTab.ALL) &&
             (analysis.pumpAlert != null || analysis.dumpAlert != null)
         ) {
             item {
@@ -1039,12 +1123,19 @@ private fun SymbolDetailBody(
                 val accent = if (isPump) fin.blueAccent else fin.bearish
 
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = accent.copy(alpha = 0.08f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(0.8.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                        .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
                 ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .background(accent)
+                    )
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(
@@ -1063,23 +1154,31 @@ private fun SymbolDetailBody(
                             Text("• $t", style = MaterialTheme.typography.bodySmall)
                         }
                     }
+                    }
                 }
             }
         }
         }
 
         // Smart Money (Haghighi / Hoghooghi) Card
-        if (activeDetailTab == SymbolDetailTab.TABLO_FUNDAMENTALS || activeDetailTab == SymbolDetailTab.ALL) {
+        if (currentDetailTab == SymbolDetailTab.TABLO_FUNDAMENTALS || currentDetailTab == SymbolDetailTab.ALL) {
         item {
             val flow = s.clientFlow
             val netTomans = flow.netIndividualMoneyRial / 10_000_000.0
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = fin.tealSurface,
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, fin.tealBorder, RoundedCornerShape(16.dp))
+                    .border(1.dp, fin.border, RoundedCornerShape(12.dp))
             ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(fin.mintAccent)
+                )
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("جریان پول هوشمند (حقیقی و حقوقی)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1093,6 +1192,7 @@ private fun SymbolDetailBody(
                         Text("فروشنده حقیقی: ${flow.sellIndividualCount} نفر", style = MaterialTheme.typography.bodySmall, color = fin.bearish)
                     }
                     IntradaySmartMoneyChart(points = analysis.intradayFlowSeries)
+                }
                 }
             }
         }
@@ -1120,12 +1220,19 @@ private fun SymbolDetailBody(
         // 12 Technical Indicators & Pivot Matrix
         item {
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = fin.orangeSurface,
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, fin.orangeBorder, RoundedCornerShape(16.dp))
+                    .border(1.dp, fin.border, RoundedCornerShape(12.dp))
             ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(fin.indigoAccent)
+                )
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("ماتریس کامل اندیکاتورها و سطوح پیوت", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1147,21 +1254,29 @@ private fun SymbolDetailBody(
                             DetailMetric("مقاومت R2", TseFormatter.price(ind.resistance2), fin.bullish)
                         }
                 }
+                }
             }
         }
         }
 
         // Multi-Turn Symbol AI Analyst & Multimodal Chart Reader
-        if (activeDetailTab == SymbolDetailTab.AI_ASSISTANT || activeDetailTab == SymbolDetailTab.ALL) {
+        if (currentDetailTab == SymbolDetailTab.AI_ASSISTANT || currentDetailTab == SymbolDetailTab.ALL) {
         item(contentType = "symbol_ai_chat") {
             val isAiBusy = symbolAiState is AiPanelState.Loading || symbolAiState is AiPanelState.Streaming
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = fin.violetSurface,
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, fin.violetBorder, RoundedCornerShape(16.dp))
+                    .border(1.dp, fin.border, RoundedCornerShape(12.dp))
             ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(fin.brandHeader)
+                )
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1200,6 +1315,7 @@ private fun SymbolDetailBody(
                                 onClick = {
                                     if (!isAiBusy) onSendChatMessage(prompt)
                                 },
+                                shape = RoundedCornerShape(8.dp),
                                 label = { Text(prompt, style = MaterialTheme.typography.labelSmall) }
                             )
                         }
@@ -1216,11 +1332,12 @@ private fun SymbolDetailBody(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth(0.92f)
-                                            .clip(RoundedCornerShape(12.dp))
+                                            .clip(RoundedCornerShape(10.dp))
                                             .background(
-                                                if (turn.isUser) fin.blueAccent.copy(alpha = 0.14f)
-                                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                                if (turn.isUser) fin.blueSurface
+                                                else MaterialTheme.colorScheme.surfaceContainer
                                             )
+                                            .border(1.dp, fin.border, RoundedCornerShape(10.dp))
                                             .padding(10.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
@@ -1251,8 +1368,9 @@ private fun SymbolDetailBody(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                                    .border(1.dp, fin.border, RoundedCornerShape(8.dp))
                                     .padding(12.dp)
                             ) {
                                 Text(symbolAiState.text, style = MaterialTheme.typography.bodyMedium)
@@ -1263,7 +1381,7 @@ private fun SymbolDetailBody(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(fin.bearishContainer)
                                     .padding(12.dp)
                             ) {
@@ -1282,7 +1400,7 @@ private fun SymbolDetailBody(
                             onValueChange = { aiQuestion = it },
                             placeholder = { Text("پرسش تکمیلی درباره ${s.symbol}...", style = MaterialTheme.typography.bodySmall) },
                             singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.weight(1f)
                         )
                         IconButton(
@@ -1317,6 +1435,7 @@ private fun SymbolDetailBody(
                                 }
                             },
                             enabled = !isAiBusy,
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .minimumInteractiveComponentSize()
@@ -1333,6 +1452,7 @@ private fun SymbolDetailBody(
                                 )
                             },
                             enabled = !isAiBusy,
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .minimumInteractiveComponentSize()
@@ -1344,7 +1464,9 @@ private fun SymbolDetailBody(
                         }
                     }
                 }
+                }
             }
+        }
         }
         }
         }
@@ -1376,7 +1498,7 @@ private fun PillarScoreBar(label: String, score: Int, color: Color, modifier: Mo
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(label, style = MaterialTheme.typography.bodySmall, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("$score", fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = color)
+        Text(TseFormatter.toPersianDigits(score.toString()), fontFamily = VazirmatnFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = color)
         Spacer(Modifier.height(3.dp))
         LinearProgressIndicator(
             progress = { (score.coerceIn(0, 100) / 100f) },
@@ -1394,6 +1516,6 @@ private fun PillarScoreBar(label: String, score: Int, color: Color, modifier: Mo
 private fun DetailMetric(label: String, value: String, color: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(label, style = MaterialTheme.typography.bodySmall, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = color)
+        Text(TseFormatter.toPersianDigits(value), fontFamily = VazirmatnFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = color)
     }
 }
