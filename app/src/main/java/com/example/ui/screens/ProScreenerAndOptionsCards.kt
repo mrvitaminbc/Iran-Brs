@@ -9,10 +9,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -97,24 +100,17 @@ fun CustomScreenerHeaderCard(
     val activeStrategy = strategies.firstOrNull { it.id == selectedStrategyId } ?: strategies.firstOrNull()
 
     ElevatedCard(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(20.dp))
             .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .background(fin.brandHeader)
-            )
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -123,9 +119,17 @@ fun CustomScreenerHeaderCard(
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Outlined.FilterAlt, contentDescription = null, tint = fin.blueAccent)
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(fin.blueAccent.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Outlined.FilterAlt, contentDescription = null, tint = fin.blueAccent, modifier = Modifier.size(18.dp))
+                    }
                     Text(
                         text = "فیلترساز اختصاصی معامله‌گر",
                         style = MaterialTheme.typography.titleMedium,
@@ -136,6 +140,7 @@ fun CustomScreenerHeaderCard(
                 }
                 OutlinedButton(
                     onClick = { showBuilderDialog = true },
+                    shape = RoundedCornerShape(50),
                     modifier = Modifier.testTag("open_screener_builder_button")
                 ) {
                     Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -149,6 +154,7 @@ fun CustomScreenerHeaderCard(
                     val selected = strat.id == activeStrategy?.id
                     FilterChip(
                         selected = selected,
+                        shape = RoundedCornerShape(50),
                         onClick = { onSelectStrategy(strat.id) },
                         label = { Text(strat.name, style = MaterialTheme.typography.labelMedium) },
                         trailingIcon = if (strat.id > 0L) {
@@ -170,10 +176,10 @@ fun CustomScreenerHeaderCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
-                        .border(0.75.dp, fin.blueBorder.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                        .padding(10.dp),
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .border(0.75.dp, fin.blueBorder.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                        .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
@@ -196,9 +202,10 @@ fun CustomScreenerHeaderCard(
                 FilledTonalButton(
                     onClick = onRunBacktest,
                     enabled = !isRunningBacktest,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 48.dp)
                         .testTag("run_screener_backtest_button")
                 ) {
                     if (isRunningBacktest) {
@@ -217,10 +224,10 @@ fun CustomScreenerHeaderCard(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(fin.yellowSurface)
-                            .border(1.dp, fin.yellowBorder, RoundedCornerShape(12.dp))
-                            .padding(10.dp),
+                            .border(1.dp, fin.yellowBorder, RoundedCornerShape(14.dp))
+                            .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(
@@ -229,7 +236,7 @@ fun CustomScreenerHeaderCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "نتیجه بک‌تست (${backtestResult.testedSymbolsCount} نماد • ${backtestResult.totalSignals} سیگنال)",
+                                text = "نتیجه بک‌تست (${backtestResult.testedSymbolsCount} نماد • ${backtestResult.totalSignals} موقعیت)",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = fin.yellowAccent,
@@ -303,7 +310,6 @@ fun CustomScreenerHeaderCard(
                 }
             }
         }
-        }
     }
 
     if (showBuilderDialog) {
@@ -317,6 +323,7 @@ fun CustomScreenerHeaderCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ScreenerBuilderDialog(
     onDismiss: () -> Unit,
@@ -337,6 +344,7 @@ private fun ScreenerBuilderDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(22.dp),
         title = { Text("ساخت فیلتر اختصاصی جدید", fontWeight = FontWeight.Bold) },
         text = {
             Column(
@@ -350,6 +358,7 @@ private fun ScreenerBuilderDialog(
                     onValueChange = { name = it },
                     label = { Text("نام استراتژی (مثلاً: شکار صف‌شکنی)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -358,9 +367,9 @@ private fun ScreenerBuilderDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -372,7 +381,7 @@ private fun ScreenerBuilderDialog(
                         if (draftConditions.size > 1) {
                             IconButton(
                                 onClick = { draftConditions.removeAt(idx) },
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Icon(Icons.Outlined.Close, contentDescription = "حذف شرط", modifier = Modifier.size(16.dp))
                             }
@@ -385,30 +394,38 @@ private fun ScreenerBuilderDialog(
                     items(ScreenerMetric.entries) { m ->
                         FilterChip(
                             selected = selectedMetric == m,
+                            shape = RoundedCornerShape(50),
                             onClick = { selectedMetric = m },
                             label = { Text(m.titleFa, style = MaterialTheme.typography.labelSmall) }
                         )
                     }
                 }
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    ScreenerOperator.entries.forEach { op ->
-                        FilterChip(
-                            selected = selectedOperator == op,
-                            onClick = { selectedOperator = op },
-                            label = { Text("${op.titleFa} (${op.symbol})", style = MaterialTheme.typography.labelSmall) }
-                        )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        ScreenerOperator.entries.forEach { op ->
+                            FilterChip(
+                                selected = selectedOperator == op,
+                                shape = RoundedCornerShape(50),
+                                onClick = { selectedOperator = op },
+                                label = { Text("${op.titleFa} (${op.symbol})", style = MaterialTheme.typography.labelSmall, lineHeight = 17.sp) }
+                            )
+                        }
                     }
                     OutlinedTextField(
                         value = thresholdText,
                         onValueChange = { thresholdText = it },
                         label = { Text("مقدار (${selectedMetric.unitFa})") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
                 OutlinedButton(
@@ -416,7 +433,10 @@ private fun ScreenerBuilderDialog(
                         val valDouble = thresholdText.toDoubleOrNull() ?: return@OutlinedButton
                         draftConditions.add(ScreenerCondition(selectedMetric, selectedOperator, valDouble))
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -439,7 +459,8 @@ private fun ScreenerBuilderDialog(
                     val safeName = name.ifBlank { "فیلتر سفارشی من" }
                     onSave(safeName, draftConditions.toList(), onlyCodeToCode)
                 },
-                modifier = Modifier.minimumInteractiveComponentSize()
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.heightIn(min = 48.dp)
             ) {
                 Text("ذخیره و اجرا")
             }
@@ -473,17 +494,17 @@ fun OptionsSentimentHeaderCard(
     }
 
     ElevatedCard(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(20.dp))
             .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -497,14 +518,22 @@ fun OptionsSentimentHeaderCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                Text(
-                    text = "PCR: ${TseFormatter.decimal(summary.putCallRatio, 2)}",
-                    fontFamily = VazirmatnFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = pcrColor,
-                    maxLines = 1,
-                    softWrap = false
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(pcrColor.copy(alpha = 0.14f))
+                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "PCR: ${TseFormatter.decimal(summary.putCallRatio, 2)}",
+                        fontFamily = VazirmatnFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = pcrColor,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
             Text(
                 text = "${summary.sentimentLabel} • نمایش $filteredCount از ${summary.contracts.size} قرارداد",
@@ -540,7 +569,7 @@ fun OptionsSentimentHeaderCard(
                     }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("options_search_input")
@@ -548,18 +577,21 @@ fun OptionsSentimentHeaderCard(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = selectedKind == null,
+                    shape = RoundedCornerShape(50),
                     onClick = { onSelectKind(null) },
                     label = { Text("همه (${summary.contracts.size})", style = MaterialTheme.typography.labelSmall) },
                     modifier = Modifier.testTag("option_kind_all")
                 )
                 FilterChip(
                     selected = selectedKind == OptionKind.CALL,
+                    shape = RoundedCornerShape(50),
                     onClick = { onSelectKind(OptionKind.CALL) },
                     label = { Text("Call (خرید)", style = MaterialTheme.typography.labelSmall) },
                     modifier = Modifier.testTag("option_kind_call")
                 )
                 FilterChip(
                     selected = selectedKind == OptionKind.PUT,
+                    shape = RoundedCornerShape(50),
                     onClick = { onSelectKind(OptionKind.PUT) },
                     label = { Text("Put (فروش)", style = MaterialTheme.typography.labelSmall) },
                     modifier = Modifier.testTag("option_kind_put")
@@ -570,6 +602,7 @@ fun OptionsSentimentHeaderCard(
                     item {
                         FilterChip(
                             selected = selectedUnderlying == null,
+                            shape = RoundedCornerShape(50),
                             onClick = { onSelectUnderlying(null) },
                             label = { Text("همه دارایی‌های پایه", style = MaterialTheme.typography.labelSmall) }
                         )
@@ -577,6 +610,7 @@ fun OptionsSentimentHeaderCard(
                     items(availableUnderlyings) { ua ->
                         FilterChip(
                             selected = selectedUnderlying == ua,
+                            shape = RoundedCornerShape(50),
                             onClick = { onSelectUnderlying(if (selectedUnderlying == ua) null else ua) },
                             label = { Text(ua, style = MaterialTheme.typography.labelSmall) }
                         )
@@ -599,7 +633,7 @@ fun OptionContractCard(
     val accent = if (isCall) fin.bullish else fin.bearish
 
     ElevatedCard(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
@@ -607,8 +641,8 @@ fun OptionContractCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("option_card_${contract.symbol}")
-            .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(18.dp))
             .pressBounceClickable(onClick = onClick)
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -632,9 +666,9 @@ fun OptionContractCard(
                     )
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(accent.copy(alpha = 0.16f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(if (isCall) "CALL" else "PUT", fontSize = 10.sp, color = accent, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
@@ -665,11 +699,11 @@ fun OptionContractCard(
                 if (onOpenUnderlying != null) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(fin.blueSurface)
-                            .border(0.75.dp, fin.blueBorder, RoundedCornerShape(6.dp))
+                            .border(0.75.dp, fin.blueBorder, RoundedCornerShape(50))
                             .clickable(onClick = onOpenUnderlying)
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = "سهم پایه",
@@ -748,18 +782,18 @@ fun BlockTradeCard(
     val chgColor = if (item.changePct >= 0) fin.bullish else fin.bearish
 
     ElevatedCard(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(18.dp))
             .then(if (onClick != null) Modifier.pressBounceClickable(onClick = onClick) else Modifier)
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -780,9 +814,9 @@ fun BlockTradeCard(
                     )
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(fin.blueSurface)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(item.tag, fontSize = 10.sp, color = fin.blueAccent, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
@@ -827,16 +861,16 @@ fun EtfBubbleHeaderCard(
     val bubbleCount = withNav.count { (it.etfNavBubblePct ?: 0.0) >= 1.5 }
 
     ElevatedCard(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(20.dp))
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -869,6 +903,7 @@ fun EtfBubbleHeaderCard(
                 items(EtfCategory.entries) { cat ->
                     FilterChip(
                         selected = selectedCategory == cat,
+                        shape = RoundedCornerShape(50),
                         onClick = { onSelectCategory(cat) },
                         label = { Text(cat.titleFa, style = MaterialTheme.typography.labelSmall) },
                         modifier = Modifier.testTag("etf_cat_${cat.name.lowercase()}")
@@ -909,19 +944,19 @@ fun EtfBubbleScannerCard(
     }
 
     ElevatedCard(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(18.dp))
             .pressBounceClickable(onClick = onClick)
             .testTag("etf_bubble_card_${stock.symbol}")
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -942,9 +977,9 @@ fun EtfBubbleScannerCard(
                     )
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(fin.blueSurface)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(category.titleFa, fontSize = 10.sp, color = fin.blueAccent, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }

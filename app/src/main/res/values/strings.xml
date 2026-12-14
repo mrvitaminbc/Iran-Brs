@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">سیگنال بورس</string>
     <string name="nav_market">نبض بازار</string>
-    <string name="nav_signals">سیگنال‌ها</string>
+    <string name="nav_signals">نمادهای ارزنده</string>
     <string name="nav_radar">اخبار</string>
     <string name="nav_ai_desk">دیده‌بان و تحلیل</string>
     <string name="nav_settings">تنظیمات</string>

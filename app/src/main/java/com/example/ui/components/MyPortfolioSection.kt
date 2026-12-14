@@ -119,7 +119,7 @@ fun MyPortfolioCard(
     val todayColor = if (valuation.totalTodayPnlRial >= 0L) fin.bullish else fin.bearish
 
     ElevatedCard(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
@@ -129,40 +129,38 @@ fun MyPortfolioCard(
             .border(
                 width = 1.dp,
                 color = fin.border,
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(20.dp)
             )
             .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
             .testTag("my_portfolio_card")
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Box(
+            // Fintech Wallet Hero Header
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
-                    .background(fin.brandHeader)
-            )
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(fin.brandHeader, fin.brandHeaderEnd)
+                        )
+                    )
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(fin.brandHeader),
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.AccountBalanceWallet,
                         contentDescription = "پرتفوی من",
                         tint = Color.White,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(21.dp)
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -170,6 +168,7 @@ fun MyPortfolioCard(
                         text = "پرتفوی من (سود و زیان لحظه‌ای)",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
+                        color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -180,7 +179,7 @@ fun MyPortfolioCard(
                             "دارایی‌های خود را ثبت کنید تا سود و زیان آنی محاسبه شود"
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color(0xFFC8DCF4),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -190,7 +189,7 @@ fun MyPortfolioCard(
                         editingHolding = null
                         showHoldingEditor = true
                     },
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(50),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .testTag("add_my_holding_button")
@@ -200,14 +199,17 @@ fun MyPortfolioCard(
                     Text("افزودن سهم", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
             }
-
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             // Portfolio switcher chips
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item(key = "default_wl") {
                     FilterChip(
                         selected = selectedPortfolio == null,
                         onClick = { onSelectPortfolio(null) },
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(50),
                         label = { Text("دیده‌بان اصلی", style = MaterialTheme.typography.labelSmall) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primary,
@@ -219,7 +221,7 @@ fun MyPortfolioCard(
                     FilterChip(
                         selected = selectedPortfolio?.id == portfolio.id,
                         onClick = { onSelectPortfolio(portfolio.id) },
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(50),
                         label = {
                             Text(
                                 "${portfolio.name} (${portfolio.holdings.size})",
@@ -236,7 +238,7 @@ fun MyPortfolioCard(
                     FilterChip(
                         selected = false,
                         onClick = { showCreatePortfolioDialog = true },
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(50),
                         leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(15.dp)) },
                         label = { Text("سبد جدید", style = MaterialTheme.typography.labelSmall) },
                         modifier = Modifier.testTag("create_portfolio_button")
@@ -248,9 +250,9 @@ fun MyPortfolioCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .border(1.dp, fin.border, RoundedCornerShape(10.dp))
+                        .border(1.dp, fin.border, RoundedCornerShape(14.dp))
                         .padding(14.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -394,12 +396,12 @@ fun MyPortfolioCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .border(1.dp, fin.border, RoundedCornerShape(10.dp))
-                        .padding(10.dp)
+                        .border(1.dp, fin.border, RoundedCornerShape(14.dp))
+                        .padding(12.dp)
                         .testTag("portfolio_smart_alerts_section"),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -418,7 +420,7 @@ fun MyPortfolioCard(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "رادار هشدار سبد (${portfolioSmartAlerts.size} سیگنال)",
+                                text = "رادار هشدار سبد (${portfolioSmartAlerts.size} مورد)",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.Bold,
@@ -462,16 +464,16 @@ fun MyPortfolioCard(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(alertBg)
-                                    .border(0.8.dp, alertColor.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                    .border(0.8.dp, alertColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
                                     .clickable {
                                         valuation.items
                                             .firstOrNull { it.liveStock?.insCode == alert.insCode }
                                             ?.liveStock
                                             ?.let(onOpenSymbol)
                                     }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
@@ -529,6 +531,7 @@ fun MyPortfolioCard(
         var nameText by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showCreatePortfolioDialog = false },
+            shape = RoundedCornerShape(22.dp),
             title = { Text("ایجاد سبد سرمایه‌گذاری جدید", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
@@ -536,6 +539,7 @@ fun MyPortfolioCard(
                     onValueChange = { nameText = it },
                     label = { Text("نام سبد (مثلاً بلندمدت بنیادی)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             },
@@ -546,7 +550,8 @@ fun MyPortfolioCard(
                             onCreatePortfolio(nameText.trim())
                             showCreatePortfolioDialog = false
                         }
-                    }
+                    },
+                    shape = RoundedCornerShape(12.dp)
                 ) { Text("ایجاد") }
             },
             dismissButton = {
@@ -592,15 +597,16 @@ private fun PortfolioMetricBox(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(containerColor)
-            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
+            .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
+            lineHeight = 16.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -609,6 +615,7 @@ private fun PortfolioMetricBox(
             text = value,
             fontFamily = VazirmatnFamily,
             fontSize = 13.sp,
+            lineHeight = 20.sp,
             fontWeight = FontWeight.Bold,
             color = accent,
             maxLines = 1,
@@ -618,6 +625,7 @@ private fun PortfolioMetricBox(
             text = subValue,
             style = MaterialTheme.typography.labelSmall,
             fontSize = 10.sp,
+            lineHeight = 16.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -640,11 +648,11 @@ private fun HoldingValuationRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, fin.border, RoundedCornerShape(10.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(14.dp))
             .then(if (item.hasLiveQuote) Modifier.clickable(onClick = onOpen) else Modifier)
-            .padding(horizontal = 11.dp, vertical = 9.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("portfolio_holding_${item.holding.symbol}"),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
@@ -713,15 +721,16 @@ private fun HoldingValuationRow(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "${TseFormatter.price(item.holding.shares)} سهم • خرید ${TseFormatter.price(item.holding.avgPrice)} • سربه‌سر ${TseFormatter.price(item.breakEvenPrice)}",
                 fontFamily = VazirmatnFamily,
                 fontSize = 10.sp,
+                lineHeight = 16.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
@@ -730,28 +739,26 @@ private fun HoldingValuationRow(
                     onClick = onEdit,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .size(32.dp)
                         .testTag("edit_holding_${item.holding.symbol}")
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Edit,
                         contentDescription = "ویرایش ${item.holding.symbol}",
                         tint = fin.blueAccent,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
                 IconButton(
                     onClick = onDelete,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .size(32.dp)
                         .testTag("delete_holding_${item.holding.symbol}")
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.DeleteOutline,
                         contentDescription = "حذف ${item.holding.symbol}",
                         tint = fin.bearish,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -828,6 +835,7 @@ private fun HoldingEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(22.dp),
         title = {
             Text(
                 text = if (isEditing) "ویرایش دارایی ${initialHolding.symbol}" else "افزودن سهم به پرتفوی من",
@@ -849,6 +857,7 @@ private fun HoldingEditorDialog(
                     enabled = !isEditing,
                     label = { Text("نام نماد (مثلاً فولاد، فملی، عیار)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     trailingIcon = {
                         if (!isEditing && symbolQuery.isNotEmpty()) {
                             IconButton(onClick = {
@@ -870,6 +879,7 @@ private fun HoldingEditorDialog(
                             val isUp = cand.lastChangePct >= 0.0
                             FilterChip(
                                 selected = false,
+                                shape = RoundedCornerShape(50),
                                 onClick = {
                                     selectedStock = cand
                                     symbolQuery = cand.symbol
@@ -894,6 +904,7 @@ private fun HoldingEditorDialog(
                     onValueChange = { sharesText = it },
                     label = { Text("تعداد سهام") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -905,6 +916,7 @@ private fun HoldingEditorDialog(
                     onValueChange = { buyPriceText = it },
                     label = { Text("قیمت خرید هر سهم (ریال)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     trailingIcon = {
                         if (liveMatched != null && liveMatched.lastPrice > 0L) {
@@ -924,24 +936,27 @@ private fun HoldingEditorDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(fin.blueSurface)
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = "میانگین‌گیری با موجودی قبلی",
                                 style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = 18.sp
                             )
                             Text(
                                 text = "فعلی: ${TseFormatter.price(duplicateExisting.shares)} سهم @ ${TseFormatter.price(duplicateExisting.avgPrice)}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                lineHeight = 16.sp
                             )
                         }
+                        Spacer(Modifier.width(8.dp))
                         Switch(checked = mergeAverage, onCheckedChange = { mergeAverage = it })
                     }
                 }
@@ -960,7 +975,7 @@ private fun HoldingEditorDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -994,6 +1009,7 @@ private fun HoldingEditorDialog(
                     val px = parsedBuyPrice ?: return@Button
                     onSave(symbolQuery.trim(), selectedStock, sh, px, mergeAverage)
                 },
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.testTag("save_holding_button")
             ) {
                 Text(if (isEditing) "ثبت تغییرات" else "ذخیره در پرتفوی")

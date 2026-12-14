@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -211,9 +212,17 @@ fun AnimatedPriceText(
             },
             label = "animated_price_roll"
         ) { (label, _) ->
+            val resolvedLineHeight = if (fontSize.isSp) (fontSize.value * 1.65f).sp else style.lineHeight
             Text(
                 text = label,
-                style = style.copy(fontFeatureSettings = "tnum"),
+                style = style.copy(
+                    fontFeatureSettings = "tnum",
+                    lineHeight = resolvedLineHeight,
+                    lineHeightStyle = LineHeightStyle(
+                        alignment = LineHeightStyle.Alignment.Center,
+                        trim = LineHeightStyle.Trim.None
+                    )
+                ),
                 fontFamily = fontFamily,
                 fontSize = fontSize,
                 fontWeight = fontWeight,
@@ -264,9 +273,18 @@ fun AnimatedPercentText(
         modifier = modifier,
         label = "animated_pct_roll"
     ) { pctStr ->
+        val baseStyle = LocalTextStyle.current
+        val resolvedLineHeight = if (fontSize.isSp) (fontSize.value * 1.65f).sp else baseStyle.lineHeight
         Text(
             text = pctStr,
-            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+            style = baseStyle.copy(
+                fontFeatureSettings = "tnum",
+                lineHeight = resolvedLineHeight,
+                lineHeightStyle = LineHeightStyle(
+                    alignment = LineHeightStyle.Alignment.Center,
+                    trim = LineHeightStyle.Trim.None
+                )
+            ),
             fontFamily = fontFamily,
             fontSize = fontSize,
             fontWeight = fontWeight,
@@ -387,6 +405,7 @@ fun ShimmerMarketLoadingView(
     statusLabel: String = "در حال دریافت داده‌های زنده بورس تهران...",
     modifier: Modifier = Modifier
 ) {
+    val fin = LocalFinancialColors.current
     val brush = rememberShimmerBrush()
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -395,8 +414,10 @@ fun ShimmerMarketLoadingView(
     ) {
         item {
             ElevatedCard(
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, fin.border, RoundedCornerShape(18.dp))
             ) {
                 Row(
                     modifier = Modifier
@@ -419,8 +440,8 @@ fun ShimmerMarketLoadingView(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(144.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .height(152.dp)
+                    .clip(RoundedCornerShape(20.dp))
                     .background(brush)
             )
         }
@@ -433,8 +454,8 @@ fun ShimmerMarketLoadingView(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(66.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .height(72.dp)
+                            .clip(RoundedCornerShape(16.dp))
                             .background(brush)
                     )
                 }
@@ -444,8 +465,9 @@ fun ShimmerMarketLoadingView(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .border(1.dp, fin.border, RoundedCornerShape(18.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -457,8 +479,8 @@ fun ShimmerMarketLoadingView(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(brush)
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -466,7 +488,7 @@ fun ShimmerMarketLoadingView(
                                 modifier = Modifier
                                     .width(86.dp)
                                     .height(16.dp)
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(brush)
                             )
                             Box(
@@ -482,7 +504,7 @@ fun ShimmerMarketLoadingView(
                         modifier = Modifier
                             .width(70.dp)
                             .height(28.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(brush)
                     )
                 }
@@ -490,7 +512,7 @@ fun ShimmerMarketLoadingView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .background(brush)
                 )
             }
@@ -515,10 +537,10 @@ fun ActiveFilterResetBanner(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .background(fin.blueSurface)
-                .border(1.dp, fin.blueBorder, RoundedCornerShape(10.dp))
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .border(1.dp, fin.blueBorder, RoundedCornerShape(14.dp))
+                .padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -526,17 +548,24 @@ fun ActiveFilterResetBanner(
                 text = summaryText,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             Spacer(Modifier.width(8.dp))
             FilledTonalButton(
                 onClick = onReset,
-                shape = RoundedCornerShape(8.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                shape = RoundedCornerShape(50),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
             ) {
                 Icon(Icons.Outlined.FilterAltOff, contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("حذف فیلترها", style = MaterialTheme.typography.labelSmall)
+                Text(
+                    text = "حذف فیلترها",
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
     }

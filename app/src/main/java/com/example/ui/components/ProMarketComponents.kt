@@ -1,10 +1,13 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.TrendingDown
@@ -66,7 +70,7 @@ enum class MarketSortColumn(val titleFa: String) {
     BUYER_POWER("قدرت"),
     VOLUME_RATIO("حجم"),
     PE_RATIO("P/E"),
-    SIGNAL_SCORE("امتیاز")
+    SIGNAL_SCORE("ارزندگی")
 }
 
 fun sortStocksForGrid(
@@ -108,14 +112,27 @@ fun MarketRegimeBannerCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+            .border(1.dp, regimeAccent.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
             .testTag("market_regime_banner")
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    androidx.compose.ui.graphics.Brush.linearGradient(
+                        colors = listOf(
+                            regimeAccent.copy(alpha = 0.08f),
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        )
+                    )
+                )
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -128,12 +145,12 @@ fun MarketRegimeBannerCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .background(regimeAccent.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(regimeIcon, contentDescription = null, tint = regimeAccent, modifier = Modifier.size(17.dp))
+                        Icon(regimeIcon, contentDescription = null, tint = regimeAccent, modifier = Modifier.size(18.dp))
                     }
                     Text(
                         text = "رژیم بازار: ${regime.kind.titleFa}",
@@ -146,9 +163,9 @@ fun MarketRegimeBannerCard(
                 }
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(50))
                         .background(regimeAccent)
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = "${TseFormatter.decimal(regime.breadthRatioPct, 0)}٪ مثبت",
@@ -234,12 +251,12 @@ fun PinnedQuickWatchlistBar(
                     val isUp = stock.lastChangePct >= 0.0
                     val accent = if (isUp) fin.bullish else fin.bearish
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier
-                            .width(154.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(1.dp, fin.border, RoundedCornerShape(10.dp))
+                            .width(178.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .border(1.dp, fin.border, RoundedCornerShape(16.dp))
                             .clickable { onOpenSymbol(stock) }
                             .testTag("pinned_card_${stock.symbol}")
                     ) {
@@ -277,7 +294,7 @@ fun PinnedQuickWatchlistBar(
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 AnimatedPriceText(
@@ -285,8 +302,10 @@ fun PinnedQuickWatchlistBar(
                                     formattedText = TseFormatter.price(stock.lastPrice),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    showDirectionArrow = false
+                                    showDirectionArrow = false,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
+                                Spacer(Modifier.weight(1f))
                                 AnimatedPercentText(
                                     changePct = stock.lastChangePct,
                                     formattedText = TseFormatter.percent(stock.lastChangePct),
@@ -386,64 +405,59 @@ fun MarketTreemapHeatmapCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(18.dp))
             .testTag("market_treemap_card")
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .background(fin.brandHeader)
-            )
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = "نقشه بازار (Market Map)",
+                            text = "نقشه حرارتی بازار",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
-                        Text(
-                            text = "مساحت بر اساس ارزش معاملات • رنگ مطابق بازدهی لحظه‌ای",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(
-                            selected = !showSectors,
-                            onClick = { showSectors = false },
-                            shape = RoundedCornerShape(8.dp),
-                            label = { Text("نمادها", style = MaterialTheme.typography.labelSmall) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = fin.brandHeader,
-                                selectedLabelColor = Color.White
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(
+                                selected = !showSectors,
+                                onClick = { showSectors = false },
+                                shape = RoundedCornerShape(50),
+                                label = { Text("نمادها", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = fin.brandHeader,
+                                    selectedLabelColor = Color.White
+                                )
                             )
-                        )
-                        FilterChip(
-                            selected = showSectors,
-                            onClick = { showSectors = true },
-                            shape = RoundedCornerShape(8.dp),
-                            label = { Text("صنایع", style = MaterialTheme.typography.labelSmall) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = fin.brandHeader,
-                                selectedLabelColor = Color.White
+                            FilterChip(
+                                selected = showSectors,
+                                onClick = { showSectors = true },
+                                shape = RoundedCornerShape(50),
+                                label = { Text("صنایع", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = fin.brandHeader,
+                                    selectedLabelColor = Color.White
+                                )
                             )
-                        )
+                        }
                     }
+                    Text(
+                        text = "مساحت بر اساس ارزش معاملات • رنگ مطابق بازدهی لحظه‌ای",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 if (!showSectors) {
@@ -453,7 +467,7 @@ fun MarketTreemapHeatmapCard(
                             FilterChip(
                                 selected = selected,
                                 onClick = { boardScope = scope },
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(50),
                                 label = {
                                     Text(
                                         text = scope.titleFa,
@@ -480,9 +494,9 @@ fun MarketTreemapHeatmapCard(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(330.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF0F172A))
+                            .height(368.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF0B1220))
                             .padding(3.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
@@ -490,7 +504,7 @@ fun MarketTreemapHeatmapCard(
                         val grandTotal = rowTotals.sum().coerceAtLeast(1f)
 
                         rows.forEachIndexed { rIdx, rowTiles ->
-                            val rowWeight = (rowTotals[rIdx] / grandTotal).coerceIn(0.18f, 0.55f)
+                            val rowWeight = (rowTotals[rIdx] / grandTotal).coerceIn(0.22f, 0.45f)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -499,7 +513,7 @@ fun MarketTreemapHeatmapCard(
                             ) {
                                 val rowSum = rowTotals[rIdx]
                                 rowTiles.forEach { tile ->
-                                    val itemWeight = (tile.valueRial.toFloat() / rowSum).coerceIn(0.14f, 0.72f)
+                                    val itemWeight = (tile.valueRial.toFloat() / rowSum).coerceIn(0.16f, 0.72f)
                                     val tileBg = when {
                                         tile.changePct >= 3.0 -> Color(0xFF15803D)
                                         tile.changePct >= 1.2 -> Color(0xFF16A34A)
@@ -509,7 +523,7 @@ fun MarketTreemapHeatmapCard(
                                         tile.changePct < -0.15 -> Color(0xFFEF4444)
                                         else -> Color(0xFF475569)
                                     }
-                                    Box(
+                                    BoxWithConstraints(
                                         modifier = Modifier
                                             .weight(itemWeight)
                                             .fillMaxHeight()
@@ -524,6 +538,9 @@ fun MarketTreemapHeatmapCard(
                                             .padding(4.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
+                                        val showSubtitle = maxHeight >= 66.dp && maxWidth >= 66.dp
+                                        val showPercent = maxHeight >= 42.dp && maxWidth >= 46.dp
+                                        val isCompactTile = maxWidth < 68.dp
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.Center
@@ -531,27 +548,37 @@ fun MarketTreemapHeatmapCard(
                                             Text(
                                                 text = tile.title,
                                                 style = MaterialTheme.typography.labelMedium,
+                                                fontSize = if (isCompactTile) 10.sp else 11.5.sp,
+                                                lineHeight = 16.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = Color.White,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                                 textAlign = TextAlign.Center
                                             )
-                                            Text(
-                                                text = TseFormatter.percent(tile.changePct),
-                                                fontFamily = VazirmatnFamily,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = Color.White
-                                            )
-                                            Text(
-                                                text = tile.subtitle,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontSize = 9.sp,
-                                                color = Color.White.copy(alpha = 0.85f),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                            if (showPercent) {
+                                                Text(
+                                                    text = TseFormatter.percent(tile.changePct),
+                                                    fontFamily = VazirmatnFamily,
+                                                    fontSize = 10.5.sp,
+                                                    lineHeight = 16.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = Color.White,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
+                                            if (showSubtitle) {
+                                                Text(
+                                                    text = tile.subtitle,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontSize = 9.sp,
+                                                    lineHeight = 14.sp,
+                                                    color = Color.White.copy(alpha = 0.88f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -569,66 +596,85 @@ fun MarketDataGridHeader(
     sortColumn: MarketSortColumn,
     sortAscending: Boolean,
     onSelectSort: (MarketSortColumn) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    horizontalScrollState: ScrollState = rememberScrollState()
 ) {
     val fin = LocalFinancialColors.current
-    Surface(
-        shape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp),
-        color = fin.brandHeader,
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("market_data_grid_header")
-    ) {
-        Row(
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val useScroll = maxWidth < 500.dp
+        val contentWidthMod = if (useScroll) {
+            Modifier.width(500.dp)
+        } else {
+            Modifier.fillMaxWidth()
+        }
+        Surface(
+            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+            color = Color.Transparent,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                .background(
+                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                        colors = listOf(fin.brandHeader, fin.brandHeaderEnd)
+                    )
+                )
+                .testTag("market_data_grid_header")
         ) {
-            SortHeaderCell(
-                column = MarketSortColumn.SYMBOL,
-                activeColumn = sortColumn,
-                ascending = sortAscending,
-                onClick = onSelectSort,
-                modifier = Modifier.weight(1.35f),
-                alignStart = true
-            )
-            SortHeaderCell(
-                column = MarketSortColumn.PRICE_CHANGE,
-                activeColumn = sortColumn,
-                ascending = sortAscending,
-                onClick = onSelectSort,
-                modifier = Modifier.weight(1.15f)
-            )
-            SortHeaderCell(
-                column = MarketSortColumn.BUYER_POWER,
-                activeColumn = sortColumn,
-                ascending = sortAscending,
-                onClick = onSelectSort,
-                modifier = Modifier.weight(0.75f)
-            )
-            SortHeaderCell(
-                column = MarketSortColumn.VOLUME_RATIO,
-                activeColumn = sortColumn,
-                ascending = sortAscending,
-                onClick = onSelectSort,
-                modifier = Modifier.weight(0.7f)
-            )
-            SortHeaderCell(
-                column = MarketSortColumn.PE_RATIO,
-                activeColumn = sortColumn,
-                ascending = sortAscending,
-                onClick = onSelectSort,
-                modifier = Modifier.weight(0.65f)
-            )
-            SortHeaderCell(
-                column = MarketSortColumn.SIGNAL_SCORE,
-                activeColumn = sortColumn,
-                ascending = sortAscending,
-                onClick = onSelectSort,
-                modifier = Modifier.weight(0.8f)
-            )
-            Spacer(modifier = Modifier.width(36.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (useScroll) Modifier.horizontalScroll(horizontalScrollState) else Modifier)
+            ) {
+                Row(
+                    modifier = contentWidthMod.padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SortHeaderCell(
+                        column = MarketSortColumn.SYMBOL,
+                        activeColumn = sortColumn,
+                        ascending = sortAscending,
+                        onClick = onSelectSort,
+                        modifier = if (useScroll) Modifier.width(108.dp) else Modifier.weight(1.35f),
+                        alignStart = true
+                    )
+                    SortHeaderCell(
+                        column = MarketSortColumn.PRICE_CHANGE,
+                        activeColumn = sortColumn,
+                        ascending = sortAscending,
+                        onClick = onSelectSort,
+                        modifier = if (useScroll) Modifier.width(96.dp) else Modifier.weight(1.15f)
+                    )
+                    SortHeaderCell(
+                        column = MarketSortColumn.BUYER_POWER,
+                        activeColumn = sortColumn,
+                        ascending = sortAscending,
+                        onClick = onSelectSort,
+                        modifier = if (useScroll) Modifier.width(64.dp) else Modifier.weight(0.75f)
+                    )
+                    SortHeaderCell(
+                        column = MarketSortColumn.VOLUME_RATIO,
+                        activeColumn = sortColumn,
+                        ascending = sortAscending,
+                        onClick = onSelectSort,
+                        modifier = if (useScroll) Modifier.width(58.dp) else Modifier.weight(0.7f)
+                    )
+                    SortHeaderCell(
+                        column = MarketSortColumn.PE_RATIO,
+                        activeColumn = sortColumn,
+                        ascending = sortAscending,
+                        onClick = onSelectSort,
+                        modifier = if (useScroll) Modifier.width(54.dp) else Modifier.weight(0.65f)
+                    )
+                    SortHeaderCell(
+                        column = MarketSortColumn.SIGNAL_SCORE,
+                        activeColumn = sortColumn,
+                        ascending = sortAscending,
+                        onClick = onSelectSort,
+                        modifier = if (useScroll) Modifier.width(56.dp) else Modifier.weight(0.8f)
+                    )
+                    Spacer(modifier = Modifier.width(48.dp))
+                }
+            }
         }
     }
 }
@@ -657,9 +703,12 @@ private fun SortHeaderCell(
             text = column.titleFa,
             style = MaterialTheme.typography.labelSmall,
             fontSize = 10.sp,
+            lineHeight = 16.sp,
             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
             color = if (isActive) fin.mintAccent else Color.White.copy(alpha = 0.88f),
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
         if (isActive) {
             Icon(
@@ -680,7 +729,8 @@ fun MarketDataGridRow(
     onToggleWatchlist: () -> Unit,
     onTogglePin: () -> Unit,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    horizontalScrollState: ScrollState = rememberScrollState()
 ) {
     val fin = LocalFinancialColors.current
     val chgColor = if (stock.lastChangePct >= 0.0) fin.bullish else fin.bearish
@@ -692,138 +742,160 @@ fun MarketDataGridRow(
         else -> fin.warning
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable(onClick = onClick)
-            .testTag("grid_row_${stock.symbol}")
-    ) {
-        Row(
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val useScroll = maxWidth < 500.dp
+        val contentWidthMod = if (useScroll) {
+            Modifier.width(500.dp)
+        } else {
+            Modifier.fillMaxWidth()
+        }
+
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .clickable(onClick = onClick)
+                .testTag("grid_row_${stock.symbol}")
         ) {
-            Column(modifier = Modifier.weight(1.35f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stock.symbol,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (stock.isFakeOrderBookSuspected) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (useScroll) Modifier.horizontalScroll(horizontalScrollState) else Modifier)
+            ) {
+                Row(
+                    modifier = contentWidthMod.padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = if (useScroll) Modifier.width(108.dp) else Modifier.weight(1.35f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = stock.symbol,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (stock.isFakeOrderBookSuspected) {
+                                Text(
+                                    text = "!",
+                                    fontFamily = VazirmatnFamily,
+                                    fontSize = 10.sp,
+                                    lineHeight = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = fin.warning
+                                )
+                            }
+                        }
                         Text(
-                            text = "!",
-                            fontFamily = VazirmatnFamily,
+                            text = stock.macroBetaKind.shortFa,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontSize = 9.5.sp,
+                            lineHeight = 15.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Column(
+                        modifier = if (useScroll) Modifier.width(96.dp) else Modifier.weight(1.15f),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        AnimatedPriceText(
+                            price = stock.lastPrice,
+                            formattedText = TseFormatter.price(stock.lastPrice),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            showDirectionArrow = false
+                        )
+                        AnimatedPercentText(
+                            changePct = stock.lastChangePct,
+                            formattedText = TseFormatter.percent(stock.lastChangePct),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = fin.warning
+                            color = chgColor
+                        )
+                    }
+
+                    Text(
+                        text = "${TseFormatter.decimal(buyerPower, 1)}x",
+                        fontFamily = VazirmatnFamily,
+                        fontSize = 11.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (buyerPower >= 1.5) fin.bullish else if (buyerPower <= 0.75) fin.bearish else MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = if (useScroll) Modifier.width(64.dp) else Modifier.weight(0.75f)
+                    )
+
+                    Text(
+                        text = "${TseFormatter.decimal(volRatio, 1)}x",
+                        fontFamily = VazirmatnFamily,
+                        fontSize = 11.sp,
+                        lineHeight = 18.sp,
+                        color = if (volRatio >= 1.8) fin.blueAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = if (useScroll) Modifier.width(58.dp) else Modifier.weight(0.7f)
+                    )
+
+                    Text(
+                        text = stock.computedPe?.let { TseFormatter.decimal(it, 1) } ?: "--",
+                        fontFamily = VazirmatnFamily,
+                        fontSize = 11.sp,
+                        lineHeight = 18.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = if (useScroll) Modifier.width(54.dp) else Modifier.weight(0.65f)
+                    )
+
+                    Box(
+                        modifier = (if (useScroll) Modifier.width(56.dp) else Modifier.weight(0.8f))
+                            .padding(horizontal = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(sigColor.copy(alpha = 0.14f))
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = TseFormatter.toPersianDigits(stock.signal.score.toString()),
+                                fontFamily = VazirmatnFamily,
+                                fontSize = 11.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = sigColor,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onTogglePin,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(48.dp)
+                            .testTag("grid_pin_${stock.symbol}")
+                    ) {
+                        Icon(
+                            imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                            contentDescription = if (isPinned) "حذف پین" else "پین نماد",
+                            tint = if (isPinned) fin.blueAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
-                Text(
-                    text = stock.macroBetaKind.shortFa,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontSize = 9.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
             }
-
-            Column(
-                modifier = Modifier.weight(1.15f),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                AnimatedPriceText(
-                    price = stock.lastPrice,
-                    formattedText = TseFormatter.price(stock.lastPrice),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    showDirectionArrow = false
-                )
-                AnimatedPercentText(
-                    changePct = stock.lastChangePct,
-                    formattedText = TseFormatter.percent(stock.lastChangePct),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = chgColor
-                )
-            }
-
-            Text(
-                text = "${TseFormatter.decimal(buyerPower, 1)}x",
-                fontFamily = VazirmatnFamily,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (buyerPower >= 1.5) fin.bullish else if (buyerPower <= 0.75) fin.bearish else MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.weight(0.75f)
-            )
-
-            Text(
-                text = "${TseFormatter.decimal(volRatio, 1)}x",
-                fontFamily = VazirmatnFamily,
-                fontSize = 11.sp,
-                color = if (volRatio >= 1.8) fin.blueAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.weight(0.7f)
-            )
-
-            Text(
-                text = stock.computedPe?.let { TseFormatter.decimal(it, 1) } ?: "--",
-                fontFamily = VazirmatnFamily,
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.weight(0.65f)
-            )
-
-            Box(
-                modifier = Modifier
-                    .weight(0.8f)
-                    .padding(horizontal = 2.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(sigColor.copy(alpha = 0.14f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = TseFormatter.toPersianDigits(stock.signal.score.toString()),
-                        fontFamily = VazirmatnFamily,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = sigColor
-                    )
-                }
-            }
-
-            IconButton(
-                onClick = onTogglePin,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .size(36.dp)
-                    .testTag("grid_pin_${stock.symbol}")
-            ) {
-                Icon(
-                    imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                    contentDescription = if (isPinned) "حذف پین" else "پین نماد",
-                    tint = if (isPinned) fin.blueAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
+            HorizontalDivider(color = fin.border.copy(alpha = 0.45f))
         }
-        HorizontalDivider(color = fin.border.copy(alpha = 0.45f))
     }
 }

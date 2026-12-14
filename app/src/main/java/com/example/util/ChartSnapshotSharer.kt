@@ -39,8 +39,8 @@ object ChartSnapshotSharer {
         val shareText = buildString {
             append("تحلیل تکنیکال و تابلوخوانی ${analysis.snapshot.symbol} (${analysis.snapshot.name})\n")
             append("قیمت: ${TseFormatter.price(analysis.snapshot.lastPrice)} ریال (${TseFormatter.percent(analysis.snapshot.lastChangePct)})\n")
-            append("برآیند سیگنال: ${analysis.signal.signalType.titleFa} • امتیاز ${analysis.signal.score}/100 (درجه ${analysis.signal.convictionGrade})\n")
-            append("ورود: ${TseFormatter.price(analysis.signal.entryPrice)} | حد ضرر: ${TseFormatter.price(analysis.signal.stopLoss)} | هدف ۱: ${TseFormatter.price(analysis.signal.target1)}")
+            append("برآیند ارزندگی: ${analysis.signal.signalType.titleFa} • امتیاز ${analysis.signal.score}/100 (رتبه ${analysis.signal.convictionGrade})\n")
+            append("محدوده بررسی: ${TseFormatter.price(analysis.signal.entryPrice)} | حمایت ریسک: ${TseFormatter.price(analysis.signal.stopLoss)} | هدف برآوردی: ${TseFormatter.price(analysis.signal.target1)}")
         }
 
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -176,7 +176,7 @@ object ChartSnapshotSharer {
         canvas.drawText(TseFormatter.percent(s.lastChangePct), 76f, 202f, valuePaint)
 
         // Signal badge pill inside header
-        val sigText = "${sig.signalType.titleFa}  |  امتیاز ${sig.score}/100  |  درجه ${sig.convictionGrade}"
+        val sigText = "${sig.signalType.titleFa}  |  ارزندگی ${sig.score}/100  |  رتبه ${sig.convictionGrade}"
         val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(45, Color.red(sigColor), Color.green(sigColor), Color.blue(sigColor)) }
         val pillRect = RectF(76f, 224f, WIDTH - 76f, 270f)
         canvas.drawRoundRect(pillRect, 14f, 14f, pillPaint)
@@ -356,7 +356,7 @@ object ChartSnapshotSharer {
         }
         val bulletLines = buildList {
             analysis.dividendSummary?.highlightLabelFa?.let { add("رویداد/سود نقدی: $it") }
-            sig.historicalWinRatePct?.let { add("اعتبار تاریخی سیگنال‌های این نماد: نرخ برد ${TseFormatter.decimal(it, 0)}٪") }
+            sig.historicalWinRatePct?.let { add("اعتبار تاریخی الگوهای این نماد: نرخ برد ${TseFormatter.decimal(it, 0)}٪") }
             addAll(sig.reasons.take(4))
         }.take(5)
 

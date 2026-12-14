@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -78,8 +80,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -160,7 +166,7 @@ fun MarketPulseScreen(
     onOpenIpoRadar: () -> Unit = {},
     pinnedCodes: Set<String> = emptySet(),
     onTogglePin: (String) -> Unit = {},
-    activeSort: MarketSortOption = MarketSortOption.VALUE_DESC,
+    activeSort: MarketSortOption = MarketSortOption.GAINERS_DESC,
     onSortSelect: (MarketSortOption) -> Unit = {},
     isRefreshingSentiment: Boolean = false,
     onRefreshSentiment: () -> Unit = onRefresh,
@@ -187,7 +193,7 @@ fun MarketPulseScreen(
         is MarketUiState.Ready -> {
             val fin = LocalFinancialColors.current
             var viewMode by remember { mutableStateOf(MarketViewMode.CARDS) }
-            var sortColumn by remember { mutableStateOf(MarketSortColumn.SIGNAL_SCORE) }
+            var sortColumn by remember { mutableStateOf(MarketSortColumn.PRICE_CHANGE) }
             var sortAscending by remember { mutableStateOf(false) }
             var tableHeaderOverride by remember { mutableStateOf(false) }
             var activeSheet by remember { mutableStateOf<MarketSheetType?>(null) }
@@ -206,6 +212,7 @@ fun MarketPulseScreen(
             }
 
             val listState = rememberLazyListState()
+            val gridHorizontalScroll = rememberScrollState()
             val coroutineScope = rememberCoroutineScope()
             val sentimentSummary = marketState.marketSentiment ?: remember(marketState.overview, marketState.stocks) {
                 SignalAndRadarEngine.evaluateMarketSentiment(
@@ -216,7 +223,7 @@ fun MarketPulseScreen(
 
             val activeFiltersCount = (if (activeFilter != MarketFilter.ALL) 1 else 0) +
                 (if (selectedSector != null) 1 else 0) +
-                (if (activeSort != MarketSortOption.VALUE_DESC) 1 else 0)
+                (if (activeSort != MarketSortOption.GAINERS_DESC) 1 else 0)
 
             val listStartIndex = 2 + (if (pinnedStocks.isNotEmpty()) 1 else 0) + 1
 
@@ -322,7 +329,7 @@ fun MarketPulseScreen(
                                                 }
                                             },
                                             singleLine = true,
-                                            shape = RoundedCornerShape(8.dp),
+                                            shape = RoundedCornerShape(14.dp),
                                             colors = OutlinedTextFieldDefaults.colors(
                                                 focusedBorderColor = MaterialTheme.colorScheme.primary,
                                                 unfocusedBorderColor = fin.border,
@@ -338,7 +345,7 @@ fun MarketPulseScreen(
                                         Box(
                                             modifier = Modifier
                                                 .minimumInteractiveComponentSize()
-                                                .clip(RoundedCornerShape(8.dp))
+                                                .clip(RoundedCornerShape(14.dp))
                                                 .background(
                                                     if (activeFiltersCount > 0) MaterialTheme.colorScheme.primary
                                                     else MaterialTheme.colorScheme.surfaceContainerLow
@@ -346,7 +353,7 @@ fun MarketPulseScreen(
                                                 .border(
                                                     1.dp,
                                                     if (activeFiltersCount > 0) MaterialTheme.colorScheme.primary else fin.border,
-                                                    RoundedCornerShape(8.dp)
+                                                    RoundedCornerShape(14.dp)
                                                 )
                                                 .clickable { activeSheet = MarketSheetType.FILTERS }
                                                 .padding(horizontal = 12.dp, vertical = 12.dp)
@@ -379,7 +386,7 @@ fun MarketPulseScreen(
                                         Box(
                                             modifier = Modifier
                                                 .minimumInteractiveComponentSize()
-                                                .clip(RoundedCornerShape(8.dp))
+                                                .clip(RoundedCornerShape(14.dp))
                                                 .background(
                                                     if (simpleUiMode) fin.bullishContainer
                                                     else MaterialTheme.colorScheme.surfaceContainerLow
@@ -387,10 +394,10 @@ fun MarketPulseScreen(
                                                 .border(
                                                     1.dp,
                                                     if (simpleUiMode) fin.bullish.copy(alpha = 0.55f) else fin.border,
-                                                    RoundedCornerShape(8.dp)
+                                                    RoundedCornerShape(14.dp)
                                                 )
                                                 .clickable { onToggleSimpleUiMode(!simpleUiMode) }
-                                                .padding(horizontal = 11.dp, vertical = 12.dp)
+                                                .padding(horizontal = 12.dp, vertical = 12.dp)
                                                 .testTag("simple_pro_mode_pill"),
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -405,15 +412,15 @@ fun MarketPulseScreen(
                                         }
                                     }
 
-                                    // Signature BourseView Switcher: نمای بازار / نقشه بازار / جدول تابلو
+                                    // Fintech Segmented Pill Switcher: نمای بازار / نقشه بازار / جدول تابلو
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
+                                            .clip(RoundedCornerShape(50))
                                             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                            .border(1.dp, fin.border, RoundedCornerShape(8.dp))
-                                            .padding(3.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            .border(1.dp, fin.border, RoundedCornerShape(50))
+                                            .padding(4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         MarketViewMode.entries.forEach { mode ->
                                             val selected = mode == viewMode
@@ -425,13 +432,20 @@ fun MarketPulseScreen(
                                             Row(
                                                 modifier = Modifier
                                                     .weight(1f)
-                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .clip(RoundedCornerShape(50))
                                                     .background(
-                                                        if (selected) fin.brandHeader
-                                                        else Color.Transparent
+                                                        if (selected) {
+                                                            Brush.horizontalGradient(
+                                                                colors = listOf(fin.brandHeader, fin.brandHeaderEnd)
+                                                            )
+                                                        } else {
+                                                            Brush.horizontalGradient(
+                                                                colors = listOf(Color.Transparent, Color.Transparent)
+                                                            )
+                                                        }
                                                     )
                                                     .clickable { viewMode = mode }
-                                                    .padding(vertical = 8.dp)
+                                                    .padding(horizontal = 6.dp, vertical = 8.dp)
                                                     .testTag("view_mode_${mode.name.lowercase()}"),
                                                 horizontalArrangement = Arrangement.Center,
                                                 verticalAlignment = Alignment.CenterVertically
@@ -440,25 +454,104 @@ fun MarketPulseScreen(
                                                     imageVector = modeIcon,
                                                     contentDescription = null,
                                                     tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(15.dp)
+                                                    modifier = Modifier.size(14.dp)
                                                 )
-                                                Spacer(Modifier.width(5.dp))
+                                                Spacer(Modifier.width(4.dp))
                                                 Text(
                                                     text = mode.titleFa,
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                                     color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                                                     maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
                                                     softWrap = false
                                                 )
                                             }
                                         }
                                     }
 
+                                    // 1-Tap Fintech Quick Sort & Scope Pills
+                                    val quickSortOptions = remember {
+                                        listOf(
+                                            MarketSortOption.GAINERS_DESC,
+                                            MarketSortOption.SMART_MONEY_DESC,
+                                            MarketSortOption.VALUE_DESC,
+                                            MarketSortOption.VOLUME_RATIO_DESC,
+                                            MarketSortOption.SIGNAL_SCORE_DESC,
+                                            MarketSortOption.LOSERS_ASC
+                                        )
+                                    }
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        items(quickSortOptions, key = { it.name }) { opt ->
+                                            val isSelected = activeSort == opt && !(effectiveViewMode == MarketViewMode.TABLE && tableHeaderOverride)
+                                            FilterChip(
+                                                selected = isSelected,
+                                                onClick = {
+                                                    tableHeaderOverride = false
+                                                    onSortSelect(opt)
+                                                },
+                                                shape = RoundedCornerShape(50),
+                                                label = {
+                                                    Text(
+                                                        text = opt.shortFa,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                                    selectedLabelColor = Color.White,
+                                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                                                ),
+                                                border = FilterChipDefaults.filterChipBorder(
+                                                    enabled = true,
+                                                    selected = isSelected,
+                                                    borderColor = fin.border
+                                                ),
+                                                modifier = Modifier.testTag("quick_sort_${opt.name.lowercase()}")
+                                            )
+                                        }
+                                        item(key = "quick_buy_queue") {
+                                            val queueActive = activeFilter == MarketFilter.BUY_QUEUE
+                                            FilterChip(
+                                                selected = queueActive,
+                                                onClick = {
+                                                    onFilterSelect(if (queueActive) MarketFilter.ALL else MarketFilter.BUY_QUEUE)
+                                                },
+                                                shape = RoundedCornerShape(50),
+                                                label = {
+                                                    Text(
+                                                        text = "صف خرید",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = if (queueActive) FontWeight.Bold else FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = fin.bullish,
+                                                    selectedLabelColor = Color.White,
+                                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                                                ),
+                                                border = FilterChipDefaults.filterChipBorder(
+                                                    enabled = true,
+                                                    selected = queueActive,
+                                                    borderColor = fin.border
+                                                ),
+                                                modifier = Modifier.testTag("quick_filter_buy_queue")
+                                            )
+                                        }
+                                    }
+
                                     val hasActiveFilter = searchQuery.isNotBlank() ||
                                         activeFilter != MarketFilter.ALL ||
                                         selectedSector != null ||
-                                        activeSort != MarketSortOption.VALUE_DESC ||
+                                        activeSort != MarketSortOption.GAINERS_DESC ||
                                         tableHeaderOverride
                                     ActiveFilterResetBanner(
                                         visible = hasActiveFilter,
@@ -467,7 +560,7 @@ fun MarketPulseScreen(
                                                 append("نمایش ${displayedStocks.size} نماد")
                                                 if (activeFilter != MarketFilter.ALL) append(" • ${activeFilter.titleFa}")
                                                 if (selectedSector != null) append(" • صنعت $selectedSector")
-                                                if (activeSort != MarketSortOption.VALUE_DESC && !tableHeaderOverride) {
+                                                if (activeSort != MarketSortOption.GAINERS_DESC && !tableHeaderOverride) {
                                                     append(" • ${activeSort.shortFa}")
                                                 }
                                             }
@@ -477,7 +570,7 @@ fun MarketPulseScreen(
                                             onFilterSelect(MarketFilter.ALL)
                                             onSectorSelect(null)
                                             tableHeaderOverride = false
-                                            onSortSelect(MarketSortOption.VALUE_DESC)
+                                            onSortSelect(MarketSortOption.GAINERS_DESC)
                                         }
                                     )
 
@@ -540,6 +633,7 @@ fun MarketPulseScreen(
                                 MarketDataGridHeader(
                                     sortColumn = sortColumn,
                                     sortAscending = sortAscending,
+                                    horizontalScrollState = gridHorizontalScroll,
                                     onSelectSort = { col ->
                                         tableHeaderOverride = true
                                         if (sortColumn == col) {
@@ -563,6 +657,7 @@ fun MarketPulseScreen(
                                     onToggleWatchlist = { onToggleWatchlist(stock.insCode) },
                                     onTogglePin = { onTogglePin(stock.insCode) },
                                     onClick = { onOpenSymbol(stock) },
+                                    horizontalScrollState = gridHorizontalScroll,
                                     modifier = Modifier.animateItem(
                                         fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
                                         placementSpec = spring(
@@ -602,7 +697,7 @@ fun MarketPulseScreen(
                     onDismissRequest = { activeSheet = null },
                     sheetState = sheetState,
                     containerColor = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)
+                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
                 ) {
                     when (activeSheet) {
                         MarketSheetType.FILTERS -> {
@@ -623,7 +718,7 @@ fun MarketPulseScreen(
                                     onFilterSelect(MarketFilter.ALL)
                                     onSectorSelect(null)
                                     tableHeaderOverride = false
-                                    onSortSelect(MarketSortOption.VALUE_DESC)
+                                    onSortSelect(MarketSortOption.GAINERS_DESC)
                                 },
                                 onDismiss = { activeSheet = null }
                             )
@@ -697,6 +792,7 @@ fun MarketPulseScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MarketHeroOverviewCard(
     overview: MarketOverview,
@@ -712,109 +808,144 @@ private fun MarketHeroOverviewCard(
     val breadthRatio = if (totalCount > 0) overview.advancersCount.toFloat() / totalCount.toFloat() else 0.5f
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shadowElevation = 0.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(22.dp))
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Signature Mofid / BourseView Navy & Teal header accent strip
+            // Deep Fintech Gradient Hero Section with Vector Wave Motif
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
                     .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                fin.brandHeader,
-                                MaterialTheme.colorScheme.primary,
-                                fin.mintAccent
-                            )
+                        Brush.linearGradient(
+                            colors = listOf(fin.brandHeader, fin.brandHeaderEnd)
                         )
                     )
-            )
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "نمای کلی بازار و شاخص‌ها",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+            ) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val wave = Path().apply {
+                        moveTo(0f, size.height * 0.78f)
+                        cubicTo(
+                            size.width * 0.28f, size.height * 0.56f,
+                            size.width * 0.52f, size.height * 0.88f,
+                            size.width * 0.78f, size.height * 0.36f
                         )
-                        Text(
-                            text = overview.marketStateTitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        lineTo(size.width * 1.04f, size.height * 0.16f)
                     }
-                    IconButton(
-                        onClick = onRefresh,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(fin.brandHeader)
-                            .testTag("refresh_market_button")
+                    drawPath(
+                        path = wave,
+                        color = Color.White.copy(alpha = 0.07f),
+                        style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                    drawCircle(
+                        color = Color(0xFF34D399).copy(alpha = 0.09f),
+                        radius = size.height * 0.48f,
+                        center = Offset(size.width * 0.90f, size.height * 0.14f)
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (isRefreshing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "نمای کلی بازار و شاخص‌ها",
+                                style = MaterialTheme.typography.titleMedium,
                                 color = Color.White,
-                                strokeWidth = 2.dp
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Outlined.Refresh,
-                                contentDescription = "بروزرسانی بازار",
-                                tint = Color.White,
-                                modifier = Modifier.size(19.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color.White.copy(alpha = 0.14f))
+                                    .padding(horizontal = 10.dp, vertical = 2.5.dp)
+                            ) {
+                                Text(
+                                    text = overview.marketStateTitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFBFDBFE),
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onRefresh,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                                .testTag("refresh_market_button")
+                        ) {
+                            if (isRefreshing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = Color.White,
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.Refresh,
+                                    contentDescription = "بروزرسانی بازار",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
                         }
                     }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        IndexTile(
+                            title = "شاخص کل",
+                            value = if (overview.totalIndex > 0.0) TseFormatter.price(overview.totalIndex) else "--",
+                            changePct = if (overview.totalIndex > 0.0) TseFormatter.percent(overview.totalIndexChangePct) else "--",
+                            isUp = totalUp,
+                            accentColor = Color(0xFF60A5FA),
+                            modifier = Modifier.weight(1f)
+                        )
+                        IndexTile(
+                            title = "شاخص هم‌وزن",
+                            value = if (overview.equalWeightedIndex > 0.0) TseFormatter.price(overview.equalWeightedIndex) else "--",
+                            changePct = if (overview.equalWeightedIndex > 0.0) TseFormatter.percent(overview.equalWeightedChangePct) else "--",
+                            isUp = eqUp,
+                            accentColor = Color(0xFF34D399),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
+            }
 
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    IndexTile(
-                        title = "شاخص کل",
-                        value = if (overview.totalIndex > 0.0) TseFormatter.price(overview.totalIndex) else "--",
-                        changePct = if (overview.totalIndex > 0.0) TseFormatter.percent(overview.totalIndexChangePct) else "--",
-                        isUp = totalUp,
-                        accentColor = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IndexTile(
-                        title = "شاخص هم‌وزن",
-                        value = if (overview.equalWeightedIndex > 0.0) TseFormatter.price(overview.equalWeightedIndex) else "--",
-                        changePct = if (overview.equalWeightedIndex > 0.0) TseFormatter.percent(overview.equalWeightedChangePct) else "--",
-                        isUp = eqUp,
-                        accentColor = fin.mintAccent,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         text = TseFormatter.toPersianDigits("مثبت: ${overview.advancersCount}"),
@@ -822,10 +953,7 @@ private fun MarketHeroOverviewCard(
                         fontWeight = FontWeight.SemiBold,
                         color = fin.bullish,
                         maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Start,
-                        modifier = Modifier.weight(1f)
+                        softWrap = false
                     )
                     Text(
                         text = "ارزش: ${TseFormatter.marketValueCompact(overview.totalValueRial)}",
@@ -833,10 +961,7 @@ private fun MarketHeroOverviewCard(
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1.3f)
+                        softWrap = false
                     )
                     Text(
                         text = TseFormatter.toPersianDigits("منفی: ${overview.declinersCount}"),
@@ -844,27 +969,22 @@ private fun MarketHeroOverviewCard(
                         fontWeight = FontWeight.SemiBold,
                         color = fin.bearish,
                         maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.weight(1f)
+                        softWrap = false
                     )
                 }
-                Spacer(modifier = Modifier.height(6.dp))
                 LinearProgressIndicator(
                     progress = { breadthRatio },
                     color = fin.bullish,
-                    trackColor = fin.bearish.copy(alpha = 0.35f),
+                    trackColor = fin.bearish.copy(alpha = 0.30f),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(50))
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         text = "پول حقیقی سهام: ${TseFormatter.rialToTomansCompact(equityNetFlowRial)}",
@@ -872,8 +992,7 @@ private fun MarketHeroOverviewCard(
                         fontWeight = FontWeight.SemiBold,
                         color = if (equityNetFlowRial >= 0) fin.bullish else fin.bearish,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        overflow = TextOverflow.Ellipsis
                     )
                     if (fixedIncomeNetFlowRial != 0L) {
                         Text(
@@ -899,45 +1018,44 @@ private fun IndexTile(
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
-    val fin = LocalFinancialColors.current
-    val badgeBg = if (isUp) fin.bullish else fin.bearish
+    val badgeBg = if (isUp) Color(0xFF10B981) else Color(0xFFEF4444)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, fin.border, RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.09f))
+            .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
             .padding(11.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .width(3.dp)
-                        .height(12.dp)
-                        .clip(RoundedCornerShape(2.dp))
+                        .size(7.dp)
+                        .clip(CircleShape)
                         .background(accentColor)
                 )
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color(0xFFD6E6FA),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(50))
                     .background(badgeBg)
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
             ) {
                 AnimatedPercentText(
                     changePct = if (isUp) 1.0 else -1.0,
@@ -964,7 +1082,8 @@ private fun IndexTile(
                 fontFamily = VazirmatnFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp,
-                color = MaterialTheme.colorScheme.onSurface,
+                lineHeight = 24.sp,
+                color = Color.White,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
@@ -1097,77 +1216,81 @@ private fun BentoWidgetTile(
 ) {
     val fin = LocalFinancialColors.current
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .border(1.dp, fin.border, RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .border(1.dp, accentColor.copy(alpha = 0.24f), RoundedCornerShape(18.dp))
             .pressBounceClickable(onClick = onClick)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.5.dp)
-                    .background(accentColor)
-            )
-            Column(
-                modifier = Modifier.padding(11.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            accentColor.copy(alpha = 0.07f),
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        )
+                    )
+                )
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(accentColor.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(25.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(accentColor.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(15.dp)
                         )
                     }
-                    if (showPulse) {
-                        PulsingLiveDot(color = accentColor, active = true, size = 7.dp)
-                    }
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                Text(
-                    text = headline,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = accentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (showPulse) {
+                    PulsingLiveDot(color = accentColor, active = true, size = 7.dp)
+                }
             }
+            Text(
+                text = headline,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = 10.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = accentColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -1230,7 +1353,7 @@ private fun FilterAndSortSheetContent(
                 FilterChip(
                     selected = selected,
                     onClick = { onFilterSelect(filter) },
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(50),
                     label = {
                         Text(
                             text = filter.titleFa,
@@ -1264,7 +1387,7 @@ private fun FilterAndSortSheetContent(
                 FilterChip(
                     selected = selected,
                     onClick = { onSortSelect(option) },
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(50),
                     label = {
                         Text(
                             text = option.titleFa,
@@ -1298,7 +1421,7 @@ private fun FilterAndSortSheetContent(
                     FilterChip(
                         selected = selected,
                         onClick = { onSectorSelect(if (selected) null else sec.sectorName) },
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(50),
                         label = {
                             Text(
                                 text = sec.sectorName,
@@ -1324,21 +1447,23 @@ private fun FilterAndSortSheetContent(
         ) {
             OutlinedButton(
                 onClick = onResetAll,
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                 modifier = Modifier
                     .weight(1f)
                     .minimumInteractiveComponentSize()
             ) {
-                Text("پاک کردن فیلترها")
+                Text("پاک کردن فیلترها", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Button(
                 onClick = onDismiss,
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                 modifier = Modifier
                     .weight(1f)
                     .minimumInteractiveComponentSize()
             ) {
-                Text("نمایش نتایج")
+                Text("نمایش نتایج", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -1363,11 +1488,11 @@ private fun MacroMarketsSheetContent(tickers: List<MacroTicker>) {
             val isUp = ticker.changePct >= 0
             val changeAccent = if (isUp) fin.bullish else fin.bearish
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, fin.border, RoundedCornerShape(10.dp))
+                    .border(1.dp, fin.border, RoundedCornerShape(16.dp))
             ) {
                 Row(
                     modifier = Modifier
@@ -1399,9 +1524,9 @@ private fun MacroMarketsSheetContent(tickers: List<MacroTicker>) {
                         )
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(50))
                                 .background(if (isUp) fin.bullishContainer else fin.bearishContainer)
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = TseFormatter.percent(ticker.changePct),
@@ -1451,10 +1576,10 @@ private fun SectorsSheetContent(
                     color = fin.blueAccent,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(50))
                         .background(fin.blueSurface)
                         .clickable(onClick = onClearSector)
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
                 )
             }
         }
@@ -1465,15 +1590,15 @@ private fun SectorsSheetContent(
             val accent = if (isInflow) fin.bullish else fin.bearish
             val netMT = sector.netSmartMoneyRial / 10_000_000.0
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = if (isSelected) fin.blueSurface else MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .border(
                         width = if (isSelected) 1.5.dp else 1.dp,
                         color = if (isSelected) fin.blueAccent else fin.border,
-                        shape = RoundedCornerShape(10.dp)
+                        shape = RoundedCornerShape(16.dp)
                     )
                     .clickable { onSelectSector(sector.sectorName) }
             ) {
@@ -1481,7 +1606,7 @@ private fun SectorsSheetContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 11.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1489,13 +1614,15 @@ private fun SectorsSheetContent(
                             text = TseFormatter.toPersianDigits("#${sector.rank}  ${sector.sectorName}"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = TseFormatter.toPersianDigits("${sector.bullishCount}/${sector.symbolCount} مثبت • قدرت ${TseFormatter.decimal(sector.avgBuyerPower, 1)}"),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1503,6 +1630,7 @@ private fun SectorsSheetContent(
                             text = TseFormatter.percent(sector.avgChangePct),
                             fontFamily = VazirmatnFamily,
                             fontSize = 13.sp,
+                            lineHeight = 20.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (sector.avgChangePct >= 0) fin.bullish else fin.bearish
                         )
@@ -1510,6 +1638,7 @@ private fun SectorsSheetContent(
                             text = TseFormatter.toPersianDigits("پول: ${SignalAndRadarEngine.formatTomansShort(netMT)}"),
                             fontFamily = VazirmatnFamily,
                             fontSize = 11.sp,
+                            lineHeight = 18.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = accent
                         )

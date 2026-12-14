@@ -16,24 +16,34 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Radar
+import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -41,6 +51,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SecondaryScrollableTabRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -60,18 +71,25 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.OptionsAndEtfAnalyzer
+import com.example.model.BuyQueueFilter
+import com.example.model.BuyQueueMarketSummary
 import com.example.model.CustomScreenerStrategy
+import com.example.model.DiscoveryConvictionTier
 import com.example.model.EtfCategory
+import com.example.model.InvestmentHorizon
 import com.example.model.MarketBoard
+import com.example.model.MarketRegimeKind
 import com.example.model.OptionKind
 import com.example.model.ScreenerBacktestResult
 import com.example.model.ScreenerCondition
 import com.example.model.SignalType
 import com.example.model.StockSnapshot
+import com.example.model.ValuableStockPick
 import com.example.ui.components.ActiveFilterResetBanner
 import com.example.ui.components.AnimatedPercentText
 import com.example.ui.components.AnimatedPriceText
@@ -87,14 +105,21 @@ import com.example.ui.components.responsiveCardGrid
 import com.example.ui.theme.LocalFinancialColors
 import com.example.ui.theme.VazirmatnFamily
 import com.example.ui.viewmodel.MarketUiState
-import com.example.ui.viewmodel.SignalFilter
+import com.example.ui.viewmodel.ValueDiscoveryFilter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SignalsScreen(
     marketState: MarketUiState,
-    signals: List<StockSnapshot>,
-    activeFilter: SignalFilter,
+    valuableStocks: List<ValuableStockPick>,
+    activeFilter: ValueDiscoveryFilter,
+    isScanningDiscovery: Boolean = false,
+    onRunDeepDiscoveryScan: () -> Unit = {},
+    buyQueueSummary: BuyQueueMarketSummary = BuyQueueMarketSummary(),
+    buyQueueFilter: BuyQueueFilter = BuyQueueFilter.ALL,
+    isScanningBuyQueues: Boolean = false,
+    onSelectBuyQueueFilter: (BuyQueueFilter) -> Unit = {},
+    onRunBuyQueueDeepScan: () -> Unit = {},
     customScreeners: List<CustomScreenerStrategy> = emptyList(),
     selectedScreenerId: Long = -1L,
     screenerMatchedStocks: List<StockSnapshot> = emptyList(),
@@ -104,7 +129,7 @@ fun SignalsScreen(
     watchlistCodes: Set<String> = emptySet(),
     isRefreshing: Boolean = false,
     onRefresh: () -> Unit = {},
-    onFilterSelect: (SignalFilter) -> Unit,
+    onFilterSelect: (ValueDiscoveryFilter) -> Unit,
     onSelectScreener: (Long) -> Unit = {},
     onSaveScreener: (String, List<ScreenerCondition>, Boolean) -> Unit = { _, _, _ -> },
     onDeleteScreener: (Long) -> Unit = {},
@@ -120,7 +145,7 @@ fun SignalsScreen(
     when (marketState) {
         is MarketUiState.Loading -> {
             ShimmerMarketLoadingView(
-                statusLabel = "در حال اسکن سیگنال‌ها، فیلترها و بازار اختیار...",
+                statusLabel = "در حال پویش چندبعدی نمادهای ارزنده، بنیادی و بازار اختیار...",
                 modifier = modifier
             )
         }
@@ -140,26 +165,37 @@ fun SignalsScreen(
             }
         }
         is MarketUiState.Ready -> {
-            var activeMode by rememberSaveable { mutableIntStateOf(0) } // 0=Signals, 1=CustomScreener, 2=Options&Block, 3=ETF NAV
+            var activeMode by rememberSaveable { mutableIntStateOf(0) } // 0=ValuableDiscovery, 1=BuyQueue+TapeReading, 2=CustomScreener, 3=Options&Block, 4=ETF NAV
+            var buyQueueSubMode by rememberSaveable { mutableIntStateOf(0) } // 0=BuyQueue&Streak, 1=MarketWideTapeReading
+            var selectedQueueBoard by rememberSaveable { mutableStateOf<MarketBoard?>(null) }
+            var tapeFilterOption by rememberSaveable { mutableStateOf(TapeReadingFilterOption.ALL) }
             var optionKindFilter by remember { mutableStateOf<OptionKind?>(null) }
             var optionSearchQuery by remember { mutableStateOf("") }
             var selectedUnderlying by remember { mutableStateOf<String?>(null) }
             var selectedEtfCategory by remember { mutableStateOf(EtfCategory.ALL) }
 
             val modeTitles = if (simpleUiMode) {
-                listOf("سیگنال سهام", "صندوق‌ها (ETF)")
+                listOf("نمادهای ارزنده", "صف و تابلوخوانی", "صندوق‌ها (ETF)")
             } else {
-                listOf("سیگنال سهام", "فیلترساز اختصاصی", "آپشن و بلوکی", "حباب صندوق‌ها (ETF)")
+                listOf("نمادهای ارزنده", "صف خرید و تابلوخوانی", "فیلترساز اختصاصی", "آپشن و بلوکی", "حباب صندوق‌ها (ETF)")
             }
             val effectiveModeIndex = if (simpleUiMode) {
-                if (activeMode == 3) 1 else 0
+                when (activeMode) {
+                    1 -> 1
+                    4 -> 2
+                    else -> 0
+                }
             } else {
-                activeMode.coerceIn(0, 3)
+                activeMode.coerceIn(0, 4)
             }
             val resolvedTabPayload = if (simpleUiMode) {
-                if (effectiveModeIndex == 1) 3 else 0
+                when (effectiveModeIndex) {
+                    1 -> 1
+                    2 -> 4
+                    else -> 0
+                }
             } else {
-                activeMode
+                activeMode.coerceIn(0, 4)
             }
             val availableUnderlyings = remember(marketState.optionsSummary) {
                 marketState.optionsSummary.contracts
@@ -210,49 +246,64 @@ fun SignalsScreen(
                         )
                     }
 
-                    Box(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        fin.blueSurface.copy(alpha = 0.72f),
+                                        MaterialTheme.colorScheme.surfaceContainerLow
+                                    )
+                                )
+                            )
                             .border(
                                 width = 1.dp,
                                 color = fin.border,
-                                shape = RoundedCornerShape(12.dp)
+                                shape = RoundedCornerShape(16.dp)
                             )
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    Brush.linearGradient(listOf(fin.brandHeader, fin.brandHeaderEnd))
+                                ),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(fin.brandHeader),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Analytics,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = if (simpleUiMode) "سیگنال‌های منتخب بازار" else "اسکنر پیشرفته سیگنال، فیلتر و آپشن",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "پایش ترکیبی پول هوشمند، جهش حجم، تکنیکال و کدال",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Filled.Analytics,
+                                contentDescription = null,
+                                tint = Color(0xFF4ADE80),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Text(
+                                text = if (simpleUiMode) "کشف نمادهای ارزنده بازار" else "میز هوشمند کشف فرصت و تابلوخوانی",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                lineHeight = 20.sp
+                            )
+                            Text(
+                                text = "تکنیکال، بنیادی، صف خرید، تابلوخوانی، کدال و آپشن",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                lineHeight = 16.sp
+                            )
                         }
                     }
 
@@ -260,18 +311,22 @@ fun SignalsScreen(
                         selectedTabIndex = effectiveModeIndex,
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         contentColor = MaterialTheme.colorScheme.primary,
-                        edgePadding = 6.dp,
+                        edgePadding = 8.dp,
                         divider = {},
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(1.dp, fin.border, RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(16.dp))
+                            .border(1.dp, fin.border, RoundedCornerShape(16.dp))
                     ) {
                         modeTitles.forEachIndexed { idx, title ->
                             Tab(
                                 selected = effectiveModeIndex == idx,
                                 onClick = {
-                                    activeMode = if (simpleUiMode && idx == 1) 3 else idx
+                                    val targetPayload = if (simpleUiMode && idx == 2) 4 else idx
+                                    activeMode = targetPayload
+                                    if (targetPayload == 1) {
+                                        onRunBuyQueueDeepScan()
+                                    }
                                 },
                                 selectedContentColor = MaterialTheme.colorScheme.primary,
                                 unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -313,69 +368,248 @@ fun SignalsScreen(
                         ) {
                         when (currentMode) {
                             0 -> {
-                                item(contentType = "signal_filter_row") {
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text(
-                                            text = "رتبه‌بندی اعتبار (A+ تا C) بر پایه پول هوشمند، جهش حجم، تکنیکال، بنیادی و تایید کدال/اخبار",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                item(contentType = "discovery_summary_and_filters") {
+                                    val verifiedCount = remember(valuableStocks) {
+                                        valuableStocks.count { it.hasCandleVerification }
+                                    }
+                                    val eliteCount = remember(valuableStocks) {
+                                        valuableStocks.count { it.tier == DiscoveryConvictionTier.ELITE }
+                                    }
+                                    val regime = marketState.marketRegime
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Surface(
+                                            shape = RoundedCornerShape(20.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .border(1.dp, fin.border, RoundedCornerShape(20.dp))
+                                        ) {
+                                            Column(modifier = Modifier.fillMaxWidth()) {
+                                                // Fintech Navy Hero Strip
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .background(
+                                                            Brush.linearGradient(
+                                                                colors = listOf(fin.brandHeader, fin.brandHeaderEnd)
+                                                            )
+                                                        )
+                                                        .padding(14.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(34.dp)
+                                                                .clip(RoundedCornerShape(10.dp))
+                                                                .background(Color.White.copy(alpha = 0.14f)),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Filled.AutoAwesome,
+                                                                contentDescription = null,
+                                                                tint = Color(0xFF4ADE80),
+                                                                modifier = Modifier.size(18.dp)
+                                                            )
+                                                        }
+                                                        Text(
+                                                            text = TseFormatter.toPersianDigits(
+                                                                "${valuableStocks.size} نماد ارزنده از ${marketState.stocks.size} نماد"
+                                                            ),
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = Color.White,
+                                                            modifier = Modifier.weight(1f),
+                                                            lineHeight = 20.sp
+                                                        )
+                                                        if (regime != null) {
+                                                            val regColor = when (regime.kind) {
+                                                                MarketRegimeKind.STRONG_BULLISH -> Color(0xFF4ADE80)
+                                                                MarketRegimeKind.MODERATE_BULLISH -> Color(0xFF93C5FD)
+                                                                MarketRegimeKind.RANGE_CHOPPY -> Color(0xFFFDE047)
+                                                                MarketRegimeKind.BEARISH_PRESSURE -> Color(0xFFFCA5A5)
+                                                            }
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .clip(RoundedCornerShape(50))
+                                                                    .background(Color.White.copy(alpha = 0.12f))
+                                                                    .border(0.7.dp, regColor.copy(alpha = 0.55f), RoundedCornerShape(50))
+                                                                    .padding(horizontal = 9.dp, vertical = 3.dp)
+                                                            ) {
+                                                                Text(
+                                                                    text = regime.kind.titleFa,
+                                                                    fontSize = 10.sp,
+                                                                    lineHeight = 16.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = regColor,
+                                                                    maxLines = 1,
+                                                                    softWrap = false
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        DiscoveryHeroKpi(
+                                                            label = "تایید چارت",
+                                                            value = TseFormatter.toPersianDigits(verifiedCount.toString()),
+                                                            valueColor = Color(0xFF93C5FD),
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        DiscoveryHeroKpi(
+                                                            label = "فرصت ممتاز (A+/A)",
+                                                            value = TseFormatter.toPersianDigits(eliteCount.toString()),
+                                                            valueColor = Color(0xFF4ADE80),
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        DiscoveryHeroKpi(
+                                                            label = "منتخب کل",
+                                                            value = TseFormatter.toPersianDigits(valuableStocks.size.toString()),
+                                                            valueColor = Color.White,
+                                                            modifier = Modifier.weight(0.9f)
+                                                        )
+                                                    }
+                                                }
+
+                                                Column(
+                                                    modifier = Modifier.padding(14.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    Text(
+                                                        text = TseFormatter.toPersianDigits(
+                                                            "فیلتر هم‌زمان تکنیکال، بنیادی، پول هوشمند و ایمنی نقدینگی — نمادهای حبابی، صف فروش، دستکاری سفارش و زیان‌ده در افق میان/بلندمدت حذف می‌شوند."
+                                                        ),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        lineHeight = 19.sp
+                                                    )
+
+                                                    FilledTonalButton(
+                                                        onClick = onRunDeepDiscoveryScan,
+                                                        enabled = !isScanningDiscovery,
+                                                        shape = RoundedCornerShape(14.dp),
+                                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                                            containerColor = fin.blueSurface,
+                                                            contentColor = fin.blueAccent
+                                                        ),
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .heightIn(min = 48.dp)
+                                                            .testTag("discovery_deep_scan_button")
+                                                    ) {
+                                                        if (isScanningDiscovery) {
+                                                            CircularProgressIndicator(
+                                                                modifier = Modifier.size(16.dp),
+                                                                strokeWidth = 2.dp,
+                                                                color = fin.blueAccent
+                                                            )
+                                                            Spacer(Modifier.width(8.dp))
+                                                            Text(
+                                                                text = "در حال واکاوی عمیق چارت و جریان پول...",
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                lineHeight = 18.sp
+                                                            )
+                                                        } else {
+                                                            Icon(
+                                                                imageVector = Icons.Outlined.Radar,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(18.dp)
+                                                            )
+                                                            Spacer(Modifier.width(6.dp))
+                                                            Text(
+                                                                text = "پویش عمیق چارت، بک‌تست و کدال",
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                lineHeight = 18.sp
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
                                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            items(SignalFilter.entries) { filter ->
+                                            items(ValueDiscoveryFilter.entries) { filter ->
                                                 val (chipBg, chipFg) = when (filter) {
-                                                    SignalFilter.ALL -> fin.blueSurface to fin.blueAccent
-                                                    SignalFilter.GOLDEN -> fin.yellowSurface to fin.yellowAccent
-                                                    SignalFilter.STRONG_BUY -> fin.tealSurface to fin.bullish
-                                                    SignalFilter.BUY -> fin.blueSurface to fin.blueAccent
-                                                    SignalFilter.SELL -> fin.roseSurface to fin.roseAccent
-                                                    SignalFilter.STRONG_SELL -> fin.bearishContainer to fin.bearish
+                                                    ValueDiscoveryFilter.ALL_HORIZONS -> fin.blueSurface to fin.blueAccent
+                                                    ValueDiscoveryFilter.SHORT_TERM -> fin.cyanAccent.copy(alpha = 0.16f) to fin.cyanAccent
+                                                    ValueDiscoveryFilter.MEDIUM_TERM -> fin.indigoAccent.copy(alpha = 0.16f) to fin.indigoAccent
+                                                    ValueDiscoveryFilter.LONG_TERM -> fin.tealSurface to fin.bullish
+                                                    ValueDiscoveryFilter.ELITE_ONLY -> fin.yellowSurface to fin.yellowAccent
+                                                    ValueDiscoveryFilter.CATALYST_BACKED -> fin.bullishContainer to fin.bullish
                                                 }
                                                 FilterChip(
                                                     selected = filter == activeFilter,
                                                     onClick = { onFilterSelect(filter) },
-                                                    shape = RoundedCornerShape(8.dp),
-                                                    label = { Text(filter.titleFa, style = MaterialTheme.typography.labelMedium) },
+                                                    shape = RoundedCornerShape(50),
+                                                    label = {
+                                                        Text(
+                                                            text = filter.titleFa,
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            lineHeight = 18.sp
+                                                        )
+                                                    },
                                                     colors = FilterChipDefaults.filterChipColors(
                                                         selectedContainerColor = chipBg,
                                                         selectedLabelColor = chipFg
                                                     ),
-                                                    modifier = Modifier.testTag("signal_filter_${filter.name.lowercase()}")
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("discovery_filter_${filter.name.lowercase()}")
                                                 )
                                             }
                                         }
+
                                         ActiveFilterResetBanner(
-                                            visible = activeFilter != SignalFilter.ALL,
-                                            summaryText = "فیلتر فعال: ${activeFilter.titleFa} (${signals.size} نماد)",
-                                            onReset = { onFilterSelect(SignalFilter.ALL) }
+                                            visible = activeFilter != ValueDiscoveryFilter.ALL_HORIZONS,
+                                            summaryText = "افق / فیلتر فعال: ${activeFilter.titleFa} (${TseFormatter.toPersianDigits(valuableStocks.size.toString())} نماد)",
+                                            onReset = { onFilterSelect(ValueDiscoveryFilter.ALL_HORIZONS) }
                                         )
                                     }
                                 }
 
-                                if (signals.isEmpty()) {
-                                    item(contentType = "signal_empty") {
+                                if (valuableStocks.isEmpty()) {
+                                    item(contentType = "discovery_empty") {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(vertical = 40.dp),
+                                                .padding(vertical = 36.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
-                                                text = "در حال حاضر سیگنال فعالی در این دسته ثبت نشده است.",
+                                                text = "هیچ نمادی با استانداردهای سخت‌گیرانه فنی، بنیادی و ایمنی نقدینگی این افق مطابقت نداشت. دکمه پویش عمیق را لمس کنید یا افق دیگری را ببینید.",
                                                 style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                textAlign = TextAlign.Center,
+                                                lineHeight = 22.sp
                                             )
                                         }
                                     }
                                 } else {
                                     responsiveCardGrid(
-                                        itemsList = signals,
+                                        itemsList = valuableStocks,
                                         columns = gridColumns,
-                                        keySelector = { it.insCode },
-                                        contentTypeTag = "signal_card"
-                                    ) { stock, cardMod ->
-                                        SignalScreenerCard(
-                                            stock = stock,
-                                            onClick = { onOpenSymbol(stock) },
+                                        keySelector = { it.stock.insCode },
+                                        contentTypeTag = "valuable_stock_card"
+                                    ) { pick, cardMod ->
+                                        ValuableStockCard(
+                                            pick = pick,
+                                            highlightedHorizon = when (activeFilter) {
+                                                ValueDiscoveryFilter.SHORT_TERM -> InvestmentHorizon.SHORT_TERM
+                                                ValueDiscoveryFilter.MEDIUM_TERM -> InvestmentHorizon.MEDIUM_TERM
+                                                ValueDiscoveryFilter.LONG_TERM -> InvestmentHorizon.LONG_TERM
+                                                else -> pick.bestHorizon
+                                            },
+                                            onClick = { onOpenSymbol(pick.stock) },
                                             modifier = cardMod
                                         )
                                     }
@@ -383,6 +617,26 @@ fun SignalsScreen(
                             }
 
                             1 -> {
+                                buyQueueAnalyzerItems(
+                                    summary = buyQueueSummary,
+                                    activeFilter = buyQueueFilter,
+                                    selectedBoard = selectedQueueBoard,
+                                    isScanning = isScanningBuyQueues,
+                                    gridColumns = gridColumns,
+                                    watchlistCodes = watchlistCodes,
+                                    onSelectFilter = onSelectBuyQueueFilter,
+                                    onSelectBoard = { selectedQueueBoard = it },
+                                    onRunDeepScan = onRunBuyQueueDeepScan,
+                                    onToggleWatchlist = onToggleWatchlist,
+                                    onOpenSymbol = onOpenSymbol,
+                                    subMode = buyQueueSubMode,
+                                    onSelectSubMode = { buyQueueSubMode = it },
+                                    tapeFilter = tapeFilterOption,
+                                    onSelectTapeFilter = { tapeFilterOption = it }
+                                )
+                            }
+
+                            2 -> {
                                 item(contentType = "screener_header") {
                                     CustomScreenerHeaderCard(
                                         strategies = customScreeners,
@@ -430,7 +684,7 @@ fun SignalsScreen(
                                 }
                             }
 
-                            2 -> {
+                            3 -> {
                                 item(contentType = "options_header") {
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OptionsSentimentHeaderCard(
@@ -603,44 +857,48 @@ fun SignalsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SignalScreenerCard(
-    stock: StockSnapshot,
+private fun ValuableStockCard(
+    pick: ValuableStockPick,
+    highlightedHorizon: InvestmentHorizon,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val fin = LocalFinancialColors.current
-    val sig = stock.signal
-    val isBull = sig.signalType == SignalType.BUY || sig.signalType == SignalType.STRONG_BUY
-    val accent = if (isBull) fin.bullish else fin.bearish
+    val stock = pick.stock
+    val accent = when (pick.tier) {
+        DiscoveryConvictionTier.ELITE -> fin.bullish
+        DiscoveryConvictionTier.STRONG -> fin.blueAccent
+        DiscoveryConvictionTier.QUALIFIED -> fin.indigoAccent
+    }
     var isExpanded by remember(stock.insCode) { mutableStateOf(false) }
     val chevronRotation by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "signal_expand_chevron"
+        label = "valuable_expand_chevron"
     )
+    val focusEval = pick.horizonScores[highlightedHorizon] ?: pick.horizonScores[pick.bestHorizon]
+    val displayScore = focusEval?.score ?: pick.overallCompositeScore
+    val displayUpside = focusEval?.expectedUpsidePct ?: pick.upsidePotentialPct
 
     ElevatedCard(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
         modifier = modifier
             .fillMaxWidth()
-            .testTag("signal_card_${stock.symbol}")
-            .clip(RoundedCornerShape(12.dp))
-            .border(
-                width = 1.dp,
-                color = fin.border,
-                shape = RoundedCornerShape(12.dp)
-            )
+            .testTag("valuable_card_${stock.symbol}")
+            .clip(RoundedCornerShape(18.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(18.dp))
             .pressBounceClickable(onClick = onClick)
             .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
     ) {
         Column(
-            modifier = Modifier
-                .padding(14.dp)
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -648,22 +906,25 @@ private fun SignalScreenerCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 ConfluenceGauge(
-                    score = sig.score,
-                    label = sig.signalType.shortFa,
+                    score = displayScore,
+                    label = pick.tier.shortFa,
                     accentColor = accent,
                     sizeDp = 68.dp
                 )
 
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
+                        FlowRow(
                             modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 text = stock.symbol,
@@ -671,39 +932,71 @@ private fun SignalScreenerCard(
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
+                                lineHeight = 22.sp
                             )
-                            val gradeColor = when (sig.convictionGrade) {
-                                "A+" -> fin.blueAccent
-                                "A" -> fin.bullish
-                                "B" -> fin.yellowAccent
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            val horizonBg = when (pick.bestHorizon) {
+                                InvestmentHorizon.SHORT_TERM -> fin.cyanAccent.copy(alpha = 0.16f)
+                                InvestmentHorizon.MEDIUM_TERM -> fin.indigoAccent.copy(alpha = 0.16f)
+                                InvestmentHorizon.LONG_TERM -> fin.bullishContainer
+                            }
+                            val horizonFg = when (pick.bestHorizon) {
+                                InvestmentHorizon.SHORT_TERM -> fin.cyanAccent
+                                InvestmentHorizon.MEDIUM_TERM -> fin.indigoAccent
+                                InvestmentHorizon.LONG_TERM -> fin.bullish
                             }
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(gradeColor.copy(alpha = 0.16f))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(horizonBg)
+                                    .padding(horizontal = 8.dp, vertical = 2.5.dp)
                             ) {
                                 Text(
-                                    text = "اعتبار ${sig.convictionGrade}",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    text = "افق برتر: ${pick.bestHorizon.titleFa}",
+                                    fontSize = 10.sp,
+                                    lineHeight = 16.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = gradeColor,
+                                    color = horizonFg,
                                     maxLines = 1,
                                     softWrap = false
                                 )
                             }
+                            if (pick.hasCandleVerification) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(fin.blueSurface)
+                                        .padding(horizontal = 8.dp, vertical = 2.5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Verified,
+                                        contentDescription = null,
+                                        tint = fin.blueAccent,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = "تایید چارت",
+                                        fontSize = 9.5.sp,
+                                        lineHeight = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = fin.blueAccent,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
                         }
+
                         IconButton(
                             onClick = { isExpanded = !isExpanded },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .testTag("signal_expand_${stock.symbol}")
+                                .testTag("valuable_expand_${stock.symbol}")
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.ExpandMore,
-                                contentDescription = if (isExpanded) "بستن جزئیات سیگنال" else "نمایش جزئیات سیگنال",
+                                contentDescription = if (isExpanded) "بستن جزئیات ارزندگی" else "نمایش جزئیات ارزندگی",
                                 modifier = Modifier
                                     .size(20.dp)
                                     .rotate(chevronRotation),
@@ -711,17 +1004,19 @@ private fun SignalScreenerCard(
                             )
                         }
                     }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = stock.name,
+                            text = "${stock.name} • ${stock.sectorName}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            lineHeight = 18.sp,
                             modifier = Modifier.weight(1f)
                         )
                         Row(
@@ -745,61 +1040,191 @@ private fun SignalScreenerCard(
                             )
                         }
                     }
+                }
+            }
+
+            // 3-Horizon Fit Strip (Short / Medium / Long)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                InvestmentHorizon.entries.forEach { horizon ->
+                    val eval = pick.horizonScores[horizon]
+                    val eligible = eval?.isEligible == true
+                    val isFocus = horizon == highlightedHorizon
+                    val hColor = when {
+                        !eligible -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                        horizon == InvestmentHorizon.SHORT_TERM -> fin.cyanAccent
+                        horizon == InvestmentHorizon.MEDIUM_TERM -> fin.indigoAccent
+                        else -> fin.bullish
+                    }
+                    val hBg = if (isFocus && eligible) {
+                        hColor.copy(alpha = 0.14f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainer
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(hBg)
+                            .border(
+                                width = if (isFocus) 1.dp else 0.7.dp,
+                                color = if (isFocus) hColor.copy(alpha = 0.6f) else fin.border,
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .padding(horizontal = 6.dp, vertical = 7.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = horizon.titleFa,
+                            fontSize = 10.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = if (eligible && eval != null) {
+                                TseFormatter.toPersianDigits("${eval.score} (+${TseFormatter.decimal(eval.expectedUpsidePct, 0)}٪)")
+                            } else {
+                                "نامناسب"
+                            },
+                            fontFamily = VazirmatnFamily,
+                            fontSize = 10.5.sp,
+                            lineHeight = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = hColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+
+            // 6-Factor Breakdown Strip
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FactorPill("تکنیکال", pick.factors.technicalStructureScore, fin.blueAccent)
+                FactorPill("بنیادی", pick.factors.fundamentalValueScore, fin.bullish)
+                FactorPill("پول هوشمند", pick.factors.smartMoneyFlowScore, fin.cyanAccent)
+                FactorPill("حجم", pick.factors.volumeAccumulationScore, fin.indigoAccent)
+                FactorPill("اخبار/کلان", pick.factors.newsCodalMacroScore, fin.yellowAccent)
+                FactorPill("ایمنی", pick.factors.liquiditySafetyScore, fin.mintAccent)
+            }
+
+            // Verified technical/fundamental metrics badges
+            val metricChips = buildList {
+                pick.rsi14?.let { add("RSI ${TseFormatter.decimal(it, 0)}") }
+                pick.rsAlphaPct?.let { add("آلفای شاخص ${TseFormatter.percent(it)}") }
+                pick.winRatePct?.let { add("نرخ برد ${TseFormatter.decimal(it, 0)}٪") }
+                pick.estimatedDpsYieldPct?.takeIf { it >= 5.0 }?.let { add("بازده نقدی ~${TseFormatter.decimal(it, 0)}٪") }
+                stock.computedPe?.takeIf { it > 0.0 }?.let { add("P/E ${TseFormatter.decimal(it, 1)}") }
+                stock.etfNavBubblePct?.let { add("حباب NAV ${TseFormatter.percent(it)}") }
+            }
+            if (metricChips.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    metricChips.forEach { badge ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(horizontal = 8.dp, vertical = 2.5.dp)
+                        ) {
+                            Text(
+                                text = TseFormatter.toPersianDigits(badge),
+                                fontFamily = VazirmatnFamily,
+                                fontSize = 10.sp,
+                                lineHeight = 16.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Reasons: Why this stock is genuinely valuable
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = "دلایل ارزندگی و پتانسیل رشد:",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = accent,
+                    lineHeight = 18.sp
+                )
+                val shownReasons = if (isExpanded) pick.whyValuableReasons else pick.whyValuableReasons.take(2)
+                shownReasons.forEach { reason ->
                     Text(
-                        text = "فنی:${sig.technicalScore} | پول:${sig.smartMoneyScore} | حجم:${sig.volumeSurgeScore} | بنیادی:${sig.fundamentalScore}" +
-                            if (stock.sectorRank in 1..3) " • گروه پیشرو #${stock.sectorRank}" else "",
+                        text = "• ${TseFormatter.toPersianDigits(reason)}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = fin.blueAccent,
-                        maxLines = 2,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        lineHeight = 19.sp
+                    )
+                }
+            }
+
+            // Catalysts & Risk Alerts
+            if (pick.catalystNotes.isNotEmpty()) {
+                val shownCatalysts = if (isExpanded) pick.catalystNotes else pick.catalystNotes.take(1)
+                shownCatalysts.forEach { cat ->
+                    Text(
+                        text = "کاتالیزور: ${TseFormatter.toPersianDigits(cat)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = fin.bullish,
+                        lineHeight = 18.sp,
+                        maxLines = if (isExpanded) 3 else 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val inlineTags = buildList {
-                        if (stock.isCodeToCodeBullish) add("کدبه‌کد حمایتی")
-                        if (stock.isQueueBreakDetected) add("صف‌شکنی")
-                        if (stock.pumpScore >= 60) add("جهش احتمالی ${stock.pumpScore}٪")
-                        if (stock.dumpScore >= 60) add("ریسک تخلیه ${stock.dumpScore}٪")
-                        if (stock.isBuyQueue) add("قفل صف خرید")
-                        if (stock.isLowLiquidity) add("نقدشوندگی پایین")
-                    }
-                    if (inlineTags.isNotEmpty()) {
-                        Text(
-                            text = inlineTags.joinToString(" • "),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (stock.isLowLiquidity || stock.isBuyQueue || stock.dumpScore >= 60) fin.roseAccent else fin.bullish
-                        )
-                    }
-                    if (!stock.latestNewsTitle.isNullOrBlank()) {
-                        val newsColor = when {
-                            stock.newsImpactDelta > 0 -> fin.bullish
-                            stock.newsImpactDelta < 0 -> fin.bearish
-                            else -> fin.blueAccent
-                        }
-                        Text(
-                            text = "خبر/کدال: ${stock.latestNewsTitle}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = newsColor,
-                            maxLines = if (isExpanded) 2 else 1
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    val shownReasons = if (isExpanded) sig.reasons else sig.reasons.take(2)
-                    shownReasons.forEach { reason ->
-                        Text(
-                            text = "• $reason",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                }
+            }
+            if (pick.riskWarnings.isNotEmpty()) {
+                val shownWarnings = if (isExpanded) pick.riskWarnings else pick.riskWarnings.take(1)
+                shownWarnings.forEach { warn ->
+                    Text(
+                        text = "احتیاط: ${TseFormatter.toPersianDigits(warn)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = fin.roseAccent,
+                        lineHeight = 18.sp,
+                        maxLines = if (isExpanded) 3 else 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 
             AnimatedVisibility(visible = isExpanded) {
                 val topRow = stock.orderBook.firstOrNull()
                 Column(
-                    modifier = Modifier.padding(top = 10.dp),
+                    modifier = Modifier.padding(top = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    val disqualifiedNotes = pick.horizonScores.values
+                        .filter { !it.isEligible && !it.disqualifierReason.isNullOrBlank() }
+                    if (disqualifiedNotes.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            disqualifiedNotes.forEach { h ->
+                                Text(
+                                    text = "• عدم تایید ${h.horizon.titleFa}: ${TseFormatter.toPersianDigits(h.disqualifierReason.orEmpty())}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    lineHeight = 18.sp
+                                )
+                            }
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -811,18 +1236,20 @@ private fun SignalScreenerCard(
                             "${TseFormatter.price(topRow.askPrice)} (${TseFormatter.volumeShort(topRow.askVolume)})"
                         } else "--"
                         Text(
-                            text = "بهترین خرید: $buyLevel",
+                            text = "بهترین تقاضا: $buyLevel",
                             fontFamily = VazirmatnFamily,
                             fontSize = 11.sp,
+                            lineHeight = 17.sp,
                             color = fin.bullish,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = "بهترین فروش: $sellLevel",
+                            text = "بهترین عرضه: $sellLevel",
                             fontFamily = VazirmatnFamily,
                             fontSize = 11.sp,
+                            lineHeight = 17.sp,
                             color = fin.bearish,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -834,9 +1261,10 @@ private fun SignalScreenerCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = TseFormatter.toPersianDigits("پامپ: ${stock.pumpScore}٪ | دامپ: ${stock.dumpScore}٪"),
+                            text = TseFormatter.toPersianDigits("جهش: ${stock.pumpScore}٪ | ریسک عرضه: ${stock.dumpScore}٪"),
                             fontFamily = VazirmatnFamily,
                             fontSize = 11.sp,
+                            lineHeight = 17.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -846,6 +1274,7 @@ private fun SignalScreenerCard(
                             text = "ارزش معاملات: ${TseFormatter.marketValueCompact(stock.valueRial)}",
                             fontFamily = VazirmatnFamily,
                             fontSize = 11.sp,
+                            lineHeight = 17.sp,
                             color = fin.blueAccent,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -855,24 +1284,58 @@ private fun SignalScreenerCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
+            // Valuation & Support/Target Strip
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .border(0.8.dp, fin.border, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                    .border(0.8.dp, fin.border, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 8.dp, vertical = 9.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                TradePlanMetric("ورود", TseFormatter.price(sig.entryPrice), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
-                TradePlanMetric("حد ضرر", TseFormatter.price(sig.stopLoss), fin.bearish, Modifier.weight(1f))
-                TradePlanMetric("هدف ۱", TseFormatter.price(sig.target1), fin.bullish, Modifier.weight(1f))
-                TradePlanMetric("هدف ۲", TseFormatter.price(sig.target2), fin.blueAccent, Modifier.weight(1f))
-                TradePlanMetric("R:R", TseFormatter.decimal(sig.riskRewardRatio, 1), fin.yellowAccent, Modifier.weight(0.75f))
+                TradePlanMetric("حمایت معتبر", TseFormatter.price(pick.supportPrice), fin.bearish, Modifier.weight(1f))
+                TradePlanMetric("هدف محافظه‌کارانه", TseFormatter.price(pick.targetRangeLow), fin.bullish, Modifier.weight(1f))
+                TradePlanMetric("سقف هدف", TseFormatter.price(pick.targetRangeHigh), fin.blueAccent, Modifier.weight(1f))
+                TradePlanMetric(
+                    label = "پتانسیل رشد",
+                    value = "+${TseFormatter.decimal(displayUpside, 0)}٪",
+                    color = accent,
+                    modifier = Modifier.weight(0.9f)
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun FactorPill(label: String, score: Int, color: Color) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(color.copy(alpha = 0.11f))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            lineHeight = 16.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false
+        )
+        Text(
+            text = TseFormatter.toPersianDigits(score.toString()),
+            fontFamily = VazirmatnFamily,
+            fontSize = 10.5.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = color,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 
@@ -882,21 +1345,65 @@ private fun TradePlanMetric(label: String, value: String, color: Color, modifier
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            fontSize = 10.sp,
+            fontSize = 9.5.sp,
+            lineHeight = 16.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             softWrap = false,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
         )
         Text(
             text = value,
             fontFamily = VazirmatnFamily,
             fontSize = 11.sp,
+            lineHeight = 18.sp,
             fontWeight = FontWeight.Bold,
             color = color,
             maxLines = 1,
             softWrap = false,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun DiscoveryHeroKpi(
+    label: String,
+    value: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White.copy(alpha = 0.10f))
+            .border(0.7.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 6.dp, vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = label,
+            fontFamily = VazirmatnFamily,
+            fontSize = 9.5.sp,
+            lineHeight = 15.sp,
+            color = Color(0xFFBFDBFE),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = value,
+            fontFamily = VazirmatnFamily,
+            fontSize = 11.5.sp,
+            lineHeight = 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
         )
     }
 }

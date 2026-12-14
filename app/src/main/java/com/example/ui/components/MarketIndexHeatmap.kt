@@ -311,20 +311,14 @@ fun MarketIndexHeatmapCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(18.dp))
             .testTag("market_index_heatmap_card")
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(3.dp)
-                .background(fin.brandHeader)
-        )
         Column(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -337,9 +331,11 @@ fun MarketIndexHeatmapCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(fin.brandHeader),
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(
+                            Brush.linearGradient(colors = listOf(fin.brandHeader, fin.brandHeaderEnd))
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -355,7 +351,7 @@ fun MarketIndexHeatmapCard(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
@@ -366,7 +362,7 @@ fun MarketIndexHeatmapCard(
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -399,7 +395,7 @@ fun MarketIndexHeatmapCard(
                             scopeMode = mode
                             inspectedCell = null
                         },
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(50),
                         label = {
                             Text(
                                 text = mode.titleFa,
@@ -421,7 +417,7 @@ fun MarketIndexHeatmapCard(
                             onSelectSector(selectedSector)
                             inspectedCell = null
                         },
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(50),
                         label = {
                             Text("همه صنایع ×", style = MaterialTheme.typography.labelSmall)
                         },
@@ -455,8 +451,8 @@ fun MarketIndexHeatmapCard(
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF1E293B))
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF0B1220))
                         .padding(3.dp)
                 ) {
                     val mapHeightDp = if (maxWidth >= 600.dp) 320.dp else 268.dp
@@ -542,7 +538,7 @@ fun MarketIndexHeatmapCard(
                                 contentAlignment = Alignment.Center
                             ) {
                                 when {
-                                    wDp >= 86.dp && hDp >= 58.dp -> {
+                                    wDp >= 92.dp && hDp >= 66.dp -> {
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.Center
@@ -550,6 +546,7 @@ fun MarketIndexHeatmapCard(
                                             Text(
                                                 text = cellItem.title,
                                                 style = MaterialTheme.typography.labelMedium,
+                                                lineHeight = 16.sp,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 color = Color.White,
                                                 maxLines = 1,
@@ -559,7 +556,8 @@ fun MarketIndexHeatmapCard(
                                             Text(
                                                 text = TseFormatter.percent(cellItem.changePct),
                                                 fontFamily = VazirmatnFamily,
-                                                fontSize = 11.sp,
+                                                fontSize = 10.5.sp,
+                                                lineHeight = 16.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = Color.White,
                                                 maxLines = 1,
@@ -569,13 +567,14 @@ fun MarketIndexHeatmapCard(
                                                 text = cellItem.subtitle,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontSize = 9.sp,
+                                                lineHeight = 14.sp,
                                                 color = Color.White.copy(alpha = 0.88f),
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
-                                    wDp >= 50.dp && hDp >= 34.dp -> {
+                                    wDp >= 54.dp && hDp >= 40.dp -> {
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.Center
@@ -584,6 +583,7 @@ fun MarketIndexHeatmapCard(
                                                 text = cellItem.title,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontSize = 10.sp,
+                                                lineHeight = 15.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = Color.White,
                                                 maxLines = 1,
@@ -594,6 +594,7 @@ fun MarketIndexHeatmapCard(
                                                 text = TseFormatter.percent(cellItem.changePct),
                                                 fontFamily = VazirmatnFamily,
                                                 fontSize = 9.5.sp,
+                                                lineHeight = 14.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = Color.White.copy(alpha = 0.94f),
                                                 maxLines = 1,
@@ -601,11 +602,12 @@ fun MarketIndexHeatmapCard(
                                             )
                                         }
                                     }
-                                    wDp >= 32.dp && hDp >= 20.dp -> {
+                                    wDp >= 32.dp && hDp >= 22.dp -> {
                                         Text(
                                             text = cellItem.title,
                                             style = MaterialTheme.typography.labelSmall,
                                             fontSize = 8.5.sp,
+                                            lineHeight = 13.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White,
                                             maxLines = 1,
@@ -631,9 +633,9 @@ fun MarketIndexHeatmapCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(cellColor.copy(alpha = 0.14f))
-                            .border(1.dp, cellColor.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                            .border(1.dp, cellColor.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                             .padding(horizontal = 10.dp, vertical = 7.dp)
                             .testTag("heatmap_inspected_bar"),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -660,10 +662,10 @@ fun MarketIndexHeatmapCard(
                             Row(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(50))
                                     .background(fin.blueSurface)
                                     .clickable { onOpenSymbol(stock) }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
                                     .testTag("heatmap_open_symbol_button"),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -733,6 +735,7 @@ fun MarketIndexHeatmapCard(
                                 text = TseFormatter.toPersianDigits(label),
                                 fontFamily = VazirmatnFamily,
                                 fontSize = 9.sp,
+                                lineHeight = 14.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 softWrap = false
@@ -757,10 +760,10 @@ private fun IndexHeatHeadlinePill(
     val accent = if (isPositive) fin.bullish else fin.bearish
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(50))
             .background(accent.copy(alpha = 0.11f))
-            .border(1.dp, accent.copy(alpha = 0.30f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .border(1.dp, accent.copy(alpha = 0.30f), RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -775,6 +778,7 @@ private fun IndexHeatHeadlinePill(
             text = TseFormatter.toPersianDigits(valueText),
             fontFamily = VazirmatnFamily,
             fontSize = 10.5.sp,
+            lineHeight = 17.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
@@ -784,6 +788,7 @@ private fun IndexHeatHeadlinePill(
             text = TseFormatter.percent(changePct),
             fontFamily = VazirmatnFamily,
             fontSize = 10.5.sp,
+            lineHeight = 17.sp,
             fontWeight = FontWeight.Bold,
             color = accent,
             maxLines = 1,

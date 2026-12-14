@@ -15,6 +15,7 @@ import com.example.data.repository.UserDataRepository
 import com.example.data.remote.MarketNewsParser
 import com.example.data.repository.DataSourceMode
 import com.example.data.repository.MarketRepository
+import com.example.domain.BuyQueueAnalyzerEngine
 import com.example.domain.IpoRadarEngine
 import com.example.domain.MarketClock
 import com.example.domain.MarketSessionStatus
@@ -26,12 +27,20 @@ import com.example.domain.PositionSizingCalculator
 import com.example.domain.ScreenerEngine
 import com.example.domain.SignalAndRadarEngine
 import com.example.domain.TseCommissionCalculator
+import com.example.domain.ValueDiscoveryEngine
 import com.example.model.AiChatTurn
 import com.example.model.BlockTradeItem
+import com.example.model.BuyQueueFilter
+import com.example.model.BuyQueueMarketSummary
+import com.example.model.BuyQueueStreakStatus
+import com.example.model.BuyQueueVerdict
 import com.example.model.CustomApiConfig
 import com.example.model.CustomApiMode
 import com.example.model.CustomApiTestState
 import com.example.model.CustomScreenerStrategy
+import com.example.model.DailyCandle
+import com.example.model.DiscoveryConvictionTier
+import com.example.model.InvestmentHorizon
 import com.example.model.IpoOfferingItem
 import com.example.model.JournalPerformanceSummary
 import com.example.model.MacroTicker
@@ -40,17 +49,18 @@ import com.example.model.MarketNewsItem
 import com.example.model.MarketOverview
 import com.example.model.MarketRegimeAssessment
 import com.example.model.MarketSentimentSummary
+import com.example.model.MultiDayFlowSummary
 import com.example.model.OptionsMarketSummary
 import com.example.model.PortfolioHolding
 import com.example.model.PreNewsAnomaly
 import com.example.model.ScreenerBacktestResult
 import com.example.model.ScreenerCondition
 import com.example.model.SectorRotationStat
-import com.example.model.SignalType
 import com.example.model.StockFullAnalysis
 import com.example.model.StockSnapshot
 import com.example.model.TradeJournalRecord
 import com.example.model.UserPortfolio
+import com.example.model.ValuableStockPick
 import com.example.widget.MarketSummaryWidgetProvider
 import com.example.widget.WidgetSnapshotStore
 import com.example.worker.MarketAlertWorker
@@ -92,25 +102,25 @@ enum class MarketFilter(val titleFa: String) {
     BUY_QUEUE("صف خرید")
 }
 
-enum class SignalFilter(val titleFa: String) {
-    ALL("همه سیگنال‌ها"),
-    GOLDEN("سیگنال‌های ممتاز (A+ / A)"),
-    STRONG_BUY("خرید قوی"),
-    BUY("خرید"),
-    SELL("فروش"),
-    STRONG_SELL("فروش قوی")
+enum class ValueDiscoveryFilter(val titleFa: String) {
+    ALL_HORIZONS("همه افق‌ها"),
+    SHORT_TERM("کوتاه‌مدت (نوسانی)"),
+    MEDIUM_TERM("میان‌مدت (روند و رشد)"),
+    LONG_TERM("بلندمدت (بنیادی)"),
+    ELITE_ONLY("ممتاز (A+ / A)"),
+    CATALYST_BACKED("دارای محرک کدال و اخبار")
 }
 
 enum class MarketSortOption(val titleFa: String, val shortFa: String) {
+    GAINERS_DESC("بیشترین رشد روزانه", "بیشترین رشد"),
     VALUE_DESC("بیشترین ارزش معاملات", "ارزش معاملات"),
-    GAINERS_DESC("بیشترین افزایش قیمت روز", "بیشترین رشد"),
     LOSERS_ASC("بیشترین کاهش قیمت روز", "بیشترین افت"),
     CLOSING_GAINERS_DESC("بیشترین رشد قیمت پایانی", "رشد پایانی"),
     VOLUME_DESC("بیشترین حجم معاملات", "حجم معاملات"),
     VOLUME_RATIO_DESC("بیشترین جهش حجم", "جهش حجم"),
     SMART_MONEY_DESC("بیشترین ورود پول هوشمند", "ورود پول"),
     BUYER_POWER_DESC("بیشترین قدرت خریدار", "قدرت خریدار"),
-    SIGNAL_SCORE_DESC("بالاترین امتیاز سیگنال", "امتیاز سیگنال"),
+    SIGNAL_SCORE_DESC("بالاترین امتیاز ارزندگی", "ارزندگی"),
     PE_ASC("کمترین P/E (ارزنده‌ترین)", "کمترین P/E"),
     SYMBOL_ASC("حروف الفبا (نماد)", "نام نماد")
 }
@@ -255,11 +265,29 @@ class MarketViewModel(
     private val _selectedSector = MutableStateFlow<String?>(null)
     val selectedSector: StateFlow<String?> = _selectedSector.asStateFlow()
 
-    private val _marketSort = MutableStateFlow(MarketSortOption.VALUE_DESC)
+    private val _marketSort = MutableStateFlow(MarketSortOption.GAINERS_DESC)
     val marketSort: StateFlow<MarketSortOption> = _marketSort.asStateFlow()
 
-    private val _signalFilter = MutableStateFlow(SignalFilter.ALL)
-    val signalFilter: StateFlow<SignalFilter> = _signalFilter.asStateFlow()
+    private val _discoveryFilter = MutableStateFlow(ValueDiscoveryFilter.ALL_HORIZONS)
+    val discoveryFilter: StateFlow<ValueDiscoveryFilter> = _discoveryFilter.asStateFlow()
+
+    private val _buyQueueFilter = MutableStateFlow(BuyQueueFilter.ALL)
+    val buyQueueFilter: StateFlow<BuyQueueFilter> = _buyQueueFilter.asStateFlow()
+
+    private val _discoveryCandles = MutableStateFlow<Map<String, List<DailyCandle>>>(emptyMap())
+    private val _discoveryBenchmarkCandles = MutableStateFlow<List<DailyCandle>>(emptyList())
+    private val _discoveryMultiDayFlows = MutableStateFlow<Map<String, MultiDayFlowSummary>>(emptyMap())
+
+    private val _isScanningDiscovery = MutableStateFlow(false)
+    val isScanningDiscovery: StateFlow<Boolean> = _isScanningDiscovery.asStateFlow()
+
+    private val _isScanningBuyQueues = MutableStateFlow(false)
+    val isScanningBuyQueues: StateFlow<Boolean> = _isScanningBuyQueues.asStateFlow()
+
+    private var discoveryScanJob: Job? = null
+    private var lastDiscoveryScanMillis: Long = 0L
+    private var buyQueueScanJob: Job? = null
+    private var lastBuyQueueScanMillis: Long = 0L
 
     private val _selectedScreenerId = MutableStateFlow<Long>(-1L)
     val selectedScreenerId: StateFlow<Long> = _selectedScreenerId.asStateFlow()
@@ -487,39 +515,89 @@ class MarketViewModel(
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val filteredSignals: StateFlow<List<StockSnapshot>> = combine(
+    val valuableStocks: StateFlow<List<ValuableStockPick>> = combine(
         _marketState,
-        _signalFilter
-    ) { state, filter ->
+        _discoveryCandles,
+        _discoveryBenchmarkCandles,
+        _discoveryMultiDayFlows,
+        _discoveryFilter
+    ) { state, candlesMap, benchmarkCandles, flowMap, filter ->
         if (state !is MarketUiState.Ready) return@combine emptyList()
-        state.stocks.filter { stock ->
-            when (filter) {
-                SignalFilter.ALL -> stock.signal.signalType != SignalType.NEUTRAL
-                SignalFilter.GOLDEN -> stock.signal.signalType != SignalType.NEUTRAL &&
-                    !stock.isLowLiquidity &&
-                    (stock.signal.convictionGrade == "A+" || stock.signal.convictionGrade == "A")
-                SignalFilter.STRONG_BUY -> stock.signal.signalType == SignalType.STRONG_BUY
-                SignalFilter.BUY -> stock.signal.signalType == SignalType.BUY ||
-                    stock.signal.signalType == SignalType.STRONG_BUY
-                SignalFilter.SELL -> stock.signal.signalType == SignalType.SELL ||
-                    stock.signal.signalType == SignalType.STRONG_SELL
-                SignalFilter.STRONG_SELL -> stock.signal.signalType == SignalType.STRONG_SELL
-            }
-        }.sortedWith(
-            compareByDescending<StockSnapshot> {
-                when (it.signal.convictionGrade) {
-                    "A+" -> 3
-                    "A" -> 2
-                    "B" -> 1
-                    else -> 0
-                }
-            }.thenByDescending {
-                if (filter == SignalFilter.SELL || filter == SignalFilter.STRONG_SELL) 100 - it.signal.score
-                else it.signal.score
-            }
+        val allPicks = ValueDiscoveryEngine.discoverOpportunities(
+            stocks = state.stocks,
+            candlesByInsCode = candlesMap,
+            benchmarkCandles = benchmarkCandles,
+            newsItems = state.news,
+            multiDayFlowByInsCode = flowMap,
+            sectors = state.sectors,
+            macroTickers = state.macroTickers,
+            regime = state.marketRegime
         )
+        when (filter) {
+            ValueDiscoveryFilter.ALL_HORIZONS -> allPicks
+            ValueDiscoveryFilter.SHORT_TERM -> allPicks
+                .filter { it.horizonScores[InvestmentHorizon.SHORT_TERM]?.isEligible == true }
+                .sortedWith(
+                    compareByDescending<ValuableStockPick> {
+                        it.horizonScores[InvestmentHorizon.SHORT_TERM]?.score ?: 0
+                    }.thenByDescending { it.overallCompositeScore }
+                )
+            ValueDiscoveryFilter.MEDIUM_TERM -> allPicks
+                .filter { it.horizonScores[InvestmentHorizon.MEDIUM_TERM]?.isEligible == true }
+                .sortedWith(
+                    compareByDescending<ValuableStockPick> {
+                        it.horizonScores[InvestmentHorizon.MEDIUM_TERM]?.score ?: 0
+                    }.thenByDescending { it.overallCompositeScore }
+                )
+            ValueDiscoveryFilter.LONG_TERM -> allPicks
+                .filter { it.horizonScores[InvestmentHorizon.LONG_TERM]?.isEligible == true }
+                .sortedWith(
+                    compareByDescending<ValuableStockPick> {
+                        it.horizonScores[InvestmentHorizon.LONG_TERM]?.score ?: 0
+                    }.thenByDescending { it.overallCompositeScore }
+                )
+            ValueDiscoveryFilter.ELITE_ONLY -> allPicks
+                .filter { it.tier == DiscoveryConvictionTier.ELITE }
+            ValueDiscoveryFilter.CATALYST_BACKED -> allPicks
+                .filter { it.catalystNotes.isNotEmpty() || it.factors.newsCodalMacroScore >= 60 }
+        }
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val buyQueueSummary: StateFlow<BuyQueueMarketSummary> = combine(
+        _marketState,
+        _discoveryCandles,
+        _discoveryBenchmarkCandles,
+        _discoveryMultiDayFlows,
+        _buyQueueFilter
+    ) { state, candlesMap, benchmarkCandles, flowMap, filter ->
+        if (state !is MarketUiState.Ready) return@combine BuyQueueMarketSummary()
+        val rawSummary = BuyQueueAnalyzerEngine.analyzeMarketBuyQueues(
+            stocks = state.stocks,
+            candlesByInsCode = candlesMap,
+            benchmarkCandles = benchmarkCandles,
+            newsItems = state.news,
+            multiDayFlowByInsCode = flowMap,
+            sectors = state.sectors,
+            macroTickers = state.macroTickers,
+            regime = state.marketRegime
+        )
+        val filteredItems = when (filter) {
+            BuyQueueFilter.ALL -> rawSummary.items
+            BuyQueueFilter.MULTI_DAY_RECENT -> rawSummary.items.filter {
+                it.consecutiveBuyQueueDays >= 2 || it.recentBuyQueueDays7 >= 2
+            }
+            BuyQueueFilter.ACTIVE_NOW -> rawSummary.items.filter { it.isLiveBuyQueue }
+            BuyQueueFilter.SUITABLE_ONLY -> rawSummary.items.filter {
+                it.verdict == BuyQueueVerdict.BUYABLE_FRESH
+            }
+            BuyQueueFilter.RECENT_OPENED -> rawSummary.items.filter {
+                it.streakStatus == BuyQueueStreakStatus.RECENT_QUEUE_OPENED
+            }
+        }
+        rawSummary.copy(items = filteredItems)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BuyQueueMarketSummary())
 
     private var refreshLoopJob: Job? = null
 
@@ -675,6 +753,9 @@ class MarketViewModel(
                             WidgetSnapshotStore.save(appContext, fullBundle.overview, fullBundle.stocks, watchlistCodes.value)
                             MarketSummaryWidgetProvider.requestUpdateAll(appContext)
 
+                            runDeepValueDiscoveryScan(force = false)
+                            runBuyQueueDeepScan(force = false)
+
                             val targets = (watchlistCodes.value + fullBundle.stocks.take(4).map { it.insCode }).distinct()
                             if (prefetchJob?.isActive != true) {
                                 prefetchJob = viewModelScope.launch {
@@ -687,6 +768,9 @@ class MarketViewModel(
                             Log.w(TAG, "Phase-2 enrichment warning", e)
                         }
                     }
+                } else {
+                    runDeepValueDiscoveryScan(force = true)
+                    runBuyQueueDeepScan(force = true)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -840,8 +924,111 @@ class MarketViewModel(
         _marketSort.value = sort
     }
 
-    fun selectSignalFilter(filter: SignalFilter) {
-        _signalFilter.value = filter
+    fun selectDiscoveryFilter(filter: ValueDiscoveryFilter) {
+        _discoveryFilter.value = filter
+    }
+
+    fun runDeepValueDiscoveryScan(force: Boolean = false) {
+        val state = _marketState.value as? MarketUiState.Ready ?: return
+        val now = System.currentTimeMillis()
+        if (!force && !_useSandboxMode.value && (now - lastDiscoveryScanMillis) < 90_000L && _discoveryCandles.value.isNotEmpty()) {
+            return
+        }
+        if (force) {
+            discoveryScanJob?.cancel()
+        } else if (discoveryScanJob?.isActive == true) {
+            return
+        }
+        discoveryScanJob = viewModelScope.launch {
+            _isScanningDiscovery.value = true
+            try {
+                val candidates = ValueDiscoveryEngine.selectDeepVerificationCandidates(
+                    stocks = state.stocks,
+                    sectors = state.sectors,
+                    newsItems = state.news,
+                    maxCount = 24
+                )
+                if (candidates.isNotEmpty()) {
+                    val data = repository.loadDeepDiscoveryData(
+                        candidates = candidates,
+                        allStocks = state.stocks,
+                        useSandbox = _useSandboxMode.value
+                    )
+                    _discoveryCandles.value = _discoveryCandles.value + data.candlesByInsCode
+                    if (data.benchmarkCandles.isNotEmpty()) {
+                        _discoveryBenchmarkCandles.value = data.benchmarkCandles
+                    }
+                    _discoveryMultiDayFlows.value = _discoveryMultiDayFlows.value + data.multiDayFlowByInsCode
+                    lastDiscoveryScanMillis = System.currentTimeMillis()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Deep discovery scan warning", e)
+            } finally {
+                _isScanningDiscovery.value = false
+            }
+        }
+    }
+
+    fun selectBuyQueueFilter(filter: BuyQueueFilter) {
+        _buyQueueFilter.value = filter
+    }
+
+    fun runBuyQueueDeepScan(force: Boolean = false) {
+        val state = _marketState.value as? MarketUiState.Ready ?: return
+        val now = System.currentTimeMillis()
+        if (!force && !_useSandboxMode.value && (now - lastBuyQueueScanMillis) < 90_000L && lastBuyQueueScanMillis > 0L) {
+            return
+        }
+        if (force) {
+            buyQueueScanJob?.cancel()
+        } else if (buyQueueScanJob?.isActive == true) {
+            return
+        }
+        buyQueueScanJob = viewModelScope.launch {
+            _isScanningBuyQueues.value = true
+            try {
+                val candidates = BuyQueueAnalyzerEngine.selectBuyQueueScanCandidates(
+                    stocks = state.stocks,
+                    maxCount = 72
+                )
+                if (candidates.isNotEmpty()) {
+                    val data = repository.loadDeepDiscoveryData(
+                        candidates = candidates,
+                        allStocks = state.stocks,
+                        useSandbox = _useSandboxMode.value,
+                        maxCandleTargets = 64,
+                        maxFlowTargets = 32,
+                        hydrateMissingOrderBooks = true
+                    )
+                    if (data.orderBooksByInsCode.isNotEmpty()) {
+                        val latestReady = _marketState.value as? MarketUiState.Ready
+                        if (latestReady != null) {
+                            val updatedStocks = latestReady.stocks.map { stock ->
+                                val book = data.orderBooksByInsCode[stock.insCode]
+                                if (!book.isNullOrEmpty() && stock.orderBook.isEmpty()) {
+                                    stock.copy(orderBook = book)
+                                } else stock
+                            }
+                            _marketState.value = latestReady.copy(stocks = updatedStocks)
+                        }
+                    }
+                    _discoveryCandles.value = _discoveryCandles.value + data.candlesByInsCode
+                    if (data.benchmarkCandles.isNotEmpty()) {
+                        _discoveryBenchmarkCandles.value = data.benchmarkCandles
+                    }
+                    _discoveryMultiDayFlows.value = _discoveryMultiDayFlows.value + data.multiDayFlowByInsCode
+                    lastBuyQueueScanMillis = System.currentTimeMillis()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Buy queue deep scan warning", e)
+            } finally {
+                _isScanningBuyQueues.value = false
+            }
+        }
     }
 
     fun selectCustomScreener(id: Long) {
@@ -1433,7 +1620,7 @@ class MarketViewModel(
             "app check" in rootMessages ||
             "internet" in rootMessages
         return if (isGoogleUnreachable) {
-            "اتصال به سرورهای هوش مصنوعی گوگل (Gemini) برقرار نشد (احتمالاً به دلیل اینترنت ملی یا محدودیت دسترسی به گوگل). تمام نمودارها، سیگنال‌ها، تابلوخوانی، بک‌تست و رادارهای بورس بدون نیاز به گوگل فعال هستند."
+            "اتصال به سرورهای هوش مصنوعی گوگل (Gemini) برقرار نشد (احتمالاً به دلیل اینترنت ملی یا محدودیت دسترسی به گوگل). تمام نمودارها، تحلیل‌های ارزندگی، تابلوخوانی، بک‌تست و رادارهای بورس بدون نیاز به گوگل فعال هستند."
         } else {
             error.localizedMessage ?: fallback
         }
@@ -1444,11 +1631,14 @@ class MarketViewModel(
         viewModelScope.launch {
             _marketAiState.value = AiPanelState.Loading
             try {
-                val topSignals = state.stocks.sortedByDescending { it.signal.score }.take(5)
+                val topValuable = valuableStocks.value
+                    .take(5)
+                    .map { it.stock }
+                    .ifEmpty { state.stocks.sortedByDescending { it.signal.score }.take(5) }
                 val pumps = state.stocks.filter { it.pumpScore >= 45 }.sortedByDescending { it.pumpScore }.take(5)
                 val dumps = state.stocks.filter { it.dumpScore >= 45 }.sortedByDescending { it.dumpScore }.take(5)
                 var latest = ""
-                aiRepository.streamMarketBriefing(state.overview, topSignals, pumps, dumps).collect { partial ->
+                aiRepository.streamMarketBriefing(state.overview, topValuable, pumps, dumps).collect { partial ->
                     latest = partial
                     _marketAiState.value = AiPanelState.Streaming(partial)
                 }

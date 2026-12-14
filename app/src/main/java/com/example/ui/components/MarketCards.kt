@@ -10,6 +10,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -62,6 +64,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -86,9 +89,9 @@ fun SignalBadge(signalType: SignalType, score: Int, modifier: Modifier = Modifie
     }
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(50))
             .background(bg)
-            .padding(horizontal = 7.dp, vertical = 2.dp),
+            .padding(horizontal = 8.dp, vertical = 2.5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
@@ -96,6 +99,7 @@ fun SignalBadge(signalType: SignalType, score: Int, modifier: Modifier = Modifie
             text = signalType.shortFa,
             style = MaterialTheme.typography.labelSmall,
             fontSize = 10.sp,
+            lineHeight = 16.sp,
             fontWeight = FontWeight.Bold,
             color = fg,
             maxLines = 1,
@@ -105,6 +109,7 @@ fun SignalBadge(signalType: SignalType, score: Int, modifier: Modifier = Modifie
             text = TseFormatter.toPersianDigits(score.toString()),
             fontFamily = VazirmatnFamily,
             fontSize = 10.sp,
+            lineHeight = 16.sp,
             fontWeight = FontWeight.Bold,
             color = fg,
             maxLines = 1,
@@ -113,6 +118,7 @@ fun SignalBadge(signalType: SignalType, score: Int, modifier: Modifier = Modifie
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StockTickerCard(
     stock: StockSnapshot,
@@ -209,14 +215,16 @@ fun StockTickerCard(
             }
         }
     ) {
+        val cardShape = RoundedCornerShape(18.dp)
+        val borderColor = if (stock.isBuyQueue) fin.bullish.copy(alpha = 0.38f) else fin.border
         ElevatedCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("stock_card_${stock.symbol}")
-                .clip(RoundedCornerShape(12.dp))
-                .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+                .clip(cardShape)
+                .border(1.dp, borderColor, cardShape)
                 .pressBounceClickable(onClick = onClick),
-            shape = RoundedCornerShape(12.dp),
+            shape = cardShape,
             colors = CardDefaults.elevatedCardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow
             ),
@@ -225,21 +233,28 @@ fun StockTickerCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 13.dp, vertical = 11.dp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
-                // Clean 3-Column BourseView Row: Rounded-Square Monogram+Identity | Sparkline | Price+Quote Badge
+                // Clean 3-Column Fintech Row: Squircle Monogram+Identity | Sparkline | Price+Pill Quote Badge
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Column 1 (Start): Rounded-Square Monogram + Symbol + 1-line Subtitle
+                    // Column 1 (Start): Gradient Squircle Monogram + Symbol + 1-line Subtitle
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(avatarColor.copy(alpha = 0.14f))
-                            .border(1.dp, avatarColor.copy(alpha = 0.35f), RoundedCornerShape(8.dp)),
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(
+                                androidx.compose.ui.graphics.Brush.linearGradient(
+                                    colors = listOf(
+                                        avatarColor.copy(alpha = 0.22f),
+                                        avatarColor.copy(alpha = 0.08f)
+                                    )
+                                )
+                            )
+                            .border(1.dp, avatarColor.copy(alpha = 0.34f), RoundedCornerShape(13.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -256,7 +271,7 @@ fun StockTickerCard(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Text(
                                 text = stock.symbol,
@@ -267,7 +282,24 @@ fun StockTickerCard(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
-                            SignalBadge(signalType = stock.signal.signalType, score = stock.signal.score)
+                            if (stock.isBuyQueue) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(fin.bullishContainer)
+                                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = "صف خرید",
+                                        fontSize = 9.sp,
+                                        lineHeight = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = fin.bullish,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
                         }
                         Text(
                             text = "${stock.name} • ${stock.sectorName}",
@@ -283,8 +315,8 @@ fun StockTickerCard(
                         points = stock.sparkline,
                         isPositive = isLastUp,
                         modifier = Modifier
-                            .width(52.dp)
-                            .height(28.dp)
+                            .width(44.dp)
+                            .height(26.dp)
                     )
 
                     // Column 3 (End): Tabular Price + Rounded % Capsule
@@ -295,15 +327,15 @@ fun StockTickerCard(
                         AnimatedPriceText(
                             price = stock.lastPrice,
                             formattedText = TseFormatter.price(stock.lastPrice),
-                            fontSize = 15.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(50))
                                 .background(lastColor)
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                .padding(horizontal = 9.dp, vertical = 3.dp)
                         ) {
                             AnimatedPercentText(
                                 changePct = stock.lastChangePct,
@@ -345,24 +377,26 @@ fun StockTickerCard(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        SignalBadge(signalType = stock.signal.signalType, score = stock.signal.score)
                         if (highlightBadge != null) {
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(7.dp))
+                                    .clip(RoundedCornerShape(50))
                                     .background(highlightBadge.third)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .padding(horizontal = 8.dp, vertical = 2.5.dp)
                             ) {
                                 Text(
                                     text = highlightBadge.first,
                                     fontSize = 10.sp,
+                                    lineHeight = 16.sp,
                                     color = highlightBadge.second,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
@@ -373,13 +407,14 @@ fun StockTickerCard(
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(7.dp))
+                                    .clip(RoundedCornerShape(50))
                                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .padding(horizontal = 8.dp, vertical = 2.5.dp)
                             ) {
                                 Text(
                                     text = stock.board.titleFa,
                                     fontSize = 10.sp,
+                                    lineHeight = 16.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
@@ -391,7 +426,8 @@ fun StockTickerCard(
                         Text(
                             text = "قدرت ${TseFormatter.decimal(buyerPower, 1)}x",
                             style = MaterialTheme.typography.labelSmall,
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
+                            lineHeight = 17.sp,
                             color = if (buyerPower >= 1.5) fin.bullish else if (buyerPower <= 0.75) fin.bearish else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             softWrap = false
@@ -399,7 +435,8 @@ fun StockTickerCard(
                         Text(
                             text = TseFormatter.toPersianDigits(SignalAndRadarEngine.formatTomansShort(netTomans)),
                             style = MaterialTheme.typography.labelSmall,
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
+                            lineHeight = 17.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = if (netTomans >= 0) fin.bullish else fin.bearish,
                             maxLines = 1,
@@ -493,55 +530,64 @@ fun StockTickerCard(
                             )
                         }
 
-                        // Full 5-column KPI row inside expanded drawer
-                        Row(
+                        // Balanced 2-row KPI block inside expanded drawer so labels & prices never clip
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(MaterialTheme.colorScheme.surfaceContainer)
-                                .border(0.8.dp, fin.border, RoundedCornerShape(8.dp))
-                                .padding(horizontal = 8.dp, vertical = 7.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .border(0.8.dp, fin.border, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            MetricMicroItem(
-                                label = "پایانی",
-                                value = TseFormatter.percent(stock.closingChangePct),
-                                valueColor = closeColor,
-                                modifier = Modifier.weight(1f)
-                            )
                             val useAvg30 = stock.avgVolume30 > 0L
                             val volRatio = if (useAvg30) stock.volumeToAvg30Ratio else stock.volumeToBaseRatio
-                            MetricMicroItem(
-                                label = if (useAvg30) "حجم/م۳۰" else "حجم/مبنا",
-                                value = "${TseFormatter.decimal(volRatio, 1)}x",
-                                valueColor = if (volRatio >= 1.8) fin.blueAccent else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
-                            )
-                            MetricMicroItem(
-                                label = "حد ضرر",
-                                value = TseFormatter.price(stock.signal.stopLoss),
-                                valueColor = fin.bearish,
-                                modifier = Modifier.weight(1f)
-                            )
-                            MetricMicroItem(
-                                label = "هدف ۱",
-                                value = TseFormatter.price(stock.signal.target1),
-                                valueColor = fin.bullish,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (stock.computedPe != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 MetricMicroItem(
-                                    label = "P/E",
-                                    value = TseFormatter.decimal(stock.computedPe!!, 1),
-                                    valueColor = MaterialTheme.colorScheme.onSurface,
+                                    label = "پایانی",
+                                    value = TseFormatter.percent(stock.closingChangePct),
+                                    valueColor = closeColor,
                                     modifier = Modifier.weight(1f)
                                 )
-                            } else {
                                 MetricMicroItem(
-                                    label = "R:R",
-                                    value = TseFormatter.decimal(stock.signal.riskRewardRatio, 1),
-                                    valueColor = fin.yellowAccent,
+                                    label = if (useAvg30) "حجم/م۳۰" else "حجم/مبنا",
+                                    value = "${TseFormatter.decimal(volRatio, 1)}x",
+                                    valueColor = if (volRatio >= 1.8) fin.blueAccent else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (stock.computedPe != null) {
+                                    MetricMicroItem(
+                                        label = "P/E",
+                                        value = TseFormatter.decimal(stock.computedPe!!, 1),
+                                        valueColor = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                } else {
+                                    MetricMicroItem(
+                                        label = "R:R",
+                                        value = TseFormatter.decimal(stock.signal.riskRewardRatio, 1),
+                                        valueColor = fin.yellowAccent,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                MetricMicroItem(
+                                    label = "حمایت ریسک",
+                                    value = TseFormatter.price(stock.signal.stopLoss),
+                                    valueColor = fin.bearish,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                MetricMicroItem(
+                                    label = "هدف برآوردی",
+                                    value = TseFormatter.price(stock.signal.target1),
+                                    valueColor = fin.bullish,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -603,6 +649,7 @@ private fun MetricMicroItem(
             text = label,
             style = MaterialTheme.typography.bodySmall,
             fontSize = 10.sp,
+            lineHeight = 16.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -613,6 +660,7 @@ private fun MetricMicroItem(
             fontFamily = VazirmatnFamily,
             fontWeight = FontWeight.SemiBold,
             fontSize = 11.sp,
+            lineHeight = 18.sp,
             color = valueColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -657,10 +705,10 @@ fun DataSourceStatusBanner(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(bg)
-            .border(1.dp, fin.border, RoundedCornerShape(10.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .border(1.dp, fin.border, RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Row(
@@ -702,10 +750,10 @@ fun DataSourceStatusBanner(
                     color = if (hasWarning) fg else fin.blueAccent,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.65f))
                         .clickable(onClick = onSwitchLive)
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .padding(horizontal = 11.dp, vertical = 5.dp)
                         .testTag("switch_live_from_banner")
                 )
             }
@@ -732,10 +780,10 @@ fun DataSourceStatusBanner(
                         color = fin.blueAccent,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.65f))
+                            .clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
                             .clickable(onClick = onOpenSettings)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
                             .testTag("banner_open_settings_api")
                     )
                 }
@@ -757,8 +805,8 @@ fun ConnectionErrorCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(16.dp)
-            .border(1.dp, fin.border, RoundedCornerShape(12.dp)),
-        shape = RoundedCornerShape(12.dp),
+            .border(1.dp, fin.border, RoundedCornerShape(20.dp)),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
@@ -786,7 +834,8 @@ fun ConnectionErrorCard(
             Text(
                 text = "عدم دریافت داده از سرور بورس تهران (TSETMC)",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
             )
             Box(
                 modifier = Modifier
@@ -813,19 +862,21 @@ fun ConnectionErrorCard(
             ) {
                 Button(
                     onClick = onRetryLive,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                     modifier = Modifier
                         .weight(1f)
                         .minimumInteractiveComponentSize()
                         .testTag("retry_live_button")
                 ) {
                     Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.retry_live), maxLines = 1)
+                    Spacer(Modifier.width(5.dp))
+                    Text(stringResource(R.string.retry_live), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(
                     onClick = onEnterSandbox,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = fin.warning),
                     modifier = Modifier
                         .weight(1f)
@@ -833,15 +884,15 @@ fun ConnectionErrorCard(
                         .testTag("enter_sandbox_button")
                 ) {
                     Icon(Icons.Outlined.Science, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("حالت آفلاین", maxLines = 1)
+                    Spacer(Modifier.width(5.dp))
+                    Text("حالت آفلاین", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (onOpenSettings != null) {
                 FilledTonalButton(
                     onClick = onOpenSettings,
-                    shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()

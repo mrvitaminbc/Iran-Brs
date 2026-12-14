@@ -314,7 +314,7 @@ class FirebaseAiAnalysisRepository : AiAnalysisRepository {
         appendLine("- خالص ورود/خروج پول حقیقی کل بازار (میلیارد ریال): ${overview.netMarketIndividualFlowRial / 1_000_000_000L}")
         appendLine("- نمادهای مثبت: ${overview.advancersCount} | نمادهای منفی: ${overview.declinersCount}")
         if (topSignals.isNotEmpty()) {
-            appendLine("- برترین سیگنال‌ها:")
+            appendLine("- نمادهای ارزنده منتخب:")
             topSignals.forEach { s ->
                 appendLine("  * ${s.symbol} (${s.sectorName}): امتیاز=${s.signal.score}/100 (${s.signal.convictionGrade})، تغییر=${String.format("%+.2f", s.lastChangePct)}٪، قدرت خریدار=${String.format("%.2f", s.clientFlow.buyerPowerRatio)}، خالص حقیقی=${s.clientFlow.netIndividualMoneyRial / 10_000_000L} م.ت")
             }
@@ -347,13 +347,13 @@ class FirebaseAiAnalysisRepository : AiAnalysisRepository {
         appendLine("- قیمت آخر: ${s.lastPrice} ریال (${String.format("%+.2f", s.lastChangePct)}٪) | قیمت پایانی: ${s.closingPrice} ریال")
         appendLine("- تابلوخوانی: قدرت خریدار=${String.format("%.2f", s.clientFlow.buyerPowerRatio)} | سرانه خرید=${s.clientFlow.buyerPerCapitaRial / 10_000_000L} م.ت | سرانه فروش=${s.clientFlow.sellerPerCapitaRial / 10_000_000L} م.ت | نسبت تقاضا به عرضه عمق=${String.format("%.2f", s.orderBookBidAskRatio)}x")
         appendLine("- کدبه‌کد صعودی=${s.isCodeToCodeBullish} | صف‌شکنی=${s.isQueueBreakDetected} | نسبت حجم به میانگین۳۰=${String.format("%.2f", s.volumeToAvg30Ratio)}x")
-        appendLine("- سیگنال: ${sig.signalType.titleFa} | امتیاز=${sig.score}/100 | درجه=${sig.convictionGrade} | حد ضرر=${sig.stopLoss} | هدف۱=${sig.target1} | R:R=${String.format("%.2f", sig.riskRewardRatio)}")
+        appendLine("- ارزیابی ارزندگی: ${sig.signalType.titleFa} | امتیاز=${sig.score}/100 | رتبه=${sig.convictionGrade} | حمایت ریسک=${sig.stopLoss} | هدف برآوردی=${sig.target1} | R:R=${String.format("%.2f", sig.riskRewardRatio)}")
         appendLine("- اندیکاتورها: RSI14=${String.format("%.1f", ind.rsi14)} | MFI14=${String.format("%.1f", ind.mfi14)} | ADX14=${String.format("%.1f", ind.adx14)} | پهنای بولینگر=${String.format("%.1f", ind.bollingerBandwidthPct)}٪ | S1=${ind.support1} | R1=${ind.resistance1}")
         analysis.multiDayFlow?.let { mdf ->
             appendLine("- روند چندروزه نقدینگی: ${mdf.trendLabel} (میانگین ۳ روزه قدرت خریدار=${String.format("%.2f", mdf.avgBuyerPower3D)})")
         }
         analysis.backtest?.takeIf { it.totalTrades > 0 }?.let { bt ->
-            appendLine("- بک‌تست سیگنال: نرخ برد ${String.format("%.0f", bt.winRatePct)}٪ در ${bt.totalTrades} معامله (${bt.evaluatedDays} روز)")
+            appendLine("- بک‌تست الگوی تاریخی: نرخ برد ${String.format("%.0f", bt.winRatePct)}٪ در ${bt.totalTrades} معامله (${bt.evaluatedDays} روز)")
         }
         analysis.codalNotices.firstOrNull()?.let { notice ->
             appendLine("- آخرین اطلاعیه کدال: ${notice.title} (${notice.publishDateTime})")
@@ -367,7 +367,7 @@ class FirebaseAiAnalysisRepository : AiAnalysisRepository {
         appendLine("دو نماد زیر را از نظر تابلوخوانی، ارزش‌گذاری، ریسک به ریوارد و پتانسیل کوتاه‌مدت مقایسه کن و گزینه برتر را با دلیل معرفی کن:")
         listOf(first, second).forEachIndexed { idx, s ->
             appendLine("نماد ${idx + 1}: ${s.symbol} (${s.sectorName})")
-            appendLine("  * قیمت=${s.lastPrice} (${String.format("%+.2f", s.lastChangePct)}٪) | امتیاز سیگنال=${s.signal.score}/100 (${s.signal.convictionGrade})")
+            appendLine("  * قیمت=${s.lastPrice} (${String.format("%+.2f", s.lastChangePct)}٪) | امتیاز ارزندگی=${s.signal.score}/100 (${s.signal.convictionGrade})")
             appendLine("  * قدرت خریدار=${String.format("%.2f", s.clientFlow.buyerPowerRatio)} | خالص حقیقی=${s.clientFlow.netIndividualMoneyRial / 10_000_000L} م.ت")
             appendLine("  * P/E=${s.computedPe?.let { String.format("%.1f", it) } ?: "نامشخص"} | R:R=${String.format("%.2f", s.signal.riskRewardRatio)} | پامپ=${s.pumpScore}٪ | دامپ=${s.dumpScore}٪")
         }
@@ -436,7 +436,7 @@ class PlaceholderAiAnalysisRepository : AiAnalysisRepository {
             appendLine("[پاسخ نمونه هوش مصنوعی — تحلیلگر کمّی]")
             appendLine("• وضعیت کلی بازار: شاخص کل در سطح ${String.format("%,.0f", overview.totalIndex)} (${String.format("%+.2f", overview.totalIndexChangePct)}٪) و جریان پول نشان‌دهنده $flowText است.")
             if (topPick != null) {
-                appendLine("• برترین سیگنال تکنیکال/تابلو: نماد «${topPick.symbol}» با امتیاز تجمیعی ${topPick.signal.score}/100 و قدرت خریدار ${String.format("%.2f", topPick.clientFlow.buyerPowerRatio)}.")
+                appendLine("• برترین نماد ارزنده چندبعدی: نماد «${topPick.symbol}» با امتیاز تجمیعی ${topPick.signal.score}/100 و قدرت خریدار ${String.format("%.2f", topPick.clientFlow.buyerPowerRatio)}.")
             }
             if (topPump != null) {
                 appendLine("• هشدار پامپ پیش از وقوع: نماد «${topPump.symbol}» با احتمال ${topPump.pumpScore}٪ (نشانه‌های انباشت و حجم مشکوک).")
@@ -461,7 +461,7 @@ class PlaceholderAiAnalysisRepository : AiAnalysisRepository {
             if (!userQuestion.isNullOrBlank()) {
                 appendLine("پرسش شما: «$userQuestion»")
             }
-            appendLine("• جمع‌بندی سیگنال: ${sig.signalType.titleFa} با امتیاز ${sig.score}/100 (اعتبار ${sig.convictionGrade} | رتبه گروه: ${if (s.sectorRank > 0) s.sectorRank else "-"}). ")
+            appendLine("• جمع‌بندی ارزندگی: ${sig.signalType.titleFa} با امتیاز ${sig.score}/100 (رتبه ${sig.convictionGrade} | رتبه گروه: ${if (s.sectorRank > 0) s.sectorRank else "-"}). ")
             appendLine("• وضعیت اندیکاتورها: RSI=${String.format("%.1f", ind.rsi14)} | MFI=${String.format("%.1f", ind.mfi14)} | ADX=${String.format("%.1f", ind.adx14)} | پهنای بولینگر=${String.format("%.1f", ind.bollingerBandwidthPct)}٪.")
             appendLine("• تابلوخوانی و جریان پول: قدرت خریدار حقیقی ${String.format("%.2f", s.clientFlow.buyerPowerRatio)} و نسبت تقاضا به عرضه عمق بازار ${String.format("%.2f", s.orderBookBidAskRatio)}x.")
             analysis.multiDayFlow?.let { mdf ->
@@ -491,7 +491,7 @@ class PlaceholderAiAnalysisRepository : AiAnalysisRepository {
             val pe1 = first.computedPe?.let { String.format("%.1f", it) } ?: "--"
             val pe2 = second.computedPe?.let { String.format("%.1f", it) } ?: "--"
             appendLine("• ارزش‌گذاری P/E و ریسک به ریوارد: ${first.symbol} (P/E=$pe1, R:R=${String.format("%.1f", first.signal.riskRewardRatio)}) vs ${second.symbol} (P/E=$pe2, R:R=${String.format("%.1f", second.signal.riskRewardRatio)}).")
-            append("• نتیجه‌گیری مقایسه‌ای: در شرایط فعلی تابلو، «${winner.symbol}» به دلیل برتری برآیند نقدینگی و ساختار سیگنال گزینه کم‌ریسک‌تری برای اولویت بررسی است.")
+            append("• نتیجه‌گیری مقایسه‌ای: در شرایط فعلی تابلو، «${winner.symbol}» به دلیل برتری برآیند نقدینگی و ساختار ارزندگی گزینه کم‌ریسک‌تری برای اولویت بررسی است.")
         }
     }
 }

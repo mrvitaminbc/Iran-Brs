@@ -900,6 +900,12 @@ class MarketAnalysisUnitTest {
 
         val byGainers = com.example.ui.viewmodel.MarketSortHelper.sortStocks(list, com.example.ui.viewmodel.MarketSortOption.GAINERS_DESC)
         assertTrue(byGainers.first().symbol == "فولاد" && byGainers.last().symbol == "خودرو")
+        assertTrue(com.example.ui.viewmodel.MarketSortOption.entries.first() == com.example.ui.viewmodel.MarketSortOption.GAINERS_DESC)
+
+        val tiedTopA = buildItem("10", "سهم۱", 10_500L, 10_000L, 1_000_000L, 12_000_000_000L, 1_000.0, 2_000_000_000L, 1.2)
+        val tiedTopB = buildItem("11", "سهم۲", 10_500L, 10_000L, 4_000_000L, 48_000_000_000L, 1_000.0, 2_000_000_000L, 1.2)
+        val tiedSorted = com.example.ui.viewmodel.MarketSortHelper.sortStocks(listOf(tiedTopA, tiedTopB), com.example.ui.viewmodel.MarketSortOption.GAINERS_DESC)
+        assertTrue(tiedSorted.first().symbol == "سهم۲")
 
         val byLosers = com.example.ui.viewmodel.MarketSortHelper.sortStocks(list, com.example.ui.viewmodel.MarketSortOption.LOSERS_ASC)
         assertTrue(byLosers.first().symbol == "خودرو" && byLosers.last().symbol == "فولاد")

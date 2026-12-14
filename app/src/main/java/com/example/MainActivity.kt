@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -87,6 +88,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -300,7 +302,7 @@ fun TseSignalAppRoot(
     val marketState by viewModel.marketState.collectAsStateWithLifecycle()
     val sessionStatus by viewModel.sessionStatus.collectAsStateWithLifecycle()
     val filteredStocks by viewModel.filteredStocks.collectAsStateWithLifecycle()
-    val filteredSignals by viewModel.filteredSignals.collectAsStateWithLifecycle()
+    val valuableStocks by viewModel.valuableStocks.collectAsStateWithLifecycle()
     val detailState by viewModel.detailState.collectAsStateWithLifecycle()
     val marketAiState by viewModel.marketAiState.collectAsStateWithLifecycle()
     val symbolAiState by viewModel.symbolAiState.collectAsStateWithLifecycle()
@@ -325,7 +327,11 @@ fun TseSignalAppRoot(
     val marketFilter by viewModel.marketFilter.collectAsStateWithLifecycle()
     val selectedSector by viewModel.selectedSector.collectAsStateWithLifecycle()
     val marketSort by viewModel.marketSort.collectAsStateWithLifecycle()
-    val signalFilter by viewModel.signalFilter.collectAsStateWithLifecycle()
+    val discoveryFilter by viewModel.discoveryFilter.collectAsStateWithLifecycle()
+    val isScanningDiscovery by viewModel.isScanningDiscovery.collectAsStateWithLifecycle()
+    val buyQueueSummary by viewModel.buyQueueSummary.collectAsStateWithLifecycle()
+    val buyQueueFilter by viewModel.buyQueueFilter.collectAsStateWithLifecycle()
+    val isScanningBuyQueues by viewModel.isScanningBuyQueues.collectAsStateWithLifecycle()
     val refreshSeconds by viewModel.refreshIntervalSeconds.collectAsStateWithLifecycle()
     val darkTheme by viewModel.darkThemeEnabled.collectAsStateWithLifecycle()
     val simpleUiMode by viewModel.simpleUiMode.collectAsStateWithLifecycle()
@@ -391,16 +397,21 @@ fun TseSignalAppRoot(
             topBar = {
                 val fin = LocalFinancialColors.current
                 val currentTab = tabs[selectedTab.coerceIn(0, tabs.lastIndex)]
-                Surface(
-                    color = fin.brandHeader,
-                    tonalElevation = 0.dp
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(fin.brandHeader, fin.brandHeaderEnd)
+                            )
+                        )
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .windowInsetsPadding(WindowInsets.statusBars)
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -411,10 +422,10 @@ fun TseSignalAppRoot(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(fin.mintAccent.copy(alpha = 0.22f))
-                                        .border(0.8.dp, fin.mintAccent.copy(alpha = 0.55f), RoundedCornerShape(8.dp)),
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color.White.copy(alpha = 0.13f))
+                                        .border(0.8.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(12.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
@@ -424,7 +435,7 @@ fun TseSignalAppRoot(
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -435,7 +446,8 @@ fun TseSignalAppRoot(
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
                                         )
                                         PulsingLiveDot(
                                             color = if (sessionStatus.phase.shouldAutoPoll) Color(0xFF4ADE80) else Color(0xFFFACC15),
@@ -446,7 +458,7 @@ fun TseSignalAppRoot(
                                     Text(
                                         text = "${sessionStatus.phase.titleFa} • ${TseFormatter.toPersianDigits(sessionStatus.tehranTimeLabel)}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFFBFD7ED),
+                                        color = Color(0xFFC8DCF4),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -456,15 +468,15 @@ fun TseSignalAppRoot(
                             if (portfolioSummary != null) {
                                 val todayUp = portfolioSummary.totalTodayPnlRial >= 0L
                                 val pillAccent = if (todayUp) Color(0xFF4ADE80) else Color(0xFFFCA5A5)
-                                val pillBg = if (todayUp) Color(0x2E10B981) else Color(0x2EEF4444)
+                                val pillBg = if (todayUp) Color(0x3310B981) else Color(0x33EF4444)
                                 Row(
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .clip(RoundedCornerShape(50))
                                         .background(pillBg)
-                                        .border(0.7.dp, pillAccent.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                        .border(0.8.dp, pillAccent.copy(alpha = 0.55f), RoundedCornerShape(50))
                                         .clickable { selectedTab = 1 }
-                                        .padding(horizontal = 9.dp, vertical = 6.dp)
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
                                         .testTag("top_portfolio_summary_pill"),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -492,9 +504,9 @@ fun TseSignalAppRoot(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .size(38.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(Color.White.copy(alpha = 0.13f))
-                                    .border(0.7.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(8.dp))
+                                    .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
                                     .testTag("global_quick_search_button")
                             ) {
                                 Icon(
@@ -510,9 +522,9 @@ fun TseSignalAppRoot(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .size(38.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(Color.White.copy(alpha = 0.13f))
-                                    .border(0.7.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(8.dp))
+                                    .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
                                     .testTag("nav_settings")
                             ) {
                                 Icon(
@@ -526,8 +538,16 @@ fun TseSignalAppRoot(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(2.dp)
-                                .background(fin.mintAccent)
+                                .height(1.5.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            fin.mintAccent.copy(alpha = 0.35f),
+                                            fin.mintAccent,
+                                            MaterialTheme.colorScheme.primary
+                                        )
+                                    )
+                                )
                         )
                     }
                 }
@@ -535,22 +555,26 @@ fun TseSignalAppRoot(
             bottomBar = {
                 if (!useRail) {
                     val fin = LocalFinancialColors.current
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 4.dp,
-                        tonalElevation = 0.dp,
-                        modifier = Modifier.fillMaxWidth()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.background)
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        Column(
+                        Surface(
+                            shape = RoundedCornerShape(26.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shadowElevation = 8.dp,
+                            tonalElevation = 0.dp,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .windowInsetsPadding(WindowInsets.navigationBars)
+                                .border(1.dp, fin.border, RoundedCornerShape(26.dp))
                         ) {
-                            HorizontalDivider(thickness = 0.9.dp, color = fin.border)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
                                 horizontalArrangement = Arrangement.SpaceEvenly,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -558,7 +582,7 @@ fun TseSignalAppRoot(
                                     val selected = selectedTab == idx
                                     val activeBlue = MaterialTheme.colorScheme.primary
                                     val pillBg by animateColorAsState(
-                                        targetValue = if (selected) activeBlue.copy(alpha = 0.12f) else Color.Transparent,
+                                        targetValue = if (selected) activeBlue.copy(alpha = 0.14f) else Color.Transparent,
                                         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                                         label = "dock_pill_bg_$idx"
                                     )
@@ -571,25 +595,18 @@ fun TseSignalAppRoot(
                                         modifier = Modifier
                                             .weight(1f)
                                             .minimumInteractiveComponentSize()
-                                            .clip(RoundedCornerShape(8.dp))
+                                            .clip(RoundedCornerShape(18.dp))
                                             .clickable { selectedTab = idx }
-                                            .padding(vertical = 2.dp, horizontal = 4.dp)
+                                            .padding(vertical = 4.dp, horizontal = 4.dp)
                                             .testTag(tab.tag),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .width(28.dp)
-                                                .height(2.5.dp)
-                                                .clip(RoundedCornerShape(2.dp))
-                                                .background(if (selected) activeBlue else Color.Transparent)
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
+                                                .clip(RoundedCornerShape(50))
                                                 .background(pillBg)
-                                                .padding(horizontal = 14.dp, vertical = 4.dp),
+                                                .padding(horizontal = 16.dp, vertical = 4.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
@@ -603,13 +620,13 @@ fun TseSignalAppRoot(
                                             text = when (idx) {
                                                 0 -> "بازار"
                                                 1 -> "دیده‌بان"
-                                                2 -> "تحلیل"
+                                                2 -> "ارزنده‌ها"
                                                 else -> "کدال"
                                             },
+                                            style = MaterialTheme.typography.labelSmall,
                                             maxLines = 1,
                                             softWrap = false,
                                             overflow = TextOverflow.Ellipsis,
-                                            fontSize = 11.sp,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                             color = contentTint
                                         )
@@ -742,8 +759,15 @@ fun TseSignalAppRoot(
                             )
                             2 -> SignalsScreen(
                                 marketState = marketState,
-                                signals = filteredSignals,
-                                activeFilter = signalFilter,
+                                valuableStocks = valuableStocks,
+                                activeFilter = discoveryFilter,
+                                isScanningDiscovery = isScanningDiscovery,
+                                onRunDeepDiscoveryScan = { viewModel.runDeepValueDiscoveryScan(force = true) },
+                                buyQueueSummary = buyQueueSummary,
+                                buyQueueFilter = buyQueueFilter,
+                                isScanningBuyQueues = isScanningBuyQueues,
+                                onSelectBuyQueueFilter = viewModel::selectBuyQueueFilter,
+                                onRunBuyQueueDeepScan = { viewModel.runBuyQueueDeepScan(force = true) },
                                 customScreeners = customScreeners,
                                 selectedScreenerId = selectedScreenerId,
                                 screenerMatchedStocks = screenerMatchedStocks,
@@ -753,7 +777,7 @@ fun TseSignalAppRoot(
                                 watchlistCodes = watchlistCodes,
                                 isRefreshing = isRefreshing,
                                 onRefresh = { viewModel.refreshMarket(showLoadingOnEmpty = false) },
-                                onFilterSelect = viewModel::selectSignalFilter,
+                                onFilterSelect = viewModel::selectDiscoveryFilter,
                                 onSelectScreener = viewModel::selectCustomScreener,
                                 onSaveScreener = viewModel::saveCustomScreener,
                                 onDeleteScreener = viewModel::deleteCustomScreener,
@@ -791,7 +815,7 @@ fun TseSignalAppRoot(
             onDismissRequest = { showSettingsSheet = false },
             sheetState = settingsSheetState,
             containerColor = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -909,6 +933,7 @@ private fun QuickSymbolSearchDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(22.dp),
         title = {
             Text(
                 text = portfolioTarget?.let { "افزودن فوری ${it.symbol} به پرتفوی من" }
@@ -932,6 +957,7 @@ private fun QuickSymbolSearchDialog(
                         onValueChange = { quickSharesText = it },
                         label = { Text("تعداد سهام") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -942,6 +968,7 @@ private fun QuickSymbolSearchDialog(
                         onValueChange = { quickPriceText = it },
                         label = { Text("قیمت خرید هر سهم (ریال)") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -959,6 +986,7 @@ private fun QuickSymbolSearchDialog(
                         }
                         Button(
                             enabled = parsedShares != null && parsedPrice != null,
+                            shape = RoundedCornerShape(12.dp),
                             onClick = {
                                 val sh = parsedShares ?: return@Button
                                 val px = parsedPrice ?: return@Button
@@ -987,7 +1015,7 @@ private fun QuickSymbolSearchDialog(
                             }
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("quick_search_input")
@@ -1057,6 +1085,7 @@ private fun QuickSymbolSearchDialog(
                                     ) {
                                         FilledTonalButton(
                                             onClick = { onSelectStock(stock) },
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .minimumInteractiveComponentSize()
@@ -1064,10 +1093,11 @@ private fun QuickSymbolSearchDialog(
                                         ) {
                                             Icon(Icons.Outlined.Analytics, contentDescription = null, modifier = Modifier.size(14.dp))
                                             Spacer(Modifier.width(3.dp))
-                                            Text("تحلیل", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                            Text("تحلیل", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                         FilledTonalButton(
                                             onClick = { onToggleWatchlist(stock) },
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .minimumInteractiveComponentSize()
@@ -1083,7 +1113,8 @@ private fun QuickSymbolSearchDialog(
                                             Text(
                                                 text = if (isWatched) "در دیده‌بان" else "دیده‌بان",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                maxLines = 1
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                         FilledTonalButton(
@@ -1092,6 +1123,7 @@ private fun QuickSymbolSearchDialog(
                                                 quickSharesText = ""
                                                 quickPriceText = stock.lastPrice.takeIf { it > 0L }?.toString().orEmpty()
                                             },
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .minimumInteractiveComponentSize()
@@ -1099,7 +1131,7 @@ private fun QuickSymbolSearchDialog(
                                         ) {
                                             Icon(Icons.Outlined.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(14.dp))
                                             Spacer(Modifier.width(3.dp))
-                                            Text("+ پرتفوی", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                            Text("+ پرتفوی", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
 

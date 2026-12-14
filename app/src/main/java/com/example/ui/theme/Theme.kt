@@ -45,7 +45,8 @@ data class FinancialColors(
     val tealSurface: Color = TealSurfaceDark,
     val tealSurfaceEnd: Color = TealSurfaceEndDark,
     val tealBorder: Color = TealBorderDark,
-    val brandHeader: Color = MofidNavyHeaderDark
+    val brandHeader: Color = MofidNavyHeaderDark,
+    val brandHeaderEnd: Color = MofidNavyHeaderEndDark
 )
 
 val LocalFinancialColors = staticCompositionLocalOf {
@@ -83,7 +84,8 @@ val LocalFinancialColors = staticCompositionLocalOf {
         tealSurface = TealSurfaceDark,
         tealSurfaceEnd = TealSurfaceEndDark,
         tealBorder = TealBorderDark,
-        brandHeader = MofidNavyHeaderDark
+        brandHeader = MofidNavyHeaderDark,
+        brandHeaderEnd = MofidNavyHeaderEndDark
     )
 }
 
@@ -111,12 +113,12 @@ private val DarkColorScheme = darkColorScheme(
     surfaceVariant = TerminalSurfaceElevatedDark,
     onSurfaceVariant = TextSecondaryDark,
     surfaceContainerLowest = TerminalBgDark,
-    surfaceContainerLow = Color(0xFF121A26),
-    surfaceContainer = Color(0xFF16202F),
+    surfaceContainerLow = Color(0xFF0D1526),
+    surfaceContainer = Color(0xFF121C31),
     surfaceContainerHigh = TerminalSurfaceHighDark,
     surfaceContainerHighest = TerminalSurfaceHighestDark,
     outline = TerminalBorderDark,
-    outlineVariant = Color(0xFF223044)
+    outlineVariant = Color(0xFF1E2D47)
 )
 
 private val LightColorScheme = lightColorScheme(
@@ -124,7 +126,7 @@ private val LightColorScheme = lightColorScheme(
     onPrimary = Color.White,
     primaryContainer = Color(0xFFDBEAFE),
     onPrimaryContainer = Color(0xFF1E3A8A),
-    secondary = Color(0xFF00897B),
+    secondary = Color(0xFF0D9488),
     onSecondary = Color.White,
     secondaryContainer = BullishContainerLight,
     onSecondaryContainer = Color(0xFF065F46),
@@ -144,7 +146,7 @@ private val LightColorScheme = lightColorScheme(
     onSurfaceVariant = TextSecondaryLight,
     surfaceContainerLowest = Color(0xFFFFFFFF),
     surfaceContainerLow = TerminalSurfaceLowLight,
-    surfaceContainer = Color(0xFFF0F4FA),
+    surfaceContainer = Color(0xFFEDF2F9),
     surfaceContainerHigh = TerminalSurfaceElevatedLight,
     surfaceContainerHighest = TerminalSurfaceHighLight,
     outline = TerminalBorderLight,
@@ -152,11 +154,11 @@ private val LightColorScheme = lightColorScheme(
 )
 
 val TerminalShapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(10.dp),
-    large = RoundedCornerShape(12.dp),
-    extraLarge = RoundedCornerShape(16.dp)
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
 @Composable
@@ -200,7 +202,8 @@ fun TseSignalTheme(
             tealSurface = TealSurfaceDark,
             tealSurfaceEnd = TealSurfaceEndDark,
             tealBorder = TealBorderDark,
-            brandHeader = MofidNavyHeaderDark
+            brandHeader = MofidNavyHeaderDark,
+            brandHeaderEnd = MofidNavyHeaderEndDark
         )
     } else {
         FinancialColors(
@@ -237,7 +240,8 @@ fun TseSignalTheme(
             tealSurface = TealSurfaceLight,
             tealSurfaceEnd = TealSurfaceEndLight,
             tealBorder = TealBorderLight,
-            brandHeader = MofidNavyHeaderLight
+            brandHeader = MofidNavyHeaderLight,
+            brandHeaderEnd = MofidNavyHeaderEndLight
         )
     }
 

@@ -113,20 +113,13 @@ fun MarketSentimentDashboardCard(
     )
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(20.dp))
             .testTag("market_sentiment_card")
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(3.dp)
-                .background(fin.brandHeader)
-        )
         Column(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -138,8 +131,8 @@ fun MarketSentimentDashboardCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(sentimentAccent.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -182,7 +175,7 @@ fun MarketSentimentDashboardCard(
                     onClick = onRefreshSentiment,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(CircleShape)
                         .background(fin.blueSurface)
                         .testTag("sentiment_refresh_button")
                 ) {
@@ -207,9 +200,9 @@ fun MarketSentimentDashboardCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .border(1.dp, fin.border, RoundedCornerShape(10.dp))
+                    .border(1.dp, fin.border, RoundedCornerShape(14.dp))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -220,7 +213,7 @@ fun MarketSentimentDashboardCard(
                     bullishColor = fin.bullish,
                     neutralColor = fin.warning,
                     bearishColor = fin.bearish,
-                    modifier = Modifier.size(width = 116.dp, height = 74.dp)
+                    modifier = Modifier.size(width = 128.dp, height = 84.dp)
                 )
 
                 Column(
@@ -229,9 +222,9 @@ fun MarketSentimentDashboardCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(sentimentAccent.copy(alpha = 0.15f))
-                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                            .padding(horizontal = 10.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = sentiment.sentimentLabelFa,
@@ -253,7 +246,7 @@ fun MarketSentimentDashboardCard(
                         text = TseFormatter.toPersianDigits("پایش ${sentiment.totalSymbolsCount} نماد • ${sentiment.tradedSymbolsCount} معامله‌شده"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -422,7 +415,6 @@ fun MarketSentimentDashboardCard(
                 }
             }
         }
-        }
     }
 }
 
@@ -502,7 +494,8 @@ private fun SentimentGaugeDial(
             Text(
                 text = TseFormatter.toPersianDigits(animatedScore.toInt().toString()),
                 fontFamily = VazirmatnFamily,
-                fontSize = 22.sp,
+                fontSize = 21.sp,
+                lineHeight = 28.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = accentColor,
                 maxLines = 1,
@@ -511,6 +504,7 @@ private fun SentimentGaugeDial(
             Text(
                 text = "از ۱۰۰",
                 style = MaterialTheme.typography.labelSmall,
+                lineHeight = 16.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 softWrap = false
@@ -539,11 +533,11 @@ private fun SentimentDirectionTile(
     Column(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, fin.border, RoundedCornerShape(10.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(14.dp))
             .then(clickableMod)
-            .padding(horizontal = 8.dp, vertical = 9.dp),
+            .padding(horizontal = 8.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
@@ -560,15 +554,19 @@ private fun SentimentDirectionTile(
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelSmall,
+                fontSize = 10.sp,
+                lineHeight = 15.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
         Text(
             text = TseFormatter.toPersianDigits(count.toString()),
             fontFamily = VazirmatnFamily,
-            fontSize = 18.sp,
+            fontSize = 17.sp,
+            lineHeight = 26.sp,
             fontWeight = FontWeight.Bold,
             color = accentColor,
             maxLines = 1,
@@ -592,7 +590,7 @@ private fun SentimentMetricPill(
     onClick: (() -> Unit)? = null
 ) {
     val base = modifier
-        .clip(RoundedCornerShape(6.dp))
+        .clip(RoundedCornerShape(50))
         .background(accentColor.copy(alpha = 0.12f))
     val finalMod = if (onClick != null) {
         base.clickable(onClick = onClick)
@@ -600,12 +598,13 @@ private fun SentimentMetricPill(
         base
     }
     Box(
-        modifier = finalMod.padding(horizontal = 9.dp, vertical = 4.dp)
+        modifier = finalMod.padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
         Text(
             text = text,
             fontFamily = VazirmatnFamily,
             fontSize = 10.sp,
+            lineHeight = 16.sp,
             fontWeight = FontWeight.SemiBold,
             color = accentColor,
             maxLines = 1,
@@ -628,10 +627,10 @@ private fun BoardBreakdownRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, fin.border, RoundedCornerShape(8.dp))
-            .padding(horizontal = 10.dp, vertical = 7.dp),
+            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+            .padding(horizontal = 11.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Row(

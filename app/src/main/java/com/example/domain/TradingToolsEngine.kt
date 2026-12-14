@@ -95,7 +95,7 @@ object ScreenerEngine {
         ),
         CustomScreenerStrategy(
             id = -2L,
-            name = "ارزنده و کم‌ریسک (P/E پایین + سیگنال قوی)",
+            name = "ارزنده و کم‌ریسک (P/E پایین + امتیاز جامع بالا)",
             conditions = listOf(
                 ScreenerCondition(ScreenerMetric.PE_RATIO, ScreenerOperator.LTE, 9.5),
                 ScreenerCondition(ScreenerMetric.SIGNAL_SCORE, ScreenerOperator.GTE, 65.0),

@@ -1,15 +1,18 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -43,7 +46,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -51,6 +59,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.firebase.attemptAutoSignIn
@@ -90,7 +99,15 @@ fun AuthScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        fin.brandHeader.copy(alpha = 0.09f),
+                        MaterialTheme.colorScheme.background,
+                        MaterialTheme.colorScheme.background
+                    )
+                )
+            )
             .safeDrawingPadding()
             .padding(20.dp),
         contentAlignment = Alignment.Center
@@ -103,37 +120,66 @@ fun AuthScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Mofid / BourseView Clean Institutional Brand Header Card
+            // Modern Fintech Sapphire Hero Brand Card with Subtle Canvas Trend Motif
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = fin.brandHeader,
-                shadowElevation = 2.dp,
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(22.dp),
+                color = Color.Transparent,
+                shadowElevation = 0.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(fin.brandHeader, fin.brandHeaderEnd)
+                        )
+                    )
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        val path = Path().apply {
+                            moveTo(0f, size.height * 0.82f)
+                            cubicTo(
+                                size.width * 0.28f, size.height * 0.65f,
+                                size.width * 0.48f, size.height * 0.90f,
+                                size.width * 0.72f, size.height * 0.42f
+                            )
+                            lineTo(size.width * 1.05f, size.height * 0.14f)
+                        }
+                        drawPath(
+                            path = path,
+                            color = Color.White.copy(alpha = 0.08f),
+                            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                        drawCircle(
+                            color = Color(0xFF34D399).copy(alpha = 0.10f),
+                            radius = size.height * 0.55f,
+                            center = Offset(size.width * 0.92f, size.height * 0.15f)
+                        )
+                    }
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 20.dp),
+                            .padding(horizontal = 20.dp, vertical = 22.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(50.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(fin.mintAccent.copy(alpha = 0.22f))
-                                .border(1.dp, fin.mintAccent.copy(alpha = 0.55f), RoundedCornerShape(10.dp)),
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Outlined.ShowChart,
                                 contentDescription = stringResource(R.string.app_name),
                                 tint = Color(0xFF4ADE80),
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(30.dp)
                             )
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(
                                 text = stringResource(R.string.app_name),
                                 style = MaterialTheme.typography.headlineSmall,
@@ -143,30 +189,24 @@ fun AuthScreen(
                             Text(
                                 text = "سامانه جامع دیده‌بان، نقشه بازار، تابلوخوانی و هوش مصنوعی",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFBFD7ED)
+                                color = Color(0xFFC8DCF4)
                             )
                         }
                     }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .background(fin.mintAccent)
-                    )
                 }
             }
 
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 1.dp,
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shadowElevation = 0.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+                    .border(1.dp, fin.border, RoundedCornerShape(22.dp))
             ) {
                 Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(15.dp)
                 ) {
                     Text(
                         text = "ورود و دسترسی به سامانه",
@@ -178,7 +218,7 @@ fun AuthScreen(
                     AuthFeatureRow(
                         icon = Icons.Outlined.PhonelinkLock,
                         title = "استفاده کامل بدون نیاز به گوگل (اینترنت ملی)",
-                        subtitle = "دریافت زنده تابلوی بورس، سیگنال‌ها، سبدها و ژورنال روی حافظه دستگاه بدون نیاز به ورود"
+                        subtitle = "دریافت زنده تابلوی بورس، نمادهای ارزنده، سبدها و ژورنال روی حافظه دستگاه بدون نیاز به ورود"
                     )
                     AuthFeatureRow(
                         icon = Icons.Outlined.CloudSync,
@@ -195,9 +235,9 @@ fun AuthScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(fin.bearishContainer)
-                                .border(0.8.dp, fin.bearish.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                .border(0.8.dp, fin.bearish.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                                 .padding(12.dp)
                         ) {
                             Text(
@@ -237,11 +277,12 @@ fun AuthScreen(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = Color.White
                         ),
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
-                            .height(48.dp)
+                            .heightIn(min = 50.dp)
                             .testTag("google_sign_in_button")
                     ) {
                         if (busy) {
@@ -253,7 +294,8 @@ fun AuthScreen(
                             Spacer(Modifier.width(10.dp))
                             Text(
                                 text = if (isAutoChecking) "در حال بررسی حساب کاربری..." else "در حال ورود با گوگل...",
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                lineHeight = 20.sp
                             )
                         } else {
                             Icon(
@@ -264,24 +306,27 @@ fun AuthScreen(
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = stringResource(R.string.sign_in_with_google),
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                lineHeight = 20.sp
                             )
                         }
                     }
 
                     OutlinedButton(
                         onClick = onContinueAsGuest,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
-                            .height(48.dp)
+                            .heightIn(min = 50.dp)
                             .testTag("continue_as_guest_button")
                     ) {
                         Text(
                             text = stringResource(R.string.continue_without_login),
                             fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center
+                            textAlign = TextAlign.Center,
+                            lineHeight = 20.sp
                         )
                     }
 
@@ -304,38 +349,39 @@ private fun AuthFeatureRow(
     title: String,
     subtitle: String
 ) {
-    val fin = LocalFinancialColors.current
     Row(
         verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Box(
             modifier = Modifier
                 .padding(top = 2.dp)
-                .size(32.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .size(36.dp)
+                .clip(RoundedCornerShape(11.dp))
                 .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
-                .border(0.7.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), RoundedCornerShape(8.dp)),
+                .border(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), RoundedCornerShape(11.dp)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(19.dp)
             )
         }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                lineHeight = 21.sp
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 20.sp
             )
         }
     }

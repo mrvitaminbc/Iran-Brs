@@ -29,6 +29,8 @@ import com.example.model.SignalAssessment
 import com.example.model.SignalType
 import com.example.model.StockFullAnalysis
 import com.example.model.StockSnapshot
+import com.example.model.isOrderBookBuyQueue
+import com.example.model.isOrderBookSellQueue
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -74,10 +76,24 @@ object SignalAndRadarEngine {
         val bidAskRatio = if (askVal > 0) bidVal / askVal else if (bidVal > 0) 4.0 else 1.0
 
         // Microstructure checks: Queue Lock, Liquidity, Code-to-Code, Queue Break
-        val isBuyQueue = raw.maxAllowedPrice > 0 && raw.orderBook.firstOrNull()?.bidPrice == raw.maxAllowedPrice &&
-            (raw.orderBook.firstOrNull()?.askVolume ?: 0L) == 0L
-        val isSellQueue = raw.minAllowedPrice > 0 && raw.orderBook.firstOrNull()?.askPrice == raw.minAllowedPrice &&
-            (raw.orderBook.firstOrNull()?.bidVolume ?: 0L) == 0L
+        val isBuyQueue = isOrderBookBuyQueue(
+            orderBook = raw.orderBook,
+            maxAllowedPrice = raw.maxAllowedPrice,
+            lastPrice = raw.lastPrice,
+            yesterdayPrice = raw.yesterdayPrice,
+            maxPrice = raw.maxPrice,
+            tradeCount = raw.tradeCount,
+            volume = raw.volume
+        )
+        val isSellQueue = isOrderBookSellQueue(
+            orderBook = raw.orderBook,
+            minAllowedPrice = raw.minAllowedPrice,
+            lastPrice = raw.lastPrice,
+            yesterdayPrice = raw.yesterdayPrice,
+            minPrice = raw.minPrice,
+            tradeCount = raw.tradeCount,
+            volume = raw.volume
+        )
         val isLowLiquidity = raw.valueRial in 1L until 5_000_000_000L // < 500M Tomans daily turnover
 
         val isCodeToCodeBullish = flow.institutionalSellSharePct >= 28.0 &&
@@ -646,7 +662,7 @@ object SignalAndRadarEngine {
             MarketRegimeKind.MODERATE_BULLISH -> Triple(
                 0,
                 60,
-                "تعادل متمایل به تقاضا ($breadthSummaryFa) — اعتبار کامل سیگنال‌های منتخب"
+                "تعادل متمایل به تقاضا ($breadthSummaryFa) — اعتبار کامل فرصت‌های ارزنده منتخب"
             )
             MarketRegimeKind.RANGE_CHOPPY -> Triple(
                 -3,

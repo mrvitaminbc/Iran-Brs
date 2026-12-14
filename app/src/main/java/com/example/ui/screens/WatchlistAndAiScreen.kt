@@ -17,12 +17,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -67,7 +70,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.data.local.AlertRuleEntity
 import com.example.model.JournalPerformanceSummary
@@ -89,6 +94,7 @@ private enum class WatchlistDeskTab(val titleFa: String) {
     ALL("همه بخش‌ها")
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WatchlistAndAiScreen(
     marketState: MarketUiState,
@@ -159,49 +165,62 @@ fun WatchlistAndAiScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    fin.blueSurface.copy(alpha = 0.72f),
+                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                )
+                            )
+                        )
                         .border(
                             width = 1.dp,
                             color = fin.border,
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(16.dp)
                         )
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                Brush.linearGradient(listOf(fin.brandHeader, fin.brandHeaderEnd))
+                            ),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(fin.brandHeader),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AutoAwesome,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Column {
-                            Text(
-                                text = "دیده‌بان، پرتفوی و دستیار هوشمند",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "مدیریت پرتفوی، ژورنال، هشدارهای پس‌زمینه و تحلیل Gemini",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Outlined.AutoAwesome,
+                            contentDescription = null,
+                            tint = Color(0xFF93C5FD),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
+                        Text(
+                            text = "مدیریت پرتفوی، ژورنال و هوش مصنوعی",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "ارزش لحظه‌ای سبد، تحلیل Gemini، ژورنال و هشدارهای هوشمند",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -217,7 +236,7 @@ fun WatchlistAndAiScreen(
                                 activeDeskTab = tab
                                 if (tab == WatchlistDeskTab.ALERTS) expandAlertsSection = true
                             },
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(50),
                             label = {
                                 Text(
                                     text = tab.titleFa,
@@ -283,7 +302,7 @@ fun WatchlistAndAiScreen(
         if (currentDeskTab == WatchlistDeskTab.AI_ANALYST || currentDeskTab == WatchlistDeskTab.ALL) {
         item {
             ElevatedCard(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.elevatedCardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
@@ -293,23 +312,29 @@ fun WatchlistAndAiScreen(
                     .border(
                         width = 1.dp,
                         color = fin.border,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(20.dp)
                     )
                     .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .background(fin.violetAccent)
-                    )
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = fin.violetAccent)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(fin.violetAccent.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Outlined.AutoAwesome,
+                                contentDescription = null,
+                                tint = fin.violetAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                         Text(
                             text = "تحلیلگر هوشمند بازار (Gemini AI)",
                             style = MaterialTheme.typography.titleMedium,
@@ -325,9 +350,10 @@ fun WatchlistAndAiScreen(
                     when (aiState) {
                         is AiPanelState.Idle -> {
                             Text(
-                                text = "جمع‌بندی هوشمند جریان نقدینگی، برترین سیگنال‌ها و هشدارهای پامپ/دامپ بازار را با Gemini دریافت کنید.",
+                                text = "جمع‌بندی هوشمند جریان نقدینگی، نمادهای ارزنده منتخب و هشدارهای پامپ/دامپ بازار را با Gemini دریافت کنید.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                lineHeight = 19.sp
                             )
                         }
                         is AiPanelState.Loading -> {
@@ -346,8 +372,9 @@ fun WatchlistAndAiScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                                        .border(0.75.dp, fin.border, RoundedCornerShape(14.dp))
                                         .padding(12.dp)
                                 ) {
                                     Text(
@@ -362,8 +389,9 @@ fun WatchlistAndAiScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                                    .border(0.75.dp, fin.border, RoundedCornerShape(14.dp))
                                     .padding(12.dp)
                             ) {
                                 Text(
@@ -377,7 +405,7 @@ fun WatchlistAndAiScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(14.dp))
                                     .background(fin.bearishContainer)
                                     .padding(12.dp)
                             ) {
@@ -392,20 +420,19 @@ fun WatchlistAndAiScreen(
 
                     Button(
                         onClick = onRequestAiBriefing,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(14.dp),
                         enabled = marketState is MarketUiState.Ready &&
                             aiState !is AiPanelState.Loading &&
                             aiState !is AiPanelState.Streaming,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 48.dp)
                             .testTag("request_ai_briefing_button")
                     ) {
                         Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("تولید گزارش هوشمند بازار")
                     }
-                }
                 }
             }
         }
@@ -444,25 +471,18 @@ fun WatchlistAndAiScreen(
         if (currentDeskTab == WatchlistDeskTab.ALERTS || currentDeskTab == WatchlistDeskTab.ALL) {
         item(contentType = "alerts_card") {
             ElevatedCard(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.elevatedCardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
                 elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+                    .border(1.dp, fin.border, RoundedCornerShape(20.dp))
                     .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .background(fin.yellowAccent)
-                    )
                 Column(
-                    modifier = Modifier.padding(14.dp)
+                    modifier = Modifier.padding(16.dp)
                 ) {
                     Row(
                         modifier = Modifier
@@ -473,16 +493,36 @@ fun WatchlistAndAiScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Outlined.NotificationsActive, contentDescription = null, tint = fin.yellowAccent)
-                            Column {
-                                Text("رادار هشدار پس‌زمینه (${alertRules.size} قانون)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(fin.yellowAccent.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Outlined.NotificationsActive,
+                                    contentDescription = null,
+                                    tint = fin.yellowAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "رادار هشدار پس‌زمینه (${alertRules.size} قانون)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    lineHeight = 22.sp
+                                )
                                 Text(
                                     text = if (backgroundAlertsEnabled) "فعال در ساعات معاملات بورس" else "غیرفعال (برای تنظیم باز کنید)",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    lineHeight = 19.sp
                                 )
                             }
                         }
@@ -546,7 +586,7 @@ fun WatchlistAndAiScreen(
                                     Text("قوانین فعال (${alertRules.size} نماد):", style = MaterialTheme.typography.labelMedium)
                                     alertRules.forEach { rule ->
                                         val details = buildList {
-                                            add("پامپ≥${rule.minPumpScore}٪ | سیگنال≥${rule.minSignalScore}")
+                                            add("پامپ≥${rule.minPumpScore}٪ | ارزندگی≥${rule.minSignalScore}")
                                             if (rule.targetPriceAbove > 0L) add("سقف≥${TseFormatter.price(rule.targetPriceAbove)}")
                                             if (rule.targetPriceBelow > 0L) add("کف≤${TseFormatter.price(rule.targetPriceBelow)}")
                                             if (rule.minVolumeRatio > 0.0) add("حجم≥${TseFormatter.decimal(rule.minVolumeRatio, 1)}x")
@@ -555,13 +595,14 @@ fun WatchlistAndAiScreen(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                                .border(0.75.dp, fin.border, RoundedCornerShape(14.dp))
                                                 .clickable {
                                                     editingAlertRule = rule
                                                     showAlertEditor = true
                                                 }
-                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
@@ -571,7 +612,7 @@ fun WatchlistAndAiScreen(
                                             }
                                             IconButton(
                                                 onClick = { onDeleteAlertRule(rule.insCode) },
-                                                modifier = Modifier.size(32.dp)
+                                                modifier = Modifier.minimumInteractiveComponentSize()
                                             ) {
                                                 Icon(Icons.Outlined.DeleteOutline, contentDescription = "حذف هشدار", tint = fin.bearish)
                                             }
@@ -585,11 +626,11 @@ fun WatchlistAndAiScreen(
                                     editingAlertRule = null
                                     showAlertEditor = true
                                 },
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 enabled = allReadyStocks.isNotEmpty() || watchlistStocks.isNotEmpty(),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .minimumInteractiveComponentSize()
+                                    .heightIn(min = 48.dp)
                                     .testTag("open_alert_editor_button")
                             ) {
                                 Icon(Icons.Outlined.NotificationsActive, contentDescription = null, modifier = Modifier.size(17.dp))
@@ -600,20 +641,29 @@ fun WatchlistAndAiScreen(
                             val ruleCodes = alertRules.mapTo(HashSet()) { it.insCode }
                             val addableWatchlist = watchlistStocks.filter { it.insCode !in ruleCodes }.take(3)
                             if (addableWatchlist.isNotEmpty()) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
                                     addableWatchlist.forEach { stock ->
                                         FilterChip(
                                             selected = false,
-                                            shape = RoundedCornerShape(8.dp),
+                                            shape = RoundedCornerShape(50),
                                             onClick = { onAddAlertRule(stock.insCode, stock.symbol) },
-                                            label = { Text("+ هشدار ${stock.symbol}", style = MaterialTheme.typography.labelSmall) }
+                                            label = {
+                                                Text(
+                                                    text = "+ هشدار ${stock.symbol}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    lineHeight = 17.sp
+                                                )
+                                            }
                                         )
                                     }
                                 }
                             }
                         }
                     }
-                }
                 }
             }
         }

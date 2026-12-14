@@ -93,6 +93,13 @@ data class CoreMarketLoadResult(
     val flowsHaveMarketWideData: Boolean = false
 )
 
+data class DeepDiscoveryData(
+    val candlesByInsCode: Map<String, List<DailyCandle>>,
+    val benchmarkCandles: List<DailyCandle>,
+    val multiDayFlowByInsCode: Map<String, MultiDayFlowSummary>,
+    val orderBooksByInsCode: Map<String, List<OrderBookLevel>> = emptyMap()
+)
+
 private data class FlagshipMeta(
     val insCode: String,
     val symbol: String,
@@ -601,9 +608,10 @@ class MarketRepository(
 
     suspend fun loadCandlesForStocks(
         stocks: List<StockSnapshot>,
-        useSandbox: Boolean
+        useSandbox: Boolean,
+        maxTargets: Int = 15
     ): Map<String, List<DailyCandle>> = withContext(Dispatchers.IO) {
-        val targets = stocks.take(15)
+        val targets = stocks.take(maxTargets)
         if (useSandbox) {
             return@withContext targets.associate { stock ->
                 stock.insCode to OfflineSandboxMarketProvider.buildHistoricalCandles(stock.insCode, stock.lastPrice)
@@ -651,6 +659,113 @@ class MarketRepository(
             }
         }
         result
+    }
+
+    suspend fun loadDeepDiscoveryData(
+        candidates: List<StockSnapshot>,
+        allStocks: List<StockSnapshot>,
+        useSandbox: Boolean,
+        maxCandleTargets: Int = 27,
+        maxFlowTargets: Int = 12,
+        hydrateMissingOrderBooks: Boolean = false
+    ): DeepDiscoveryData = withContext(Dispatchers.IO) {
+        if (useSandbox) {
+            val sandboxCandles = candidates.take(maxCandleTargets).associate { stock ->
+                stock.insCode to OfflineSandboxMarketProvider.buildHistoricalCandles(stock.insCode, stock.lastPrice)
+            }
+            return@withContext DeepDiscoveryData(
+                candlesByInsCode = sandboxCandles,
+                benchmarkCandles = buildSandboxBenchmarkCandles(),
+                multiDayFlowByInsCode = emptyMap()
+            )
+        }
+
+        val benchmarkRefs = flagshipRoster.take(3).mapNotNull { meta ->
+            allStocks.firstOrNull { it.insCode == meta.insCode }
+        }
+        val combinedTargets = (candidates + benchmarkRefs).distinctBy { it.insCode }
+        val candlesMap = loadCandlesForStocks(
+            stocks = combinedTargets,
+            useSandbox = false,
+            maxTargets = maxCandleTargets
+        )
+
+        val daoBenchmark = buildLiveBenchmarkCandles("")
+        val benchmarkCandles = if (daoBenchmark.size >= 20) {
+            daoBenchmark
+        } else {
+            val proxySeries = benchmarkRefs.mapNotNull { ref ->
+                candlesMap[ref.insCode]?.takeIf { it.size >= 20 }
+            }.ifEmpty {
+                candlesMap.values.filter { it.size >= 20 }.take(3)
+            }
+            averageCandlesByDate(proxySeries)
+        }
+
+        val minDateInt = MarketClock.currentTehranDateInt() - 10
+        val recentFlows = runCatching {
+            cacheDao?.getRecentFlowHistory(minDateInt)?.groupBy { it.insCode }.orEmpty()
+        }.getOrDefault(emptyMap())
+        val multiDayFlowMap = recentFlows.mapNotNull { (insCode, entries) ->
+            buildMultiDaySummaryFromHistory(entries)?.let { insCode to it }
+        }.toMap().toMutableMap()
+
+        val missingFlowTargets = candidates
+            .filter { it.insCode !in multiDayFlowMap }
+            .take(maxFlowTargets)
+        if (missingFlowTargets.isNotEmpty()) {
+            coroutineScope {
+                val flowSemaphore = Semaphore(5)
+                missingFlowTargets.map { target ->
+                    async {
+                        flowSemaphore.withPermit {
+                            val summary = runCatching {
+                                val json = api.getClientTypeHistory(target.insCode).string()
+                                TsetmcJsonParser.parseClientTypeHistory(json)
+                            }.getOrNull()
+                            if (summary != null) {
+                                target.insCode to summary
+                            } else null
+                        }
+                    }
+                }.awaitAll().filterNotNull().forEach { (code, summary) ->
+                    multiDayFlowMap[code] = summary
+                }
+            }
+        }
+
+        val orderBooksMap = ConcurrentHashMap<String, List<OrderBookLevel>>()
+        if (hydrateMissingOrderBooks) {
+            val missingBookTargets = candidates
+                .filter { it.orderBook.isEmpty() }
+                .take(48)
+            if (missingBookTargets.isNotEmpty()) {
+                withTimeoutOrNull(5_500L) {
+                    coroutineScope {
+                        val bookSemaphore = Semaphore(6)
+                        missingBookTargets.map { target ->
+                            async {
+                                bookSemaphore.withPermit {
+                                    val limits = runCatching {
+                                        TsetmcJsonParser.parseBestLimits(api.getBestLimits(target.insCode).string())
+                                    }.getOrDefault(emptyList())
+                                    if (limits.isNotEmpty()) {
+                                        orderBooksMap[target.insCode] = limits
+                                    }
+                                }
+                            }
+                        }.awaitAll()
+                    }
+                }
+            }
+        }
+
+        DeepDiscoveryData(
+            candlesByInsCode = candlesMap,
+            benchmarkCandles = benchmarkCandles,
+            multiDayFlowByInsCode = multiDayFlowMap,
+            orderBooksByInsCode = orderBooksMap
+        )
     }
 
     private fun buildMultiDaySummaryFromHistory(entries: List<CachedFlowHistoryEntity>): MultiDayFlowSummary? {
@@ -1583,8 +1698,8 @@ class MarketRepository(
         val reqHEven = if (canUseDelta) lastWatchHEven else 0
         val reqRefId = if (canUseDelta) lastWatchRefId else 0L
 
-        // Canonical valid TSETMC paperTypes: 1=Equity, 2=Rights, 3=Sukuk/Debt, 4=ETF, 6=Commodity/Energy, 8=Options
-        val validPaperTypes = listOf(1, 2, 3, 4, 6, 8)
+        // Canonical valid TSETMC paperTypes (1=Equity, 2=Rights, 3=Debt, 4=ETF, 5=Housing/Misc, 6=Commodity, 7=Energy/Future, 8=Options, 9=Payeh/OTC)
+        val validPaperTypes = listOf(1, 2, 3, 4, 5, 6, 7, 8, 9)
             .mapIndexed { idx, pType -> "paperTypes%5B$idx%5D=$pType" }
             .joinToString("&")
 
@@ -1593,21 +1708,44 @@ class MarketRepository(
             mergedMap.putAll(liveMarketCache)
         }
 
+        fun mergePreservingRichFields(base: RawMarketItem, preferred: RawMarketItem): RawMarketItem {
+            return preferred.copy(
+                symbol = preferred.symbol.ifBlank { base.symbol },
+                name = preferred.name.ifBlank { base.name },
+                isin = preferred.isin.ifBlank { base.isin },
+                sectorName = preferred.sectorName.ifBlank { base.sectorName },
+                baseVolume = if (preferred.baseVolume > 0L) preferred.baseVolume else base.baseVolume,
+                eps = preferred.eps ?: base.eps,
+                pe = preferred.pe ?: base.pe,
+                sectorPe = preferred.sectorPe ?: base.sectorPe,
+                totalShares = if (preferred.totalShares > 0L) preferred.totalShares else base.totalShares,
+                minAllowedPrice = if (preferred.minAllowedPrice > 0L) preferred.minAllowedPrice else base.minAllowedPrice,
+                maxAllowedPrice = if (preferred.maxAllowedPrice > 0L) preferred.maxAllowedPrice else base.maxAllowedPrice,
+                orderBook = if (preferred.orderBook.isNotEmpty()) preferred.orderBook else base.orderBook
+            )
+        }
+
         fun ingest(items: List<RawMarketItem>, overwrite: Boolean = false) {
             val incomingHasRealActivity = !isZeroResetMarketPayload(items)
             val incomingHasChanges = hasEffectivePriceChangesPayload(items)
             items.forEach { item ->
                 if (item.lastPrice > 0L || item.closingPrice > 0L || item.yesterdayPrice > 0L) {
                     val existing = mergedMap[item.insCode]
-                    val shouldReplace = when {
-                        existing == null -> true
-                        !isActiveRawItem(existing) && isActiveRawItem(item) -> true
-                        !hasEffectivePriceChange(existing) && hasEffectivePriceChange(item) -> true
-                        overwrite && (incomingHasRealActivity || incomingHasChanges || !isActiveRawItem(existing)) -> true
-                        else -> false
-                    }
-                    if (shouldReplace) {
+                    if (existing == null) {
                         mergedMap[item.insCode] = item
+                    } else {
+                        val shouldPreferIncoming = when {
+                            !isActiveRawItem(existing) && isActiveRawItem(item) -> true
+                            !hasEffectivePriceChange(existing) && hasEffectivePriceChange(item) -> true
+                            overwrite && (incomingHasRealActivity || incomingHasChanges || !isActiveRawItem(existing)) -> true
+                            existing.orderBook.isEmpty() && item.orderBook.isNotEmpty() -> true
+                            else -> false
+                        }
+                        mergedMap[item.insCode] = if (shouldPreferIncoming) {
+                            mergePreservingRichFields(base = existing, preferred = item)
+                        } else {
+                            mergePreservingRichFields(base = item, preferred = existing)
+                        }
                     }
                 }
             }
@@ -1615,6 +1753,22 @@ class MarketRepository(
 
         fun needsMoreData(): Boolean =
             mergedMap.size < 400 || isZeroResetMarketPayload(mergedMap.values.toList())
+
+        fun orderBookCoverageRatio(): Double {
+            if (mergedMap.isEmpty()) return 0.0
+            val withBook = mergedMap.values.count { it.orderBook.isNotEmpty() }
+            return withBook.toDouble() / mergedMap.size.toDouble()
+        }
+
+        fun missingBoardsList(): List<Int> {
+            val counts = mergedMap.values.groupingBy { it.board }.eachCount()
+            val missing = mutableListOf<Int>()
+            if ((counts[MarketBoard.BOURSE] ?: 0) < 60) missing.add(1)
+            if ((counts[MarketBoard.FARABOURSE] ?: 0) < 35) missing.add(2)
+            if ((counts[MarketBoard.PAYEH] ?: 0) < 15) missing.add(4)
+            if ((counts[MarketBoard.COMMODITY_ENERGY] ?: 0) < 3) missing.add(3)
+            return missing
+        }
 
         var lastDiagnosticError: String? = null
         var deltaApplied = false
@@ -1653,52 +1807,68 @@ class MarketRepository(
             tsetmcCdnSemaphore.withPermit { runCatching { api.getSelectedIndexes().string() } }
         }
 
-        // Stage 1: Primary full GetMarketWatch (or incremental delta) capped to 7.5s so fallback fires quickly
-        withTimeoutOrNull(7_500L) {
+        // Stage 1: Primary full GetMarketWatch (or incremental delta) across all paperTypes with bestLimits
+        withTimeoutOrNull(10_500L) {
             fetchWatchUrlSafely(
-                url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&$validPaperTypes&showTraded=false&withBestLimits=true&hEven=$reqHEven&RefID=$reqRefId",
+                url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&showTraded=false&withBestLimits=true&hEven=$reqHEven&RefID=$reqRefId",
                 defaultFlow = 0,
                 overwriteOnDelta = canUseDelta
             )
         }
 
-        // Stage 2+3 in Parallel: Lightweight GetMarketWatch (without heavy bestLimits) + old.tsetmc.com mirror
-        if (needsMoreData()) {
-            withTimeoutOrNull(7_500L) {
-                val stage2a = async {
-                    fetchWatchUrlSafely(
-                        url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&$validPaperTypes&showTraded=false&withBestLimits=false&hEven=0&RefID=0",
-                        defaultFlow = 0
-                    )
-                }
-                val stage2b = async {
-                    fetchWatchUrlSafely(
-                        url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&showTraded=false&withBestLimits=false&hEven=0&RefID=0",
-                        defaultFlow = 0
-                    )
-                }
-                val stage3 = async {
-                    if (currentCustomCfg.mode == CustomApiMode.OFFICIAL_TSETMC) {
-                        runCatching {
-                            val mirrorText = api.getMarketWatchUrl("https://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0").string()
-                            val mirrorItems = TsetmcJsonParser.parseMarketWatchInitText(mirrorText)
-                            if (mirrorItems.isNotEmpty()) ingest(mirrorItems)
-                        }.onFailure { err ->
-                            if (lastDiagnosticError == null) lastDiagnosticError = TsetmcApiService.describeThrowable(err)
+        // Stage 2+3 in Parallel: Lightweight GetMarketWatch (if needed) + old.tsetmc.com mirror (always if orderBook coverage < 35% or missing boards)
+        if (needsMoreData() || orderBookCoverageRatio() < 0.35 || missingBoardsList().isNotEmpty()) {
+            withTimeoutOrNull(8_000L) {
+                val jobs = mutableListOf<kotlinx.coroutines.Deferred<Any?>>()
+                if (needsMoreData()) {
+                    jobs.add(
+                        async {
+                            fetchWatchUrlSafely(
+                                url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&$validPaperTypes&showTraded=false&withBestLimits=false&hEven=0&RefID=0",
+                                defaultFlow = 0
+                            )
                         }
-                    }
+                    )
+                    jobs.add(
+                        async {
+                            fetchWatchUrlSafely(
+                                url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&showTraded=false&withBestLimits=false&hEven=0&RefID=0",
+                                defaultFlow = 0
+                            )
+                        }
+                    )
                 }
-                listOf(stage2a, stage2b, stage3).awaitAll()
+                if (currentCustomCfg.mode == CustomApiMode.OFFICIAL_TSETMC &&
+                    (needsMoreData() || orderBookCoverageRatio() < 0.35 || missingBoardsList().isNotEmpty())
+                ) {
+                    jobs.add(
+                        async {
+                            runCatching {
+                                val mirrorText = api.getMarketWatchUrl("https://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0").string()
+                                val mirrorItems = TsetmcJsonParser.parseMarketWatchInitText(mirrorText)
+                                if (mirrorItems.isNotEmpty()) ingest(mirrorItems)
+                            }.onFailure { err ->
+                                if (lastDiagnosticError == null) lastDiagnosticError = TsetmcApiService.describeThrowable(err)
+                            }
+                        }
+                    )
+                }
+                jobs.awaitAll()
             }
         }
 
-        // Stage 4: Board-by-board throttled GetMarketWatch for secondary halls if still below full roster or zeroed
-        if (needsMoreData()) {
-            withTimeoutOrNull(7_000L) {
-                listOf(1, 2, 4, 3).map { boardFlow ->
+        // Stage 4: Board-by-board GetMarketWatch WITH bestLimits for any missing or sparse boards (Bourse=1, Farabourse=2, Payeh=4, Commodity=3)
+        val missingBoards = if (needsMoreData() || orderBookCoverageRatio() < 0.35) {
+            listOf(1, 2, 4, 3)
+        } else {
+            missingBoardsList()
+        }
+        if (missingBoards.isNotEmpty()) {
+            withTimeoutOrNull(8_000L) {
+                missingBoards.map { boardFlow ->
                     async {
                         fetchWatchUrlSafely(
-                            url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=$boardFlow&industrialGroup=&$validPaperTypes&showTraded=false&withBestLimits=false&hEven=0&RefID=0",
+                            url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=$boardFlow&industrialGroup=&showTraded=false&withBestLimits=true&hEven=0&RefID=0",
                             defaultFlow = boardFlow
                         )
                     }
@@ -1709,7 +1879,7 @@ class MarketRepository(
         // Stage 5: GetMarketMap fallback throttled across main halls with reliable TSETMC size=1500
         if (needsMoreData()) {
             withTimeoutOrNull(7_000L) {
-                listOf(0, 1, 2).map { marketId ->
+                listOf(0, 1, 2, 4).map { marketId ->
                     async {
                         tsetmcCdnSemaphore.withPermit {
                             marketId to runCatching {
@@ -1749,6 +1919,49 @@ class MarketRepository(
                     if (!json.isNullOrBlank()) {
                         runCatching { TsetmcJsonParser.parseTradeTop(json, defaultBoardFlow = flow) }.getOrNull()?.let { ingest(it) }
                     }
+                }
+            }
+        }
+
+        // Stage 6b: If orderBook coverage is still low (< 35%, e.g. bulk withBestLimits timed out and fell back to lightweight endpoints),
+        // hydrate GetBestLimits for high/near-ceiling candidates across ALL boards so buy-queue detection still works market-wide!
+        if (mergedMap.isNotEmpty() && orderBookCoverageRatio() < 0.35) {
+            val missingBookCandidates = mergedMap.values
+                .asSequence()
+                .filter {
+                    it.orderBook.isEmpty() &&
+                        it.board != MarketBoard.OPTIONS &&
+                        it.board != MarketBoard.OTHER &&
+                        (
+                            (it.maxAllowedPrice > 0L && it.lastPrice >= (it.maxAllowedPrice * 0.975).toLong()) ||
+                                (it.yesterdayPrice > 0L && ((it.lastPrice - it.yesterdayPrice).toDouble() / it.yesterdayPrice) * 100.0 >= 2.2) ||
+                                (it.lastPrice > 0L && it.lastPrice == it.maxPrice && it.lastPrice > it.yesterdayPrice)
+                            )
+                }
+                .groupBy { it.board }
+                .values
+                .flatMap { list ->
+                    list.sortedByDescending {
+                        if (it.yesterdayPrice > 0L) (it.lastPrice - it.yesterdayPrice).toDouble() / it.yesterdayPrice else 0.0
+                    }.take(16)
+                }
+                .take(56)
+
+            if (missingBookCandidates.isNotEmpty()) {
+                withTimeoutOrNull(5_000L) {
+                    val bookSem = Semaphore(6)
+                    missingBookCandidates.map { candidate ->
+                        async {
+                            bookSem.withPermit {
+                                val limits = runCatching {
+                                    TsetmcJsonParser.parseBestLimits(api.getBestLimits(candidate.insCode).string())
+                                }.getOrDefault(emptyList())
+                                if (limits.isNotEmpty()) {
+                                    mergedMap[candidate.insCode] = candidate.copy(orderBook = limits)
+                                }
+                            }
+                        }
+                    }.awaitAll()
                 }
             }
         }

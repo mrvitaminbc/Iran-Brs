@@ -17,12 +17,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -57,6 +60,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,10 +72,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -211,12 +217,19 @@ fun NewsAndInsiderScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 10.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    fin.blueSurface.copy(alpha = 0.85f),
+                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                )
+                            )
+                        )
                         .border(
                             width = 1.dp,
                             color = fin.border,
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(16.dp)
                         )
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -229,16 +242,20 @@ fun NewsAndInsiderScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(fin.brandHeader),
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(fin.brandHeader, fin.brandHeaderEnd)
+                                    )
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Radar,
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                         Column {
@@ -257,7 +274,8 @@ fun NewsAndInsiderScreen(
                     IconButton(
                         onClick = onRefreshNews,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
                             .background(fin.brandHeader)
                             .testTag("refresh_news_button")
                     ) {
@@ -282,11 +300,12 @@ fun NewsAndInsiderScreen(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                     contentColor = MaterialTheme.colorScheme.primary,
                     edgePadding = 8.dp,
+                    divider = {},
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .border(1.dp, fin.border, RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(1.dp, fin.border, RoundedCornerShape(16.dp))
                 ) {
                     Tab(
                         selected = activeSubTab == 0,
@@ -388,11 +407,11 @@ fun NewsAndInsiderScreen(
                                     0 -> {
                                         item(contentType = "anomaly_intro") {
                                             Surface(
-                                                shape = RoundedCornerShape(10.dp),
+                                                shape = RoundedCornerShape(14.dp),
                                                 color = fin.blueSurface,
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .border(1.dp, fin.blueBorder, RoundedCornerShape(10.dp))
+                                                    .border(1.dp, fin.blueBorder, RoundedCornerShape(14.dp))
                                             ) {
                                                 Text(
                                                     text = "این بخش نمادهایی را رصد می‌کند که در تابلو معاملات رفتار غیرعادی (کدبه‌کد حقوقی به حقیقی، سرانه خرید میلیاردی، صف‌شکنی یا جهش حجم پنهان در قیمت آرام) دارند و آن‌ها را با اطلاعیه‌های کدال و اخبار تطبیق می‌دهد.",
@@ -410,13 +429,15 @@ fun NewsAndInsiderScreen(
                                                     FilterChip(
                                                         selected = selected,
                                                         onClick = { anomalyFilter = filter },
-                                                        shape = RoundedCornerShape(8.dp),
+                                                        shape = RoundedCornerShape(50),
                                                         label = { Text(filter.titleFa, style = MaterialTheme.typography.labelMedium) },
                                                         colors = FilterChipDefaults.filterChipColors(
                                                             selectedContainerColor = fin.brandHeader,
                                                             selectedLabelColor = Color.White
                                                         ),
-                                                        modifier = Modifier.testTag("anomaly_filter_${filter.name.lowercase()}")
+                                                        modifier = Modifier
+                                                            .heightIn(min = 48.dp)
+                                                            .testTag("anomaly_filter_${filter.name.lowercase()}")
                                                     )
                                                 }
                                             }
@@ -452,13 +473,15 @@ fun NewsAndInsiderScreen(
                                                     FilterChip(
                                                         selected = selected,
                                                         onClick = { newsFilter = filter },
-                                                        shape = RoundedCornerShape(8.dp),
+                                                        shape = RoundedCornerShape(50),
                                                         label = { Text(filter.titleFa, style = MaterialTheme.typography.labelMedium) },
                                                         colors = FilterChipDefaults.filterChipColors(
                                                             selectedContainerColor = fin.brandHeader,
                                                             selectedLabelColor = Color.White
                                                         ),
-                                                        modifier = Modifier.testTag("news_filter_${filter.name.lowercase()}")
+                                                        modifier = Modifier
+                                                            .heightIn(min = 48.dp)
+                                                            .testTag("news_filter_${filter.name.lowercase()}")
                                                     )
                                                 }
                                             }
@@ -516,7 +539,7 @@ fun NewsAndInsiderScreen(
                                                     FilterChip(
                                                         selected = filter == ipoFilter,
                                                         onClick = { ipoFilter = filter },
-                                                        shape = RoundedCornerShape(8.dp),
+                                                        shape = RoundedCornerShape(50),
                                                         label = {
                                                             Text(
                                                                 "${filter.titleFa} ($count)",
@@ -528,7 +551,9 @@ fun NewsAndInsiderScreen(
                                                             selectedContainerColor = selAccent,
                                                             selectedLabelColor = Color.White
                                                         ),
-                                                        modifier = Modifier.testTag("ipo_filter_${filter.name.lowercase()}")
+                                                        modifier = Modifier
+                                                            .heightIn(min = 48.dp)
+                                                            .testTag("ipo_filter_${filter.name.lowercase()}")
                                                     )
                                                 }
                                             }
@@ -580,29 +605,24 @@ private fun PreNewsAnomalyCard(
             .fillMaxWidth()
             .testTag("anomaly_card_${anomaly.symbol}")
             .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(18.dp))
             .border(
                 width = 1.dp,
                 color = fin.border,
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(18.dp)
             )
             .pressBounceClickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp, pressedElevation = 2.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(3.dp)
-                .background(accent)
-        )
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -613,12 +633,20 @@ private fun PreNewsAnomalyCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = if (anomaly.isBullish) Icons.Filled.Bolt else Icons.Outlined.WarningAmber,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(accent.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (anomaly.isBullish) Icons.Filled.Bolt else Icons.Outlined.WarningAmber,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                     Column {
                         Text(
                             text = "${anomaly.symbol} • ${anomaly.sectorName}",
@@ -637,9 +665,9 @@ private fun PreNewsAnomalyCard(
 
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(50))
                         .background(accent)
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = TseFormatter.toPersianDigits("${anomaly.anomalyScore}٪"),
@@ -653,9 +681,9 @@ private fun PreNewsAnomalyCard(
 
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(accent.copy(alpha = 0.10f))
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(accent.copy(alpha = 0.12f))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
                     text = anomaly.kind.titleFa,
@@ -668,26 +696,26 @@ private fun PreNewsAnomalyCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .border(1.dp, fin.border, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                AnomalyStat("قدرت خریدار", TseFormatter.decimal(anomaly.buyerPower), accent)
-                AnomalyStat("حجم/م۳۰", "${TseFormatter.decimal(anomaly.volumeRatio, 1)}x", fin.blueAccent)
-                AnomalyStat("سرانه خرید", "${TseFormatter.decimal(anomaly.buyerPerCapitaMT, 0)} م.ت", MaterialTheme.colorScheme.onSurface)
-                AnomalyStat("تغییر قیمت", TseFormatter.percent(anomaly.lastChangePct), if (anomaly.lastChangePct >= 0) fin.bullish else fin.bearish)
+                AnomalyStat("قدرت خریدار", TseFormatter.decimal(anomaly.buyerPower), accent, Modifier.weight(1f))
+                AnomalyStat("حجم/م۳۰", "${TseFormatter.decimal(anomaly.volumeRatio, 1)}x", fin.blueAccent, Modifier.weight(1f))
+                AnomalyStat("سرانه خرید", "${TseFormatter.decimal(anomaly.buyerPerCapitaMT, 0)} م.ت", MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                AnomalyStat("تغییر قیمت", TseFormatter.percent(anomaly.lastChangePct), if (anomaly.lastChangePct >= 0) fin.bullish else fin.bearish, Modifier.weight(1f))
             }
 
             val newsBannerColor = if (anomaly.correlatedNewsTitle == null) fin.warning else fin.blueAccent
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .border(1.dp, newsBannerColor.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .border(1.dp, newsBannerColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -706,14 +734,15 @@ private fun PreNewsAnomalyCard(
                 Text(
                     text = "• $trigger",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    lineHeight = 19.sp
                 )
             }
-        }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MarketNewsCard(
     item: MarketNewsItem,
@@ -737,55 +766,52 @@ private fun MarketNewsCard(
             .border(
                 width = 1.dp,
                 color = fin.border,
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(18.dp)
             ),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(3.dp)
-                .background(impactColor)
-        )
-        Column(
-            modifier = Modifier.padding(14.dp),
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(fin.blueSurface)
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = item.source.titleFa,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = fin.blueAccent
+                            color = fin.blueAccent,
+                            lineHeight = 16.sp
                         )
                     }
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(impactColor.copy(alpha = 0.14f))
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = item.impact.titleFa,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = impactColor
+                            color = impactColor,
+                            lineHeight = 16.sp
                         )
                     }
                 }
@@ -793,6 +819,7 @@ private fun MarketNewsCard(
                     text = TseFormatter.toPersianDigits(item.publishDateTime),
                     fontFamily = VazirmatnFamily,
                     fontSize = 10.sp,
+                    lineHeight = 16.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -814,17 +841,17 @@ private fun MarketNewsCard(
                 )
             }
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (linkedStock != null) {
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(50),
                         color = impactColor.copy(alpha = 0.12f),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(50))
                             .clickable { onOpenSymbol(linkedStock) }
                     ) {
                         Text(
@@ -832,7 +859,7 @@ private fun MarketNewsCard(
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = impactColor,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                         )
                     }
                 } else if (!item.matchedSymbol.isNullOrBlank()) {
@@ -848,9 +875,9 @@ private fun MarketNewsCard(
                 if (!item.url.isNullOrBlank()) {
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(50))
                             .clickable { runCatching { uriHandler.openUri(item.url) } }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -869,25 +896,37 @@ private fun MarketNewsCard(
                 }
             }
         }
-        }
     }
 }
 
 @Composable
-private fun AnomalyStat(label: String, value: String, color: androidx.compose.ui.graphics.Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun AnomalyStat(
+    label: String,
+    value: String,
+    color: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
             fontSize = 10.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            lineHeight = 16.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
         Text(
             text = TseFormatter.toPersianDigits(value),
             fontFamily = VazirmatnFamily,
             fontSize = 11.sp,
+            lineHeight = 18.sp,
             fontWeight = FontWeight.Bold,
-            color = color
+            color = color,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -903,24 +942,19 @@ private fun IpoRadarSummaryBanner(
     val recentCount = offerings.count { it.status == IpoStatus.RECENT }
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(20.dp))
             .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
             .testTag("ipo_summary_banner")
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(3.dp)
-                .background(fin.brandHeader)
-        )
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -945,9 +979,9 @@ private fun IpoRadarSummaryBanner(
                 ) { totalTxt ->
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(fin.brandHeader)
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = totalTxt,
@@ -993,7 +1027,6 @@ private fun IpoRadarSummaryBanner(
                 )
             }
         }
-        }
     }
 }
 
@@ -1007,10 +1040,10 @@ private fun IpoCountChip(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(bg)
-            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         AnimatedContent(
@@ -1029,13 +1062,16 @@ private fun IpoCountChip(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             fontSize = 10.sp,
+            lineHeight = 16.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IpoOfferingCard(
     item: IpoOfferingItem,
@@ -1068,22 +1104,17 @@ private fun IpoOfferingCard(
                     stiffness = Spring.StiffnessMediumLow
                 )
             )
-            .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(18.dp))
             .pressBounceClickable { expanded = !expanded },
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp, pressedElevation = 2.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(3.dp)
-                .background(statusAccent)
-        )
-        Column(
-            modifier = Modifier.padding(14.dp),
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -1099,7 +1130,7 @@ private fun IpoOfferingCard(
                     Box(
                         modifier = Modifier
                             .size(36.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .background(statusAccent.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1131,9 +1162,9 @@ private fun IpoOfferingCard(
 
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(50))
                         .background(statusAccent)
-                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
@@ -1157,9 +1188,9 @@ private fun IpoOfferingCard(
                 item(key = "date") {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(fin.blueSurface)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = "تاریخ عرضه: ${item.offeringDateLabel}",
@@ -1172,9 +1203,9 @@ private fun IpoOfferingCard(
                 item(key = "board") {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(fin.indigoSurface)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = item.marketBoardFa,
@@ -1189,9 +1220,9 @@ private fun IpoOfferingCard(
                 item(key = "method") {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(MaterialTheme.colorScheme.surfaceContainer)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = item.methodLabel,
@@ -1207,26 +1238,29 @@ private fun IpoOfferingCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .border(1.dp, fin.border, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 AnomalyStat(
                     label = "بازه قیمت",
                     value = item.priceRangeLabel,
-                    color = statusAccent
+                    color = statusAccent,
+                    modifier = Modifier.weight(1f)
                 )
                 AnomalyStat(
                     label = "سقف هر کد",
                     value = item.maxSharesPerPerson,
-                    color = fin.blueAccent
+                    color = fin.blueAccent,
+                    modifier = Modifier.weight(1f)
                 )
                 AnomalyStat(
                     label = "نقدینگی موردنیاز",
                     value = item.estimatedCashLabel ?: "--",
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
                 )
             }
 
@@ -1247,17 +1281,17 @@ private fun IpoOfferingCard(
                 )
             }
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(fin.blueSurface)
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = item.sourceLabel,
@@ -1268,14 +1302,14 @@ private fun IpoOfferingCard(
                     }
                     if (linkedStock != null) {
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(50),
                             color = statusAccent.copy(alpha = 0.12f),
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(50))
                                 .clickable { onOpenSymbol(linkedStock) }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -1300,9 +1334,9 @@ private fun IpoOfferingCard(
                 if (!item.url.isNullOrBlank()) {
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(50))
                             .clickable { runCatching { uriHandler.openUri(item.url) } }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -1320,7 +1354,6 @@ private fun IpoOfferingCard(
                     }
                 }
             }
-        }
         }
     }
 }

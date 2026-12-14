@@ -7,10 +7,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -52,6 +55,8 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.AlertRuleEntity
@@ -71,27 +76,33 @@ fun BacktestPerformanceCard(backtest: BacktestSummary, modifier: Modifier = Modi
     val accent = if (backtest.winRatePct >= 55.0) fin.bullish else if (backtest.winRatePct >= 40.0) fin.indigoAccent else fin.bearish
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(20.dp))
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(3.dp)
-                .background(accent)
-        )
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Outlined.History, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(accent.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Outlined.History, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                    }
                     Text(
                         text = "اعتبارسنجی تاریخی (${backtest.evaluatedDays} روز)",
                         style = MaterialTheme.typography.titleMedium,
@@ -100,29 +111,39 @@ fun BacktestPerformanceCard(backtest: BacktestSummary, modifier: Modifier = Modi
                 }
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(50))
                         .background(accent)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = if (backtest.totalTrades > 0) "نرخ برد ${TseFormatter.decimal(backtest.winRatePct, 0)}٪" else "بدون سیگنال تاریخی",
+                        text = if (backtest.totalTrades > 0) "نرخ برد ${TseFormatter.decimal(backtest.winRatePct, 0)}٪" else "بدون الگوی تاریخی",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = Color.White,
+                        lineHeight = 18.sp
                     )
                 }
             }
 
             if (backtest.totalTrades > 0) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    MiniStat("تعداد معاملات", "${backtest.totalTrades}", MaterialTheme.colorScheme.onSurface)
-                    MiniStat("معاملات موفق", "${backtest.winningTrades}", fin.bullish)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    MiniStat("تعداد معاملات", "${backtest.totalTrades}", MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                    MiniStat("معاملات موفق", "${backtest.winningTrades}", fin.bullish, Modifier.weight(1f))
                     MiniStat(
                         "میانگین بازده",
                         TseFormatter.percent(backtest.avgReturnPct),
-                        if (backtest.avgReturnPct >= 0) fin.bullish else fin.bearish
+                        if (backtest.avgReturnPct >= 0) fin.bullish else fin.bearish,
+                        Modifier.weight(1f)
                     )
-                    MiniStat("حداکثر افت", "-${TseFormatter.decimal(backtest.maxDrawdownPct, 1)}٪", fin.warning)
+                    MiniStat("حداکثر افت", "-${TseFormatter.decimal(backtest.maxDrawdownPct, 1)}٪", fin.warning, Modifier.weight(1f))
                 }
             } else {
                 Text(
@@ -131,7 +152,6 @@ fun BacktestPerformanceCard(backtest: BacktestSummary, modifier: Modifier = Modi
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-        }
         }
     }
 }
@@ -144,22 +164,28 @@ fun MultiDaySmartMoneyCard(summary: MultiDayFlowSummary, modifier: Modifier = Mo
     val accent = if (net5MT >= 0) fin.bullish else fin.bearish
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(20.dp))
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(3.dp)
-                .background(accent)
-        )
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Outlined.Timeline, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(accent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Outlined.Timeline, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                }
                 Text(
                     text = "روند چندروزه پول هوشمند (${summary.daysCount} روز اخیر)",
                     style = MaterialTheme.typography.titleMedium,
@@ -172,55 +198,73 @@ fun MultiDaySmartMoneyCard(summary: MultiDayFlowSummary, modifier: Modifier = Mo
                 color = accent,
                 fontWeight = FontWeight.SemiBold
             )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 MiniStat(
                     "خالص ۳ روزه",
                     SignalAndRadarEngine.formatTomansShort(net3MT),
-                    if (net3MT >= 0) fin.bullish else fin.bearish
+                    if (net3MT >= 0) fin.bullish else fin.bearish,
+                    Modifier.weight(1f)
                 )
                 MiniStat(
                     "خالص ۵ روزه",
                     SignalAndRadarEngine.formatTomansShort(net5MT),
-                    if (net5MT >= 0) fin.bullish else fin.bearish
+                    if (net5MT >= 0) fin.bullish else fin.bearish,
+                    Modifier.weight(1f)
                 )
                 MiniStat(
                     "قدرت ۳ روزه",
                     TseFormatter.decimal(summary.avgBuyerPower3D),
-                    if (summary.avgBuyerPower3D >= 1.3) fin.bullish else MaterialTheme.colorScheme.onSurface
+                    if (summary.avgBuyerPower3D >= 1.3) fin.bullish else MaterialTheme.colorScheme.onSurface,
+                    Modifier.weight(1f)
                 )
                 MiniStat(
                     "ورود متوالی",
                     "${summary.consecutiveInflowDays} روز",
-                    fin.blueAccent
+                    fin.blueAccent,
+                    Modifier.weight(1f)
                 )
             }
-        }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CodalNoticesCard(notices: List<CodalNotice>, modifier: Modifier = Modifier) {
     val fin = LocalFinancialColors.current
     val uriHandler = LocalUriHandler.current
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(20.dp))
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(3.dp)
-                .background(fin.yellowAccent)
-        )
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Outlined.Description, contentDescription = null, tint = fin.yellowAccent, modifier = Modifier.size(18.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(fin.yellowAccent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Outlined.Description, contentDescription = null, tint = fin.yellowAccent, modifier = Modifier.size(18.dp))
+                }
                 Text(
                     text = "اطلاعیه‌های کدال و ناظر بازار (${notices.size})",
                     style = MaterialTheme.typography.titleMedium,
@@ -239,9 +283,9 @@ fun CodalNoticesCard(notices: List<CodalNotice>, modifier: Modifier = Modifier) 
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainer)
-                            .border(1.dp, fin.border, RoundedCornerShape(8.dp))
+                            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
                             .then(
                                 if (!notice.url.isNullOrBlank()) {
                                     Modifier.clickable { runCatching { uriHandler.openUri(notice.url) } }
@@ -250,10 +294,10 @@ fun CodalNoticesCard(notices: List<CodalNotice>, modifier: Modifier = Modifier) 
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -268,9 +312,9 @@ fun CodalNoticesCard(notices: List<CodalNotice>, modifier: Modifier = Modifier) 
                                 if (notice.isAssemblyOrCapitalEvent) {
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
+                                            .clip(RoundedCornerShape(50))
                                             .background(fin.roseSurface)
-                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                            .padding(horizontal = 7.dp, vertical = 2.dp)
                                     ) {
                                         Text(
                                             text = "مجمع / سرمایه",
@@ -313,7 +357,6 @@ fun CodalNoticesCard(notices: List<CodalNotice>, modifier: Modifier = Modifier) 
                 }
             }
         }
-        }
     }
 }
 
@@ -344,20 +387,17 @@ fun CorporateActionReopenCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, fin.border, RoundedCornerShape(12.dp))
+            .border(1.dp, fin.border, RoundedCornerShape(20.dp))
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(3.dp)
-                .background(fin.indigoAccent)
-        )
-        Column(modifier = Modifier.padding(14.dp)) {
+                .padding(16.dp)
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -371,7 +411,15 @@ fun CorporateActionReopenCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Outlined.Calculate, contentDescription = null, tint = fin.indigoAccent, modifier = Modifier.size(19.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(fin.indigoAccent.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Outlined.Calculate, contentDescription = null, tint = fin.indigoAccent, modifier = Modifier.size(18.dp))
+                    }
                     Column {
                         Text(
                             text = "ماشین‌حساب قیمت تئوریک بازگشایی مجمع",
@@ -403,7 +451,7 @@ fun CorporateActionReopenCard(
                             onValueChange = { preCloseText = it.filter { ch -> ch.isDigit() } },
                             label = { Text("قیمت قبل مجمع (ریال)") },
                             singleLine = true,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(14.dp),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f)
                         )
@@ -412,7 +460,7 @@ fun CorporateActionReopenCard(
                             onValueChange = { dpsText = it.filter { ch -> ch.isDigit() } },
                             label = { Text("سود نقدی DPS (ریال)") },
                             singleLine = true,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(14.dp),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f)
                         )
@@ -423,7 +471,7 @@ fun CorporateActionReopenCard(
                             onValueChange = { bonusIncText = it },
                             label = { Text("افزایش از انباشته/تجدید (٪)") },
                             singleLine = true,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(14.dp),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f)
                         )
@@ -432,7 +480,7 @@ fun CorporateActionReopenCard(
                             onValueChange = { cashIncText = it },
                             label = { Text("آورده نقدی/مطالبات (٪)") },
                             singleLine = true,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(14.dp),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f)
                         )
@@ -441,33 +489,35 @@ fun CorporateActionReopenCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(fin.blueSurface)
-                            .border(1.dp, fin.blueBorder, RoundedCornerShape(8.dp))
+                            .border(1.dp, fin.blueBorder, RoundedCornerShape(14.dp))
                             .padding(10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         MiniStat(
                             "قیمت تئوریک سهم",
                             "${TseFormatter.price(result.theoreticalPrice)} ریال",
-                            fin.blueAccent
+                            fin.blueAccent,
+                            Modifier.weight(1f)
                         )
                         if (result.cashIncreasePct > 0.0) {
                             MiniStat(
                                 "قیمت حق‌تقدم",
                                 "${TseFormatter.price(result.rightShareTheoreticalPrice)} ریال",
-                                fin.bullish
+                                fin.bullish,
+                                Modifier.weight(1f)
                             )
                         }
                         MiniStat(
                             "درصد تعدیل",
                             TseFormatter.percent(result.priceAdjustmentPct),
-                            if (result.priceAdjustmentPct >= 0.0) fin.bullish else fin.warning
+                            if (result.priceAdjustmentPct >= 0.0) fin.bullish else fin.warning,
+                            Modifier.weight(1f)
                         )
                     }
                 }
             }
-        }
         }
     }
 }
@@ -518,10 +568,16 @@ fun AlertRuleEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(22.dp),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Outlined.NotificationsActive, contentDescription = null, tint = fin.yellowAccent)
-                Text("تنظیم هشدار هوشمند ($chosenSymbol)", fontWeight = FontWeight.Bold)
+                Text(
+                    text = "تنظیم هشدار هوشمند ($chosenSymbol)",
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 24.sp,
+                    modifier = Modifier.weight(1f)
+                )
             }
         },
         text = {
@@ -535,7 +591,10 @@ fun AlertRuleEditorDialog(
                     Box {
                         OutlinedButton(
                             onClick = { stockMenuExpanded = true },
-                            modifier = Modifier.fillMaxWidth()
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                         ) {
                             Text("نماد انتخابی: $chosenSymbol")
                         }
@@ -567,6 +626,7 @@ fun AlertRuleEditorDialog(
                         onValueChange = { aboveText = it.filter { ch -> ch.isDigit() } },
                         label = { Text("عبور از سقف (ریال)") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
                     )
@@ -575,6 +635,7 @@ fun AlertRuleEditorDialog(
                         onValueChange = { belowText = it.filter { ch -> ch.isDigit() } },
                         label = { Text("افت به کف (ریال)") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
                     )
@@ -586,14 +647,16 @@ fun AlertRuleEditorDialog(
                         onValueChange = { volRatioText = it },
                         label = { Text("جهش حجم (برابر میانگین)") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = signalText,
                         onValueChange = { signalText = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("حداقل امتیاز سیگنال") },
+                        label = { Text("حداقل امتیاز ارزندگی") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
                     )
@@ -604,6 +667,7 @@ fun AlertRuleEditorDialog(
                     onValueChange = { pumpText = it.filter { ch -> ch.isDigit() } },
                     label = { Text("حداقل احتمال پامپ (٪)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -647,14 +711,19 @@ fun AlertRuleEditorDialog(
                         notifyQueue
                     )
                 },
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.testTag("save_alert_rule_dialog_button")
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("save_alert_rule_dialog_button")
             ) {
                 Text("ذخیره هشدار")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(14.dp)
+            ) {
                 Text("انصراف")
             }
         }
@@ -662,9 +731,33 @@ fun AlertRuleEditorDialog(
 }
 
 @Composable
-private fun MiniStat(label: String, value: String, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, style = MaterialTheme.typography.bodySmall, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(TseFormatter.toPersianDigits(value), fontFamily = VazirmatnFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = color)
+private fun MiniStat(
+    label: String,
+    value: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            fontSize = 10.sp,
+            lineHeight = 16.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = TseFormatter.toPersianDigits(value),
+            fontFamily = VazirmatnFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
+            color = color,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

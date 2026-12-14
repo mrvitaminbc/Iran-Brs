@@ -10,11 +10,14 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,6 +51,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -166,19 +170,26 @@ fun ConfluenceGauge(
                 text = TseFormatter.toPersianDigits(score.toString()),
                 fontFamily = VazirmatnFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
-                color = accentColor
+                fontSize = 17.sp,
+                lineHeight = 24.sp,
+                color = accentColor,
+                maxLines = 1,
+                softWrap = false
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodySmall,
                 fontSize = 9.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                lineHeight = 14.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InteractiveCandlestickChart(
     candles: List<DailyCandle>,
@@ -244,10 +255,10 @@ fun InteractiveCandlestickChart(
     ) {
         val active = displayCandles.getOrNull(effectiveSelectedIdx)
         if (active != null) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     text = TseFormatter.toPersianDigits(active.dateLabel),
@@ -255,17 +266,22 @@ fun InteractiveCandlestickChart(
                     fontWeight = FontWeight.Bold,
                     color = fin.blueAccent
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Text(
                         text = "باز:${TseFormatter.price(active.open)}  بیش:${TseFormatter.price(active.high)}",
                         fontFamily = VazirmatnFamily,
                         fontSize = 10.sp,
+                        lineHeight = 16.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         text = "کم:${TseFormatter.price(active.low)}  پایان:${TseFormatter.price(active.close)}",
                         fontFamily = VazirmatnFamily,
                         fontSize = 10.sp,
+                        lineHeight = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (active.close >= active.open) fin.bullish else fin.bearish
                     )
@@ -275,10 +291,10 @@ fun InteractiveCandlestickChart(
         }
 
         if (onZoomChange != null || onPanChange != null) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (onZoomChange != null) {
                     val presets = listOf(30, 60, 90, 120).filter { it <= allCandles.size.coerceAtLeast(30) }
@@ -961,11 +977,11 @@ fun OrderBookDepthView(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            Text("تعداد / حجم خرید", style = MaterialTheme.typography.bodySmall, color = fin.bullish, modifier = Modifier.weight(1f))
-            Text("قیمت تقاضا", style = MaterialTheme.typography.bodySmall, color = fin.bullish, textAlign = TextAlign.Center, modifier = Modifier.weight(0.8f))
-            Text("قیمت عرضه", style = MaterialTheme.typography.bodySmall, color = fin.bearish, textAlign = TextAlign.Center, modifier = Modifier.weight(0.8f))
-            Text("حجم / تعداد فروش", style = MaterialTheme.typography.bodySmall, color = fin.bearish, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("تعداد / حجم", style = MaterialTheme.typography.bodySmall, fontSize = 10.sp, color = fin.bullish, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text("تقاضا", style = MaterialTheme.typography.bodySmall, fontSize = 10.sp, color = fin.bullish, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(0.8f))
+            Text("عرضه", style = MaterialTheme.typography.bodySmall, fontSize = 10.sp, color = fin.bearish, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(0.8f))
+            Text("حجم / تعداد", style = MaterialTheme.typography.bodySmall, fontSize = 10.sp, color = fin.bearish, textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
 
         levels.take(5).forEach { lvl ->
@@ -975,14 +991,14 @@ fun OrderBookDepthView(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(28.dp),
+                    .heightIn(min = 28.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Bid Bar + Count/Volume
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(24.dp),
+                        .heightIn(min = 24.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     Box(
@@ -996,6 +1012,9 @@ fun OrderBookDepthView(
                         text = TseFormatter.toPersianDigits("${lvl.bidCount} | ${TseFormatter.volumeShort(lvl.bidVolume)}"),
                         fontFamily = VazirmatnFamily,
                         fontSize = 10.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(horizontal = 6.dp)
                     )
@@ -1006,6 +1025,9 @@ fun OrderBookDepthView(
                     fontFamily = VazirmatnFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
+                    lineHeight = 18.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     color = fin.bullish,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.weight(0.8f)
@@ -1016,6 +1038,9 @@ fun OrderBookDepthView(
                     fontFamily = VazirmatnFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
+                    lineHeight = 18.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     color = fin.bearish,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.weight(0.8f)
@@ -1025,7 +1050,7 @@ fun OrderBookDepthView(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(24.dp),
+                        .heightIn(min = 24.dp),
                     contentAlignment = Alignment.CenterEnd
                 ) {
                     Box(
@@ -1039,6 +1064,9 @@ fun OrderBookDepthView(
                         text = TseFormatter.toPersianDigits("${TseFormatter.volumeShort(lvl.askVolume)} | ${lvl.askCount}"),
                         fontFamily = VazirmatnFamily,
                         fontSize = 10.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(horizontal = 6.dp)
                     )
@@ -1048,6 +1076,7 @@ fun OrderBookDepthView(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun IntradaySmartMoneyChart(
     points: List<IntradayFlowPoint>,
@@ -1066,10 +1095,10 @@ fun IntradaySmartMoneyChart(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
                 text = "روند روزانه قدرت خریدار و ورود پول (۹:۰۰ تا ۱۲:۳۰)",
@@ -1083,6 +1112,7 @@ fun IntradaySmartMoneyChart(
                     text = "قدرت ${TseFormatter.decimal(latest.buyerPowerRatio)}x | سرانه خرید ${TseFormatter.decimal(latest.buyerPerCapitaMT, 0)} م.ت",
                     fontFamily = VazirmatnFamily,
                     fontSize = 10.sp,
+                    lineHeight = 16.sp,
                     color = if (latest.buyerPowerRatio >= 1.3) fin.bullish else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -1153,15 +1183,16 @@ fun IntradaySmartMoneyChart(
             }
         }
 
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
                 text = "شروع: ${TseFormatter.toPersianDigits(points.first().timeLabel)}",
                 fontFamily = VazirmatnFamily,
                 fontSize = 10.sp,
+                lineHeight = 16.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
@@ -1173,6 +1204,7 @@ fun IntradaySmartMoneyChart(
                 text = "آخرین: ${TseFormatter.toPersianDigits(points.last().timeLabel)}",
                 fontFamily = VazirmatnFamily,
                 fontSize = 10.sp,
+                lineHeight = 16.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -1200,21 +1232,25 @@ fun RelativeStrengthChart(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "قدرت نسبی سهم نسبت به شاخص (RS Line)",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
             )
             Text(
                 text = TseFormatter.percent(rs.rsReturnDeltaPct),
                 fontFamily = VazirmatnFamily,
                 fontSize = 11.sp,
+                lineHeight = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = accent
+                color = accent,
+                maxLines = 1,
+                softWrap = false
             )
         }
         Text(

@@ -498,12 +498,15 @@ object TsetmcJsonParser {
                 .ifBlank { fallbackSector }
             val dEven = obj.optIntAny("dEven")
             val hEven = obj.optIntAny("hEven")
+            val thresholdObj = obj.optJSONObject("staticThreshold")
             val minAllowed = obj.optLongAny("pMinStatic", "psGelStaMin", "minAllowed", "tmin", "minAllowedPrice")
+                .let { if (it > 0L) it else thresholdObj?.optLongAny("psGelStaMin", "pMinStatic") ?: 0L }
             val maxAllowed = obj.optLongAny("pMaxStatic", "psGelStaMax", "maxAllowed", "tmax", "maxAllowedPrice")
+                .let { if (it > 0L) it else thresholdObj?.optLongAny("psGelStaMax", "pMaxStatic") ?: 0L }
             val totalShares = obj.optLongAny("zTitad", "totalShares", "z")
             val bestLimits = parseInlineBestLimits(obj)
-            val flow = obj.optIntAny("flow").let { if (it > 0) it else defaultBoardFlow }
-            val yVal = obj.optStringAny("yVal", "cGrValCot").ifBlank {
+            val flow = obj.optIntAny("flow", "marketFlow").let { if (it > 0) it else defaultBoardFlow }
+            val yVal = obj.optStringAny("yVal", "cGrValCot", "yValCode").ifBlank {
                 nestedInst?.optStringAny("yVal", "cGrValCot").orEmpty()
             }
             val normSymbol = normalizePersian(rawSymbol)
@@ -661,16 +664,16 @@ object TsetmcJsonParser {
         val list = mutableListOf<OrderBookLevel>()
         for (i in 0 until arr.length()) {
             val item = arr.optJSONObject(i) ?: continue
-            val level = item.optIntAny("number", "n").let { if (it > 0) it else i + 1 }
+            val level = item.optIntAny("number", "no", "n", "rowNumber").let { if (it > 0) it else i + 1 }
             list.add(
                 OrderBookLevel(
                     level = level,
-                    bidCount = item.optIntAny("zOrdMeDem", "zd", "qtDoM"),
-                    bidVolume = item.optLongAny("qTitMeDem", "qd", "qTitEdm"),
-                    bidPrice = item.optLongAny("pMeDem", "pd"),
-                    askPrice = item.optLongAny("pMeOf", "po"),
-                    askVolume = item.optLongAny("qTitMeOf", "qo", "qTitOf"),
-                    askCount = item.optIntAny("zOrdMeOf", "zo", "qtDoOf")
+                    bidCount = item.optIntAny("zOrdMeDem", "zd", "qtDoM", "bidCount"),
+                    bidVolume = item.optLongAny("qTitMeDem", "qd", "qTitEdm", "bidVolume"),
+                    bidPrice = item.optLongAny("pMeDem", "pd", "bidPrice"),
+                    askPrice = item.optLongAny("pMeOf", "po", "askPrice"),
+                    askVolume = item.optLongAny("qTitMeOf", "qo", "qTitOf", "askVolume"),
+                    askCount = item.optIntAny("zOrdMeOf", "zo", "qtDoOf", "askCount")
                 )
             )
         }
@@ -823,6 +826,9 @@ object TsetmcJsonParser {
         val upperIsin = isin.uppercase()
         val isOptionSymbol = (symbol.startsWith("ض") || symbol.startsWith("ط")) &&
             symbol.length >= 4 && symbol.any { it.isDigit() }
+        val isExplicitRights = upperIsin.startsWith("IRR") ||
+            yVal in setOf("400", "401") ||
+            (symbol.endsWith("ح") && (name.contains("حق تقدم") || name.contains("ح.")))
         return when {
             yVal in setOf("311", "312", "600", "601", "602", "605") ||
                 upperIsin.startsWith("IRO9") || upperIsin.startsWith("IROA") || upperIsin.startsWith("IROB") ||
@@ -832,18 +838,20 @@ object TsetmcJsonParser {
             yVal in setOf("305", "380") || name.contains("صندوق") || upperIsin.startsWith("IRT") ->
                 MarketBoard.ETF
 
-            flow == 4 || yVal == "309" || upperIsin.startsWith("IRO7") || name.contains("بازار پایه") ->
+            flow == 4 || yVal in setOf("309", "313", "315") || upperIsin.startsWith("IRO7") || name.contains("بازار پایه") ->
                 MarketBoard.PAYEH
 
-            flow == 3 || flow == 7 || upperIsin.startsWith("IRK") || upperIsin.startsWith("IRBK") ||
+            flow == 3 || flow == 7 || yVal in setOf("307", "310", "316", "700", "701", "706") ||
+                upperIsin.startsWith("IRK") || upperIsin.startsWith("IRBK") ||
                 upperIsin.startsWith("IRE") || name.contains("گواهی سپرده") ||
                 name.contains("سلف موازی") || name.contains("بورس کالا") || name.contains("بورس انرژی") ->
                 MarketBoard.COMMODITY_ENERGY
 
-            symbol.endsWith("ح") || yVal in setOf("306", "308", "321", "400", "401") || upperIsin.startsWith("IRR") ->
+            isExplicitRights || yVal in setOf("306", "308", "321") ->
                 MarketBoard.OTHER
 
-            flow == 2 || yVal in setOf("303", "304") || upperIsin.startsWith("IRO5") || upperIsin.startsWith("IRZ") ->
+            flow == 2 || yVal in setOf("303", "304") || upperIsin.startsWith("IRO5") ||
+                (flow != 1 && upperIsin.startsWith("IRO3")) || upperIsin.startsWith("IRZ") ->
                 MarketBoard.FARABOURSE
 
             flow == 1 || yVal in setOf("300", "301") || upperIsin.startsWith("IRO1") || upperIsin.startsWith("IRO3") ->

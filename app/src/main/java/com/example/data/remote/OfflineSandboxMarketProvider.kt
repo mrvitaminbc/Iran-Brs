@@ -41,7 +41,11 @@ object OfflineSandboxMarketProvider {
         STRONG_BREAKOUT,
         PRE_DUMP_DISTRIBUTION,
         BEARISH_SELLOFF,
-        BALANCED_RANGE
+        BALANCED_RANGE,
+        BUY_QUEUE_FRESH,
+        BUY_QUEUE_ZERO_TRADE_LOCKED,
+        BUY_QUEUE_OVERHEATED,
+        RECENT_QUEUE_OPENED
     }
 
     private val seeds = listOf(
@@ -64,7 +68,14 @@ object OfflineSandboxMarketProvider {
         SandboxSeed("14079693677610396", "IRT1A1YM0001", "عیار", "صندوق طلای عیار مفید", "صندوق‌های سرمایه‌گذاری", MarketBoard.ETF, 118_500L, 1.6, 1.2, 1.82, 1.9, Scenario.STRONG_BREAKOUT),
         SandboxSeed("32356488946354726", "IRT1KAMD0001", "کمند", "صندوق درآمد ثابت کمند", "صندوق‌های سرمایه‌گذاری", MarketBoard.ETF, 10_040L, 0.1, 0.1, 1.15, 1.1, Scenario.BALANCED_RANGE),
         SandboxSeed("41928374651029384", "IRO7FAFZ0001", "فافزا", "صنایع شیمیایی و معدنی پایه", "بازار پایه فرابورس", MarketBoard.PAYEH, 4_250L, 2.1, 1.5, 1.92, 2.0, Scenario.STRONG_BREAKOUT),
-        SandboxSeed("51928374651029385", "IRK1SHMS0001", "شمش۱", "گواهی سپرده شمش نقره / طلا", "بورس کالا و انرژی", MarketBoard.COMMODITY_ENERGY, 74_500L, 1.1, 0.9, 1.68, 1.5, Scenario.BALANCED_RANGE)
+        SandboxSeed("51928374651029385", "IRK1SHMS0001", "شمش۱", "گواهی سپرده شمش نقره / طلا", "بورس کالا و انرژی", MarketBoard.COMMODITY_ENERGY, 74_500L, 1.1, 0.9, 1.68, 1.5, Scenario.BALANCED_RANGE),
+        SandboxSeed("62948571928374611", "IRO1TRNS0001", "شتران", "پالایش نفت تهران", "فراورده های نفتی", MarketBoard.BOURSE, 3_620L, 6.95, 5.10, 2.72, 2.8, Scenario.BUY_QUEUE_FRESH),
+        SandboxSeed("73948571928374622", "IRO1TSCO0001", "تاصیکو", "سرمایه‌گذاری صدر تامین", "استخراج کانه‌های فلزی", MarketBoard.BOURSE, 4_850L, 6.98, 6.45, 0.84, 1.3, Scenario.BUY_QUEUE_OVERHEATED),
+        SandboxSeed("84948571928374633", "IRO1SAPA0001", "وساپا", "سرمایه‌گذاری سایپا", "سرمایه گذاریها", MarketBoard.BOURSE, 1_940L, 2.40, 2.15, 1.78, 2.5, Scenario.RECENT_QUEUE_OPENED),
+        SandboxSeed("91948571928374644", "IRO5ARYA0001", "آریا", "پلیمر آریا ساسول", "محصولات شیمیایی", MarketBoard.FARABOURSE, 48_500L, 6.96, 5.30, 2.65, 2.6, Scenario.BUY_QUEUE_FRESH),
+        SandboxSeed("92948571928374655", "IRO7CHKN0001", "چکارن", "صنایع کارتن پلاست پایه", "محصولات کاغذی", MarketBoard.PAYEH, 3_200L, 2.97, 2.97, 2.35, 0.25, Scenario.BUY_QUEUE_ZERO_TRADE_LOCKED),
+        SandboxSeed("93948571928374666", "IRT1SHTB0001", "شتاب", "صندوق سهامی اهرمی شتاب", "صندوق‌های سرمایه‌گذاری", MarketBoard.ETF, 16_400L, 6.95, 5.60, 2.48, 2.5, Scenario.BUY_QUEUE_FRESH),
+        SandboxSeed("94948571928374677", "IRK1SEKE0001", "سکه۰۵", "گواهی سپرده سکه طلا رفاه", "بورس کالا و انرژی", MarketBoard.COMMODITY_ENERGY, 585_000L, 4.95, 4.10, 2.28, 2.2, Scenario.BUY_QUEUE_FRESH)
     )
 
     fun buildMarketOverview(): MarketOverview {
@@ -98,28 +109,54 @@ object OfflineSandboxMarketProvider {
             val minP = minOf(yesterday, last, open) - (yesterday * 0.008).roundToLong()
             val maxP = maxOf(yesterday, last, open) + (yesterday * 0.011).roundToLong()
             val baseVol = 12_000_000L + idx * 1_500_000L
-            val volume = (baseVol * seed.volRatio * 1.4).roundToLong()
+            val isZeroTradeLocked = seed.scenario == Scenario.BUY_QUEUE_ZERO_TRADE_LOCKED
+            val volume = if (isZeroTradeLocked) 280_000L else (baseVol * seed.volRatio * 1.4).roundToLong()
             val value = volume * closing
-            val tradeCount = (3_200 + idx * 450)
+            val tradeCount = if (isZeroTradeLocked) 1 else (3_200 + idx * 450)
 
-            val minAllowed = (yesterday * 0.93).roundToLong()
-            val maxAllowed = (yesterday * 1.07).roundToLong()
+            val limitPct = when (seed.board) {
+                MarketBoard.PAYEH -> 0.03
+                MarketBoard.COMMODITY_ENERGY -> 0.05
+                else -> 0.07
+            }
+            val minAllowed = (yesterday * (1.0 - limitPct)).roundToLong()
+            val maxAllowed = (yesterday * (1.0 + limitPct)).roundToLong()
+            val isLockedQueueSeed = seed.scenario == Scenario.BUY_QUEUE_FRESH ||
+                seed.scenario == Scenario.BUY_QUEUE_ZERO_TRADE_LOCKED ||
+                seed.scenario == Scenario.BUY_QUEUE_OVERHEATED
+            val effectiveLast = if (isLockedQueueSeed) maxAllowed else last
 
             val orderBook = (1..5).map { level ->
                 val spreadStep = (yesterday * 0.003).roundToLong().coerceAtLeast(10L)
-                val bidP = (last - (level - 1) * spreadStep).coerceAtLeast(minAllowed)
-                val askP = (last + level * spreadStep).coerceAtMost(maxAllowed)
-                val bidMult = if (seed.buyerPower > 1.5) 2.2 else 0.7
-                val askMult = if (seed.buyerPower < 0.8) 2.4 else 0.9
-                OrderBookLevel(
-                    level = level,
-                    bidCount = (18 - level * 2) + if (bidMult > 1.5) 12 else 0,
-                    bidVolume = ((850_000L / level) * bidMult).roundToLong(),
-                    bidPrice = bidP,
-                    askPrice = askP,
-                    askVolume = ((720_000L / level) * askMult).roundToLong(),
-                    askCount = (14 - level) + if (askMult > 1.5) 14 else 0
-                )
+                if (isLockedQueueSeed) {
+                    val isFresh = seed.scenario == Scenario.BUY_QUEUE_FRESH || seed.scenario == Scenario.BUY_QUEUE_ZERO_TRADE_LOCKED
+                    val bidP = (maxAllowed - (level - 1) * spreadStep).coerceAtLeast(minAllowed)
+                    val qCount = if (level == 1) (if (isFresh) 38 else 420) else (22 - level * 3)
+                    val qVol = if (level == 1) (if (isFresh) 28_500_000L else 64_000_000L) else 4_500_000L / level
+                    OrderBookLevel(
+                        level = level,
+                        bidCount = qCount,
+                        bidVolume = qVol,
+                        bidPrice = bidP,
+                        askPrice = 0L,
+                        askVolume = 0L,
+                        askCount = 0
+                    )
+                } else {
+                    val bidP = (effectiveLast - (level - 1) * spreadStep).coerceAtLeast(minAllowed)
+                    val askP = (effectiveLast + level * spreadStep).coerceAtMost(maxAllowed)
+                    val bidMult = if (seed.buyerPower > 1.5) 2.2 else 0.7
+                    val askMult = if (seed.buyerPower < 0.8) 2.4 else 0.9
+                    OrderBookLevel(
+                        level = level,
+                        bidCount = (18 - level * 2) + if (bidMult > 1.5) 12 else 0,
+                        bidVolume = ((850_000L / level) * bidMult).roundToLong(),
+                        bidPrice = bidP,
+                        askPrice = askP,
+                        askVolume = ((720_000L / level) * askMult).roundToLong(),
+                        askCount = (14 - level) + if (askMult > 1.5) 14 else 0
+                    )
+                }
             }
 
             rawItems.add(
@@ -131,7 +168,7 @@ object OfflineSandboxMarketProvider {
                     sectorName = seed.sector,
                     board = seed.board,
                     openPrice = open,
-                    lastPrice = last,
+                    lastPrice = effectiveLast,
                     closingPrice = closing,
                     yesterdayPrice = yesterday,
                     minPrice = minP,
@@ -184,35 +221,65 @@ object OfflineSandboxMarketProvider {
             Scenario.PRE_DUMP_DISTRIBUTION -> 0.70
             Scenario.BEARISH_SELLOFF -> 1.22
             Scenario.BALANCED_RANGE -> 0.94
+            Scenario.BUY_QUEUE_FRESH -> 0.84
+            Scenario.BUY_QUEUE_ZERO_TRADE_LOCKED -> 0.90
+            Scenario.BUY_QUEUE_OVERHEATED -> 0.62
+            Scenario.RECENT_QUEUE_OPENED -> 0.78
         })
 
         val baseVol = 15_000_000L
+        val queueGain = when (seed?.board) {
+            MarketBoard.PAYEH -> 0.028
+            MarketBoard.COMMODITY_ENERGY -> 0.045
+            else -> 0.049
+        }
         for (i in 0 until count) {
             val progress = i.toDouble() / count
             val wave = sin(i * 0.35 + insCode.hashCode().toDouble()) * 0.015
-            val drift = when (scenario) {
-                Scenario.PRE_PUMP_ACCUMULATION -> {
+            val isQueueBar = when (scenario) {
+                Scenario.BUY_QUEUE_FRESH, Scenario.BUY_QUEUE_ZERO_TRADE_LOCKED -> i >= count - 2
+                Scenario.BUY_QUEUE_OVERHEATED -> i >= count - 5
+                Scenario.RECENT_QUEUE_OPENED -> i in (count - 4)..(count - 2)
+                else -> false
+            }
+            val drift = when {
+                isQueueBar -> queueGain
+                scenario == Scenario.PRE_PUMP_ACCUMULATION -> {
                     if (i > 95) 0.001 + wave * 0.25 else 0.002 + wave
                 }
-                Scenario.STRONG_BREAKOUT -> {
+                scenario == Scenario.STRONG_BREAKOUT -> {
                     if (i > 98) 0.011 + wave * 0.5 else 0.0022 + wave
                 }
-                Scenario.PRE_DUMP_DISTRIBUTION -> {
+                scenario == Scenario.BUY_QUEUE_FRESH || scenario == Scenario.BUY_QUEUE_ZERO_TRADE_LOCKED -> {
+                    if (i >= count - 12 && i < count - 2) -0.004 + wave * 0.25 else 0.0012 + wave * 0.6
+                }
+                scenario == Scenario.BUY_QUEUE_OVERHEATED -> {
+                    if (i >= count - 18) 0.016 else 0.004 + wave * 0.5
+                }
+                scenario == Scenario.RECENT_QUEUE_OPENED -> {
+                    if (i == count - 1) 0.014 else 0.0015 + wave * 0.6
+                }
+                scenario == Scenario.PRE_DUMP_DISTRIBUTION -> {
                     if (i > 100) -0.003 + wave * 0.7 else 0.0065 + wave
                 }
-                Scenario.BEARISH_SELLOFF -> -0.003 + wave
-                Scenario.BALANCED_RANGE -> 0.0008 + wave
+                scenario == Scenario.BEARISH_SELLOFF -> -0.003 + wave
+                else -> 0.0008 + wave
             }
-            val open = price
+            val open = if (isQueueBar) (price * (1.0 + queueGain * 0.94)).coerceAtLeast(100.0) else price
             val close = (price * (1.0 + drift)).coerceAtLeast(100.0)
             val spread = when {
+                isQueueBar -> 0.0025
                 scenario == Scenario.PRE_PUMP_ACCUMULATION && i > 95 -> 0.008 // tight Bollinger squeeze!
                 else -> 0.022
             }
-            val high = maxOf(open, close) * (1.0 + spread * (0.4 + 0.3 * progress))
-            val low = minOf(open, close) * (1.0 - spread * 0.45)
+            val high = if (isQueueBar) close else maxOf(open, close) * (1.0 + spread * (0.4 + 0.3 * progress))
+            val low = if (isQueueBar) (close * 0.996) else minOf(open, close) * (1.0 - spread * 0.45)
 
             val volMult = when {
+                scenario == Scenario.BUY_QUEUE_FRESH && isQueueBar -> 2.4
+                scenario == Scenario.BUY_QUEUE_ZERO_TRADE_LOCKED && isQueueBar -> 0.45
+                scenario == Scenario.BUY_QUEUE_OVERHEATED && isQueueBar -> 0.55
+                scenario == Scenario.RECENT_QUEUE_OPENED && i >= count - 4 -> 2.3
                 scenario == Scenario.PRE_PUMP_ACCUMULATION && i > 112 -> 2.7
                 scenario == Scenario.PRE_DUMP_DISTRIBUTION && i > 113 -> 2.8
                 scenario == Scenario.STRONG_BREAKOUT && i > 108 -> 2.1
@@ -240,11 +307,14 @@ object OfflineSandboxMarketProvider {
 
         // Anchor last candle to currentLast smoothly
         val lastC = candles.last()
+        val keepQueueLockedShape = scenario == Scenario.BUY_QUEUE_FRESH ||
+            scenario == Scenario.BUY_QUEUE_ZERO_TRADE_LOCKED ||
+            scenario == Scenario.BUY_QUEUE_OVERHEATED
         candles[candles.lastIndex] = lastC.copy(
             close = currentLast.toDouble(),
             last = currentLast.toDouble(),
-            high = maxOf(lastC.high, currentLast.toDouble()),
-            low = minOf(lastC.low, currentLast.toDouble())
+            high = if (keepQueueLockedShape) currentLast.toDouble() else maxOf(lastC.high, currentLast.toDouble()),
+            low = if (keepQueueLockedShape) (currentLast * 0.997) else minOf(lastC.low, currentLast.toDouble())
         )
         return candles
     }

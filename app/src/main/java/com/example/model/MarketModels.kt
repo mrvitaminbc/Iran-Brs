@@ -11,11 +11,11 @@ enum class MarketBoard(val titleFa: String) {
 }
 
 enum class SignalType(val titleFa: String, val shortFa: String) {
-    STRONG_BUY("خرید قوی", "خرید قوی"),
-    BUY("سیگنال خرید", "خرید"),
+    STRONG_BUY("پتانسیل ممتاز", "ممتاز"),
+    BUY("ارزنده / جذاب", "ارزنده"),
     NEUTRAL("خنثی / زیر نظر", "خنثی"),
-    SELL("سیگنال فروش", "فروش"),
-    STRONG_SELL("فروش قوی / هشدار خروج", "فروش قوی")
+    SELL("احتیاط عرضه", "احتیاط"),
+    STRONG_SELL("فشار فروش / پرریسک", "پرریسک")
 }
 
 enum class RadarAlertType(val titleFa: String) {
@@ -326,12 +326,26 @@ data class StockSnapshot(
         get() = if (totalShares > 0L && closingPrice > 0L) totalShares * closingPrice else 0L
 
     val isBuyQueue: Boolean
-        get() = maxAllowedPrice > 0 && orderBook.firstOrNull()?.bidPrice == maxAllowedPrice &&
-            (orderBook.firstOrNull()?.askVolume ?: 0L) == 0L
+        get() = isOrderBookBuyQueue(
+            orderBook = orderBook,
+            maxAllowedPrice = maxAllowedPrice,
+            lastPrice = lastPrice,
+            yesterdayPrice = yesterdayPrice,
+            maxPrice = maxPrice,
+            tradeCount = tradeCount,
+            volume = volume
+        )
 
     val isSellQueue: Boolean
-        get() = minAllowedPrice > 0 && orderBook.firstOrNull()?.askPrice == minAllowedPrice &&
-            (orderBook.firstOrNull()?.bidVolume ?: 0L) == 0L
+        get() = isOrderBookSellQueue(
+            orderBook = orderBook,
+            minAllowedPrice = minAllowedPrice,
+            lastPrice = lastPrice,
+            yesterdayPrice = yesterdayPrice,
+            minPrice = minPrice,
+            tradeCount = tradeCount,
+            volume = volume
+        )
 
     val orderBookBidAskRatio: Double
         get() {
@@ -418,7 +432,7 @@ enum class ScreenerMetric(val titleFa: String, val unitFa: String) {
     BUYER_POWER("قدرت خریدار حقیقی", "x"),
     NET_MONEY_MT("خالص پول حقیقی", "م.ت"),
     VOLUME_RATIO("نسبت حجم به میانگین", "x"),
-    SIGNAL_SCORE("امتیاز سیگنال تجمیعی", "از ۱۰۰"),
+    SIGNAL_SCORE("امتیاز جامع ارزندگی", "از ۱۰۰"),
     LAST_CHANGE_PCT("تغییر آخرین معامله", "٪"),
     PE_RATIO("نسبت P/E", "x"),
     ORDERBOOK_RATIO("نسبت تقاضا به عرضه", "x")
@@ -812,4 +826,257 @@ data class IpoOfferingItem(
     val matchedInsCode: String? = null,
     val estimatedCashLabel: String? = null
 )
+
+enum class InvestmentHorizon(
+    val titleFa: String,
+    val periodFa: String,
+    val summaryFa: String
+) {
+    SHORT_TERM(
+        titleFa = "کوتاه‌مدت",
+        periodFa = "۳ تا ۱۴ روز کاری",
+        summaryFa = "تمرکز بر شتاب پول هوشمند، صف‌شکنی، کدبه‌کد، جهش حجم و شکست فشردگی تکنیکال"
+    ),
+    MEDIUM_TERM(
+        titleFa = "میان‌مدت",
+        periodFa = "۱ تا ۳ ماهه",
+        summaryFa = "تمرکز بر روند صعودی تاییدشده، هم‌راستایی چرخش صنایع، انباشت چندروزه، آلفا نسبت به شاخص و محرک کدال"
+    ),
+    LONG_TERM(
+        titleFa = "بلندمدت",
+        periodFa = "۳ تا ۱۲ ماهه بنیادی",
+        summaryFa = "تمرکز بر سودآوری واقعی (EPS)، تخفیف P/E نسبت به گروه، بازده نقدی، عمق نقدشوندگی و ثبات کلان"
+    )
+}
+
+enum class DiscoveryConvictionTier(val titleFa: String, val shortFa: String) {
+    ELITE("فرصت ممتاز چندبعدی", "ممتاز"),
+    STRONG("ارزنده و هم‌راستا", "ارزنده"),
+    QUALIFIED("دارای پتانسیل رشد", "مستعد")
+}
+
+data class ValueFactorBreakdown(
+    val technicalStructureScore: Int,
+    val fundamentalValueScore: Int,
+    val smartMoneyFlowScore: Int,
+    val volumeAccumulationScore: Int,
+    val newsCodalMacroScore: Int,
+    val liquiditySafetyScore: Int
+)
+
+data class HorizonSuitability(
+    val horizon: InvestmentHorizon,
+    val score: Int,
+    val tier: DiscoveryConvictionTier,
+    val expectedUpsidePct: Double,
+    val isEligible: Boolean,
+    val disqualifierReason: String? = null,
+    val thesisFa: String = ""
+)
+
+data class ValuableStockPick(
+    val stock: StockSnapshot,
+    val bestHorizon: InvestmentHorizon,
+    val overallCompositeScore: Int,
+    val tier: DiscoveryConvictionTier,
+    val factors: ValueFactorBreakdown,
+    val horizonScores: Map<InvestmentHorizon, HorizonSuitability>,
+    val hasCandleVerification: Boolean,
+    val rsi14: Double? = null,
+    val adx14: Double? = null,
+    val rsAlphaPct: Double? = null,
+    val winRatePct: Double? = null,
+    val estimatedDpsYieldPct: Double? = null,
+    val supportPrice: Long,
+    val targetRangeLow: Long,
+    val targetRangeHigh: Long,
+    val upsidePotentialPct: Double,
+    val whyValuableReasons: List<String>,
+    val catalystNotes: List<String>,
+    val riskWarnings: List<String>
+)
+
+enum class BuyQueueVerdict(val titleFa: String, val badgeFa: String) {
+    BUYABLE_FRESH("مناسب خرید (صف باپشتوانه)", "مناسب خرید"),
+    WATCH_ON_PULLBACK("خرید پله‌ای در تعادل / رصد", "رصد و پله‌ای"),
+    AVOID_OVERHEATED("نامناسب / اشباع و پرریسک تخلیه", "پرریسک / اشباع")
+}
+
+enum class BuyQueueStreakStatus(val titleFa: String) {
+    MULTI_DAY_ACTIVE_STREAK("صف خرید متوالی چندروزه"),
+    TODAY_FRESH_QUEUE("صف خرید تازه امروز"),
+    RECENT_QUEUE_OPENED("صف‌دار روزهای اخیر (در تعادل)"),
+    FORMING_NEAR_CEILING("در آستانه قفل صف خرید")
+}
+
+enum class BuyQueueFilter(val titleFa: String) {
+    ALL("همه صف‌ها و مستعدها"),
+    MULTI_DAY_RECENT("چندروزه اخیر"),
+    ACTIVE_NOW("صف فعال لحظه‌ای"),
+    SUITABLE_ONLY("مناسب خرید"),
+    RECENT_OPENED("صف بازشده / تعادل")
+}
+
+enum class TapeReadingPattern(val titleFa: String, val badgeFa: String) {
+    CODE_TO_CODE_ACCUMULATION("کدبه‌کد حقوقی به حقیقی و تجمیع هوشمند", "کدبه‌کد صعودی"),
+    QUEUE_BREAK_SWEEP("صف‌شکنی و بلع عرضه در عمق تابلو", "صف‌شکنی"),
+    SUSPICIOUS_BUY_VOLUME("جهش حجم مشکوک هم‌راستا با سرانه خریدار", "حجم مشکوک صعودی"),
+    WHALE_DEMAND_BACKING("حمایت سرانه سنگین و تقاضای واقعی در سرخط", "پشتوانه سرانه"),
+    INSTITUTIONAL_SUPPORT("حمایت و جمع‌آوری حقوقی در تابلو", "حمایت حقوقی"),
+    FAKE_WALL_TRAP("هشدار دیوار سفارش صوری / تخلیه پنهان", "تله تابلو"),
+    BALANCED_TAPE("جریان عادی و متعادل تابلو", "متعادل")
+}
+
+data class TapeReadingAssessment(
+    val score: Int,
+    val pattern: TapeReadingPattern,
+    val buyerPerCapitaMT: Double,
+    val sellerPerCapitaMT: Double,
+    val buyerPowerRatio: Double,
+    val volumeToAvgRatio: Double,
+    val volumeToBaseRatio: Double,
+    val tickDivergencePct: Double,
+    val bidAskImbalanceRatio: Double,
+    val institutionalBuySharePct: Double,
+    val institutionalSellSharePct: Double,
+    val moneyVelocityMTPerMin: Double,
+    val isTrapWarning: Boolean,
+    val findings: List<String>,
+    val verdictFa: String
+)
+
+data class TapeReadingStockReport(
+    val stock: StockSnapshot,
+    val assessment: TapeReadingAssessment,
+    val targetUpsideHintFa: String
+)
+
+data class TapeReadingMarketOverview(
+    val scannedStocksCount: Int = 0,
+    val codeToCodeCount: Int = 0,
+    val queueBreakCount: Int = 0,
+    val suspiciousVolumeCount: Int = 0,
+    val fakeWallTrapCount: Int = 0,
+    val avgMarketBuyerPower: Double = 1.0,
+    val overallTapeSummaryFa: String = "",
+    val topReports: List<TapeReadingStockReport> = emptyList()
+)
+
+data class BuyQueueAnalysisItem(
+    val stock: StockSnapshot,
+    val streakStatus: BuyQueueStreakStatus,
+    val isLiveBuyQueue: Boolean,
+    val consecutiveBuyQueueDays: Int,
+    val recentBuyQueueDays7: Int,
+    val queueValueRial: Long,
+    val queueToAvgVolumeRatio: Double,
+    val avgBidPerOrderRial: Double,
+    val verdict: BuyQueueVerdict,
+    val suitabilityScore: Int,
+    val hasCandleVerification: Boolean,
+    val rsi14: Double? = null,
+    val macdHistogram: Double? = null,
+    val adx14: Double? = null,
+    val mfi14: Double? = null,
+    val bollingerUpperBreakout: Boolean = false,
+    val obvRising: Boolean = false,
+    val trendAligned: Boolean = false,
+    val rsAlphaPct: Double? = null,
+    val hasBearishDivergence: Boolean = false,
+    val multiDayFlow: MultiDayFlowSummary? = null,
+    val tapeReading: TapeReadingAssessment? = null,
+    val supportPrice: Long,
+    val conservativeTargetPrice: Long,
+    val optimisticTargetPrice: Long,
+    val expectedUpsideLowPct: Double,
+    val expectedUpsideHighPct: Double,
+    val targetBasisFa: String,
+    val smartMoneySummaryFa: String,
+    val technicalSummaryFa: String,
+    val positiveFactors: List<String>,
+    val riskWarnings: List<String>,
+    val conclusionFa: String
+)
+
+data class BuyQueueMarketSummary(
+    val totalAnalyzedCount: Int = 0,
+    val liveBuyQueueCount: Int = 0,
+    val multiDayStreakCount: Int = 0,
+    val recentOpenedQueueCount: Int = 0,
+    val buyableCount: Int = 0,
+    val watchPullbackCount: Int = 0,
+    val avoidCount: Int = 0,
+    val totalQueueValueRial: Long = 0L,
+    val avgBuyerPower: Double = 1.0,
+    val topSectorsFa: List<String> = emptyList(),
+    val boardCounts: Map<MarketBoard, Int> = emptyMap(),
+    val overallConclusionFa: String = "",
+    val items: List<BuyQueueAnalysisItem> = emptyList(),
+    val tapeReadingSummary: TapeReadingMarketOverview = TapeReadingMarketOverview()
+)
+
+fun isOrderBookBuyQueue(
+    orderBook: List<OrderBookLevel>,
+    maxAllowedPrice: Long,
+    lastPrice: Long,
+    yesterdayPrice: Long,
+    maxPrice: Long = lastPrice,
+    tradeCount: Int = 0,
+    volume: Long = 0L
+): Boolean {
+    val top = orderBook.firstOrNull { it.bidPrice > 0L || it.askPrice > 0L || it.bidVolume > 0L || it.askVolume > 0L }
+    if (top != null) {
+        val noBestAsk = top.askVolume <= 0L || top.askPrice <= 0L
+        if (!noBestAsk || top.bidVolume <= 0L || top.bidPrice <= 0L) return false
+        if (maxAllowedPrice > 0L) {
+            val tolerance = maxOf(2L, (maxAllowedPrice * 0.0015).toLong())
+            return top.bidPrice >= maxAllowedPrice - tolerance
+        }
+        if (yesterdayPrice > 0L && top.bidPrice > yesterdayPrice && top.bidPrice >= lastPrice) {
+            val gainPct = ((top.bidPrice - yesterdayPrice).toDouble() / yesterdayPrice.toDouble()) * 100.0
+            return gainPct >= 1.8
+        }
+        return false
+    }
+    if (maxAllowedPrice > 0L && lastPrice > 0L && yesterdayPrice > 0L && lastPrice > yesterdayPrice) {
+        val tolerance = maxOf(2L, (maxAllowedPrice * 0.001).toLong())
+        return lastPrice >= maxAllowedPrice - tolerance &&
+            (maxPrice <= 0L || lastPrice >= maxPrice - tolerance) &&
+            (tradeCount > 0 || volume > 0L)
+    }
+    return false
+}
+
+fun isOrderBookSellQueue(
+    orderBook: List<OrderBookLevel>,
+    minAllowedPrice: Long,
+    lastPrice: Long,
+    yesterdayPrice: Long,
+    minPrice: Long = lastPrice,
+    tradeCount: Int = 0,
+    volume: Long = 0L
+): Boolean {
+    val top = orderBook.firstOrNull { it.bidPrice > 0L || it.askPrice > 0L || it.bidVolume > 0L || it.askVolume > 0L }
+    if (top != null) {
+        val noBestBid = top.bidVolume <= 0L || top.bidPrice <= 0L
+        if (!noBestBid || top.askVolume <= 0L || top.askPrice <= 0L) return false
+        if (minAllowedPrice > 0L) {
+            val tolerance = maxOf(2L, (minAllowedPrice * 0.0015).toLong())
+            return top.askPrice <= minAllowedPrice + tolerance
+        }
+        if (yesterdayPrice > 0L && top.askPrice < yesterdayPrice && top.askPrice <= lastPrice) {
+            val lossPct = ((yesterdayPrice - top.askPrice).toDouble() / yesterdayPrice.toDouble()) * 100.0
+            return lossPct >= 1.8
+        }
+        return false
+    }
+    if (minAllowedPrice > 0L && lastPrice > 0L && yesterdayPrice > 0L && lastPrice < yesterdayPrice) {
+        val tolerance = maxOf(2L, (minAllowedPrice * 0.001).toLong())
+        return lastPrice <= minAllowedPrice + tolerance &&
+            (minPrice <= 0L || lastPrice <= minPrice + tolerance) &&
+            (tradeCount > 0 || volume > 0L)
+    }
+    return false
+}
+
 

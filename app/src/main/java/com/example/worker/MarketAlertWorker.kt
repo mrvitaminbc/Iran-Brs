@@ -192,7 +192,7 @@ class MarketAlertWorker(
             if (volumeRatioHit != null) add("جهش حجم ${String.format("%.1f", volumeRatioHit)}x")
             if (blockTradeHit) add("حجم درشت / بلوک حقوقی")
             if (pumpHit) add("احتمال پامپ ${stock.pumpScore}٪")
-            if (signalHit) add("امتیاز سیگنال ${stock.signal.score}/100")
+            if (signalHit) add("امتیاز ارزندگی ${stock.signal.score}/100")
             if (queueBreakHit) add("صف‌شکنی و چرخش عمق")
             if (codeToCodeHit) add("کدبه‌کد حمایتی")
         }.joinToString(" • ")
@@ -330,7 +330,7 @@ class MarketAlertWorker(
                     "هشدارهای لحظه‌ای بورس",
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = "اعلان سیگنال‌های قوی، کدبه‌کد و پتانسیل پامپ/دامپ نمادهای دیده‌بان"
+                    description = "اعلان فرصت‌های ارزنده، کدبه‌کد و پتانسیل پامپ/دامپ نمادهای دیده‌بان"
                 }
                 val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 manager.createNotificationChannel(channel)
