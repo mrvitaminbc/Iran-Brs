@@ -141,7 +141,9 @@ fun NewsAndInsiderScreen(
         is MarketUiState.Loading -> {
             ShimmerMarketLoadingView(
                 statusLabel = "در حال دریافت اخبار کدال، ناظر و ردپای پیش‌خبر...",
-                modifier = modifier
+                modifier = modifier,
+                onEnterSandbox = onEnterSandbox,
+                onOpenSettings = onOpenSettings
             )
         }
         is MarketUiState.Error -> {

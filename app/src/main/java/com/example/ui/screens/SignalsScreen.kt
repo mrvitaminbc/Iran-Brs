@@ -146,7 +146,9 @@ fun SignalsScreen(
         is MarketUiState.Loading -> {
             ShimmerMarketLoadingView(
                 statusLabel = "در حال پویش چندبعدی نمادهای ارزنده، بنیادی و بازار اختیار...",
-                modifier = modifier
+                modifier = modifier,
+                onEnterSandbox = onEnterSandbox,
+                onOpenSettings = onOpenSettings
             )
         }
         is MarketUiState.Error -> {

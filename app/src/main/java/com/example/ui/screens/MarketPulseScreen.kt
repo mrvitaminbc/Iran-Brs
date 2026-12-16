@@ -177,7 +177,9 @@ fun MarketPulseScreen(
         is MarketUiState.Loading -> {
             ShimmerMarketLoadingView(
                 statusLabel = "در حال دریافت داده‌های لحظه‌ای از تالارهای بورس تهران...",
-                modifier = modifier
+                modifier = modifier,
+                onEnterSandbox = onEnterSandbox,
+                onOpenSettings = onOpenSettings
             )
         }
         is MarketUiState.Error -> {
@@ -956,12 +958,12 @@ private fun MarketHeroOverviewCard(
                         softWrap = false
                     )
                     Text(
-                        text = "ارزش: ${TseFormatter.marketValueCompact(overview.totalValueRial)}",
+                        text = "ارزش: ${TseFormatter.marketValueCompact(overview.totalValueRial)} • حجم: ${TseFormatter.volumeShort(overview.totalVolume)}",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
-                        softWrap = false
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = TseFormatter.toPersianDigits("منفی: ${overview.declinersCount}"),

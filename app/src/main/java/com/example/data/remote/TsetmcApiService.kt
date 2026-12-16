@@ -108,6 +108,8 @@ interface TsetmcApiService {
             }
             val msg = err.localizedMessage.orEmpty()
             return when {
+                err is kotlinx.coroutines.TimeoutCancellationException ->
+                    "اتمام زمان انتظار (Timeout) در دریافت پاسخ از سرور بورس"
                 err is java.net.SocketTimeoutException || msg.contains("timeout", ignoreCase = true) ->
                     "اتمام زمان انتظار (Timeout) در پاسخگویی سرور بورس"
                 err is java.net.UnknownHostException ->
@@ -124,6 +126,7 @@ interface TsetmcApiService {
         private fun isQuickRetryableIo(err: java.io.IOException): Boolean =
             err !is java.net.SocketTimeoutException &&
                 err !is java.net.UnknownHostException &&
+                err !is java.net.ConnectException &&
                 err !is javax.net.ssl.SSLException
 
         private fun buildConfiguredBuilder(
@@ -132,10 +135,10 @@ interface TsetmcApiService {
             val builder = OkHttpClient.Builder()
                 .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
                 .retryOnConnectionFailure(true)
-                .connectTimeout(5, TimeUnit.SECONDS)
-                .readTimeout(9, TimeUnit.SECONDS)
-                .writeTimeout(8, TimeUnit.SECONDS)
-                .callTimeout(13, TimeUnit.SECONDS)
+                .connectTimeout(4, TimeUnit.SECONDS)
+                .readTimeout(7, TimeUnit.SECONDS)
+                .writeTimeout(6, TimeUnit.SECONDS)
+                .callTimeout(10, TimeUnit.SECONDS)
 
             if (withCustomInterceptor != null) {
                 builder.addInterceptor(withCustomInterceptor)
@@ -151,7 +154,7 @@ interface TsetmcApiService {
                         val response = chain.proceed(request)
                         if (isIdempotentGet && attempt == 0 && isTransientHttpCode(response.code)) {
                             response.close()
-                            Thread.sleep(200L)
+                            Thread.sleep(150L)
                             attempt++
                             continue
                         }
@@ -159,7 +162,7 @@ interface TsetmcApiService {
                     } catch (io: java.io.IOException) {
                         lastIo = io
                         if (!isIdempotentGet || attempt >= 1 || !isQuickRetryableIo(io)) throw io
-                        Thread.sleep(200L)
+                        Thread.sleep(150L)
                         attempt++
                     }
                 }

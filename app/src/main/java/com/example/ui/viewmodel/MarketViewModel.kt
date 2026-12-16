@@ -16,8 +16,11 @@ import com.example.data.remote.MarketNewsParser
 import com.example.data.repository.DataSourceMode
 import com.example.data.repository.MarketRepository
 import com.example.domain.BuyQueueAnalyzerEngine
+import com.example.domain.DashboardBoardScope
 import com.example.domain.IpoRadarEngine
 import com.example.domain.MarketClock
+import com.example.domain.MarketOverviewDashboardEngine
+import com.example.domain.MarketOverviewDashboardSummary
 import com.example.domain.MarketSessionStatus
 import com.example.domain.OfflineBackupPayload
 import com.example.domain.OptionsAndEtfAnalyzer
@@ -84,6 +87,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -274,6 +278,11 @@ class MarketViewModel(
     private val _buyQueueFilter = MutableStateFlow(BuyQueueFilter.ALL)
     val buyQueueFilter: StateFlow<BuyQueueFilter> = _buyQueueFilter.asStateFlow()
 
+    private val _dashboardBoardScope = MutableStateFlow(DashboardBoardScope.ALL)
+    val dashboardBoardScope: StateFlow<DashboardBoardScope> = _dashboardBoardScope.asStateFlow()
+
+    private val _observedTotalIndexPoints = MutableStateFlow<List<Double>>(emptyList())
+
     private val _discoveryCandles = MutableStateFlow<Map<String, List<DailyCandle>>>(emptyMap())
     private val _discoveryBenchmarkCandles = MutableStateFlow<List<DailyCandle>>(emptyList())
     private val _discoveryMultiDayFlows = MutableStateFlow<Map<String, MultiDayFlowSummary>>(emptyMap())
@@ -330,6 +339,7 @@ class MarketViewModel(
     private val _customApiTestState = MutableStateFlow<CustomApiTestState>(CustomApiTestState.Idle)
     val customApiTestState: StateFlow<CustomApiTestState> = _customApiTestState.asStateFlow()
 
+    private var refreshJob: Job? = null
     private var prefetchJob: Job? = null
     private var phase2EnrichJob: Job? = null
 
@@ -599,6 +609,34 @@ class MarketViewModel(
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BuyQueueMarketSummary())
 
+    val dashboardSummary: StateFlow<MarketOverviewDashboardSummary?> = combine(
+        _marketState,
+        _dashboardBoardScope
+    ) { state, scope ->
+        if (state !is MarketUiState.Ready) return@combine null
+        MarketOverviewDashboardEngine.buildDashboardSummary(
+            overview = state.overview,
+            stocks = state.stocks,
+            boardScope = scope,
+            leaderboardLimit = 8
+        )
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val dashboardIndexSeries: StateFlow<List<Double>> = combine(
+        _marketState,
+        _observedTotalIndexPoints,
+        _discoveryBenchmarkCandles
+    ) { state, observed, benchmark ->
+        val ready = state as? MarketUiState.Ready ?: return@combine emptyList()
+        MarketOverviewDashboardEngine.buildIndexTrendSeries(
+            overview = ready.overview,
+            observedPoints = observed,
+            benchmarkCloses = benchmark.map { it.close }
+        )
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     private var refreshLoopJob: Job? = null
 
     init {
@@ -688,15 +726,25 @@ class MarketViewModel(
     }
 
     fun refreshMarket(showLoadingOnEmpty: Boolean = false) {
-        viewModelScope.launch {
+        refreshJob?.cancel()
+        phase2EnrichJob?.cancel()
+        refreshJob = viewModelScope.launch {
             _sessionStatus.value = MarketClock.currentStatus()
             if (showLoadingOnEmpty && _marketState.value !is MarketUiState.Ready) {
                 _marketState.value = MarketUiState.Loading
             }
             _isRefreshing.value = true
-            phase2EnrichJob?.cancel()
             try {
-                val coreResult = repository.fetchCoreMarketFeed(useSandbox = _useSandboxMode.value)
+                val useSandbox = _useSandboxMode.value
+                val coreResult = if (useSandbox) {
+                    repository.fetchCoreMarketFeed(useSandbox = true)
+                } else {
+                    withTimeoutOrNull(22_000L) {
+                        repository.fetchCoreMarketFeed(useSandbox = false)
+                    } ?: throw IllegalStateException(
+                        "اتمام زمان انتظار (Timeout) در دریافت داده از سرور بورس. در صورت استفاده از اینترنت غیرایرانی یا VPN، از تنظیم پروکسی/API یا حالت آفلاین استفاده کنید."
+                    )
+                }
                 val coreBundle = coreResult.bundle
                 val prevReady = _marketState.value as? MarketUiState.Ready
                 val mergedOptions = if (coreBundle.optionsSummary.contracts.isNotEmpty() || prevReady == null) {
@@ -721,6 +769,7 @@ class MarketViewModel(
                     marketSentiment = coreBundle.marketSentiment,
                     liveConnectionWarning = null
                 )
+                recordObservedIndexPoint(coreBundle.overview.totalIndex)
                 WidgetSnapshotStore.save(appContext, coreBundle.overview, coreBundle.stocks, watchlistCodes.value)
                 MarketSummaryWidgetProvider.requestUpdateAll(appContext)
                 _isRefreshing.value = false
@@ -771,6 +820,14 @@ class MarketViewModel(
                 } else {
                     runDeepValueDiscoveryScan(force = true)
                     runBuyQueueDeepScan(force = true)
+                }
+            } catch (e: TimeoutCancellationException) {
+                val errMsg = "اتمام زمان انتظار در دریافت داده‌های بورس تهران. لطفاً اتصال اینترنت، VPN یا تنظیم پروکسی را بررسی کنید."
+                val cur = _marketState.value
+                if (cur is MarketUiState.Ready) {
+                    _marketState.value = cur.copy(liveConnectionWarning = errMsg)
+                } else {
+                    _marketState.value = MarketUiState.Error(errMsg)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -922,6 +979,18 @@ class MarketViewModel(
 
     fun selectMarketSort(sort: MarketSortOption) {
         _marketSort.value = sort
+    }
+
+    fun selectDashboardBoardScope(scope: DashboardBoardScope) {
+        _dashboardBoardScope.value = scope
+    }
+
+    private fun recordObservedIndexPoint(totalIndex: Double) {
+        if (totalIndex <= 0.0) return
+        val current = _observedTotalIndexPoints.value
+        if (current.lastOrNull() != totalIndex) {
+            _observedTotalIndexPoints.value = (current + totalIndex).takeLast(36)
+        }
     }
 
     fun selectDiscoveryFilter(filter: ValueDiscoveryFilter) {

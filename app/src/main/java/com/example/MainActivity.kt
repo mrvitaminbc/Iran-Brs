@@ -45,12 +45,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -121,6 +123,7 @@ import com.example.ui.components.PulsingLiveDot
 import com.example.ui.components.TseFormatter
 import com.example.ui.components.directionalTabTransition
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.MarketOverviewDashboardScreen
 import com.example.ui.screens.MarketPulseScreen
 import com.example.ui.screens.NewsAndInsiderScreen
 import com.example.ui.screens.SettingsScreen
@@ -344,6 +347,9 @@ fun TseSignalAppRoot(
     val backupStatusMessage by viewModel.backupStatusMessage.collectAsStateWithLifecycle()
     val customApiConfig by viewModel.customApiConfig.collectAsStateWithLifecycle()
     val customApiTestState by viewModel.customApiTestState.collectAsStateWithLifecycle()
+    val dashboardSummary by viewModel.dashboardSummary.collectAsStateWithLifecycle()
+    val dashboardIndexSeries by viewModel.dashboardIndexSeries.collectAsStateWithLifecycle()
+    val dashboardBoardScope by viewModel.dashboardBoardScope.collectAsStateWithLifecycle()
 
     if (detailState !is DetailUiState.Closed) {
         SymbolDetailScreen(
@@ -368,8 +374,9 @@ fun TseSignalAppRoot(
         return
     }
 
-    // 4 clean primary destinations in RTL floating capsule dock; Settings opens in a top-bar modal sheet
+    // 5 primary destinations in RTL floating capsule dock; Settings opens in a top-bar modal sheet
     val tabs = listOf(
+        NavTab(R.string.nav_dashboard, Icons.Filled.Dashboard, Icons.Outlined.Dashboard, "nav_dashboard"),
         NavTab(R.string.nav_market, Icons.AutoMirrored.Filled.ShowChart, Icons.AutoMirrored.Outlined.ShowChart, "nav_market"),
         NavTab(R.string.nav_ai_desk, Icons.Filled.Star, Icons.Outlined.StarBorder, "nav_ai_desk"),
         NavTab(R.string.nav_signals, Icons.Filled.Analytics, Icons.Outlined.Analytics, "nav_signals"),
@@ -475,7 +482,7 @@ fun TseSignalAppRoot(
                                         .clip(RoundedCornerShape(50))
                                         .background(pillBg)
                                         .border(0.8.dp, pillAccent.copy(alpha = 0.55f), RoundedCornerShape(50))
-                                        .clickable { selectedTab = 1 }
+                                        .clickable { selectedTab = 2 }
                                         .padding(horizontal = 10.dp, vertical = 6.dp)
                                         .testTag("top_portfolio_summary_pill"),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -602,34 +609,36 @@ fun TseSignalAppRoot(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(50))
-                                                .background(pillBg)
-                                                .padding(horizontal = 16.dp, vertical = 4.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                                contentDescription = stringResource(tab.titleRes),
-                                                tint = contentTint,
-                                                modifier = Modifier.size(20.dp)
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(pillBg)
+                                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                    contentDescription = stringResource(tab.titleRes),
+                                                    tint = contentTint,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = when (idx) {
+                                                    0 -> "داشبورد"
+                                                    1 -> "بازار"
+                                                    2 -> "دیده‌بان"
+                                                    3 -> "ارزنده‌ها"
+                                                    else -> "کدال"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontSize = 10.sp,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = contentTint
                                             )
-                                        }
-                                        Text(
-                                            text = when (idx) {
-                                                0 -> "بازار"
-                                                1 -> "دیده‌بان"
-                                                2 -> "ارزنده‌ها"
-                                                else -> "کدال"
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            color = contentTint
-                                        )
                                     }
                                 }
                             }
@@ -691,7 +700,28 @@ fun TseSignalAppRoot(
                         label = "main_tab_transition"
                     ) { tabIdx ->
                         when (tabIdx) {
-                            0 -> MarketPulseScreen(
+                            0 -> MarketOverviewDashboardScreen(
+                                marketState = marketState,
+                                dashboardSummary = dashboardSummary,
+                                indexSeries = dashboardIndexSeries,
+                                selectedScope = dashboardBoardScope,
+                                sessionStatus = sessionStatus,
+                                refreshIntervalSeconds = refreshSeconds,
+                                isRefreshing = isRefreshing,
+                                onSelectScope = viewModel::selectDashboardBoardScope,
+                                onRefresh = { viewModel.refreshMarket(showLoadingOnEmpty = false) },
+                                onRetryLive = viewModel::retryLiveConnection,
+                                onEnterSandbox = viewModel::switchToSandboxMode,
+                                onOpenSymbol = viewModel::openSymbolDetail,
+                                onNavigateToMarketList = { filter, sort ->
+                                    viewModel.selectMarketFilter(filter)
+                                    viewModel.selectMarketSort(sort)
+                                    selectedTab = 1
+                                },
+                                onOpenSettings = { showSettingsSheet = true },
+                                modifier = contentModifier
+                            )
+                            1 -> MarketPulseScreen(
                                 marketState = marketState,
                                 sessionStatus = sessionStatus,
                                 filteredStocks = filteredStocks,
@@ -712,7 +742,7 @@ fun TseSignalAppRoot(
                                 onOpenIpoRadar = {
                                     newsRequestedSubTab = 2
                                     newsRequestedSubTabNonce += 1
-                                    selectedTab = 3
+                                    selectedTab = 4
                                 },
                                 modifier = contentModifier,
                                 pinnedCodes = pinnedCodes,
@@ -724,7 +754,7 @@ fun TseSignalAppRoot(
                                 simpleUiMode = simpleUiMode,
                                 onToggleSimpleUiMode = viewModel::setSimpleUiMode
                             )
-                            1 -> WatchlistAndAiScreen(
+                            2 -> WatchlistAndAiScreen(
                                 marketState = marketState,
                                 watchlistCodes = watchlistCodes,
                                 portfolios = portfolios,
@@ -757,7 +787,7 @@ fun TseSignalAppRoot(
                                 onDeleteAlertRule = viewModel::deleteAlertRule,
                                 modifier = contentModifier
                             )
-                            2 -> SignalsScreen(
+                            3 -> SignalsScreen(
                                 marketState = marketState,
                                 valuableStocks = valuableStocks,
                                 activeFilter = discoveryFilter,
