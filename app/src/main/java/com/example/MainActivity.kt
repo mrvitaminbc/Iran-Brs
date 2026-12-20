@@ -55,8 +55,10 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -77,6 +79,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -90,8 +93,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -122,13 +128,13 @@ import com.example.model.StockSnapshot
 import com.example.ui.components.PulsingLiveDot
 import com.example.ui.components.TseFormatter
 import com.example.ui.components.directionalTabTransition
-import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.MarketOverviewDashboardScreen
 import com.example.ui.screens.MarketPulseScreen
 import com.example.ui.screens.NewsAndInsiderScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SignalsScreen
 import com.example.ui.screens.SymbolDetailScreen
+import com.example.ui.screens.UserProfileContent
 import com.example.ui.screens.WatchlistAndAiScreen
 import com.example.ui.theme.LocalFinancialColors
 import com.example.ui.theme.TseSignalTheme
@@ -161,125 +167,106 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         val prefsRepo = UserPreferencesRepository(applicationContext)
-        val (initialGuestMode, initialBypass, initialDarkTheme) = runCatching {
+        val initialBypass = runCatching {
             runBlocking(Dispatchers.IO) {
-                Triple(
-                    prefsRepo.guestModeEnabled.first(),
-                    prefsRepo.offlineGoogleBypassEnabled.first(),
-                    prefsRepo.darkThemeEnabled.first()
-                )
+                prefsRepo.offlineGoogleBypassEnabled.first()
             }
-        }.getOrDefault(Triple(false, false, false))
+        }.getOrDefault(false)
 
         setContent {
             val auth = remember { runCatching { Firebase.auth }.getOrNull() }
             val currentUser: FirebaseUser? by (auth?.authStateFlow() ?: flowOf(null))
                 .collectAsStateWithLifecycle(initialValue = runCatching { auth?.currentUser }.getOrNull())
-            val guestModeEnabled by prefsRepo.guestModeEnabled.collectAsStateWithLifecycle(initialValue = initialGuestMode)
             val offlineGoogleBypass by prefsRepo.offlineGoogleBypassEnabled.collectAsStateWithLifecycle(initialValue = initialBypass)
-            val darkThemePref by prefsRepo.darkThemeEnabled.collectAsStateWithLifecycle(initialValue = initialDarkTheme)
             val scope = rememberCoroutineScope()
             val context = LocalContext.current
             val credentialManager = remember(context) { CredentialManager.create(context) }
 
-            var isSigningInFromSettings by remember { mutableStateOf(false) }
-            var settingsAuthMessage by remember { mutableStateOf<String?>(null) }
+            var isSigningInFromProfile by remember { mutableStateOf(false) }
+            var profileAuthMessage by remember { mutableStateOf<String?>(null) }
 
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 val user = currentUser
-                if (user == null && !guestModeEnabled) {
-                    TseSignalTheme(darkTheme = darkThemePref) {
-                        AuthScreen(
-                            onAuthSuccess = {
-                                scope.launch { prefsRepo.setGuestModeEnabled(false) }
-                            },
-                            onContinueAsGuest = {
-                                scope.launch { prefsRepo.setGuestModeEnabled(true) }
-                            }
-                        )
-                    }
-                } else {
-                    val isLocalOnlyMode = (user == null) || offlineGoogleBypass
-                    val effectiveUid = if (isLocalOnlyMode) "local_guest" else user.uid
-                    key(effectiveUid) {
-                        val viewModel: MarketViewModel = viewModel(
-                            key = effectiveUid,
-                            factory = viewModelFactory {
-                                initializer {
-                                    val app = checkNotNull(this[APPLICATION_KEY]) {
-                                        "APPLICATION_KEY missing from CreationExtras"
-                                    }
-                                    val cacheDao = MarketCacheDatabase.getInstance(app.applicationContext).marketCacheDao()
-                                    val userRepo = if (isLocalOnlyMode) {
+                val isLocalOnlyMode = (user == null) || offlineGoogleBypass
+                val effectiveUid = if (isLocalOnlyMode) "local_guest" else user.uid
+                key(effectiveUid) {
+                    val viewModel: MarketViewModel = viewModel(
+                        key = effectiveUid,
+                        factory = viewModelFactory {
+                            initializer {
+                                val app = checkNotNull(this[APPLICATION_KEY]) {
+                                    "APPLICATION_KEY missing from CreationExtras"
+                                }
+                                val cacheDao = MarketCacheDatabase.getInstance(app.applicationContext).marketCacheDao()
+                                val userRepo = if (isLocalOnlyMode) {
+                                    LocalUserDataRepository(prefsRepo, cacheDao)
+                                } else {
+                                    runCatching {
+                                        val databaseId = app.getString(R.string.firestore_database_id)
+                                        FirestoreUserRepository(FirebaseFirestore.getInstance(databaseId))
+                                    }.getOrElse {
                                         LocalUserDataRepository(prefsRepo, cacheDao)
-                                    } else {
-                                        runCatching {
-                                            val databaseId = app.getString(R.string.firestore_database_id)
-                                            FirestoreUserRepository(FirebaseFirestore.getInstance(databaseId))
-                                        }.getOrElse {
-                                            LocalUserDataRepository(prefsRepo, cacheDao)
-                                        }
                                     }
-                                    MarketViewModel(
-                                        appContext = app.applicationContext,
-                                        currentUserId = effectiveUid,
-                                        userDisplayName = if (isLocalOnlyMode) "کاربر محلی" else user.displayName,
-                                        userRepository = userRepo,
-                                        aiRepository = FirebaseAiAnalysisRepository(),
-                                        isLocalOnlyMode = isLocalOnlyMode
-                                    )
+                                }
+                                MarketViewModel(
+                                    appContext = app.applicationContext,
+                                    currentUserId = effectiveUid,
+                                    userDisplayName = if (isLocalOnlyMode) "کاربر محلی" else user.displayName,
+                                    userRepository = userRepo,
+                                    aiRepository = FirebaseAiAnalysisRepository(),
+                                    isLocalOnlyMode = isLocalOnlyMode
+                                )
+                            }
+                        }
+                    )
+                    val darkTheme by viewModel.darkThemeEnabled.collectAsStateWithLifecycle()
+
+                    TseSignalTheme(darkTheme = darkTheme) {
+                        TseSignalAppRoot(
+                            viewModel = viewModel,
+                            userDisplayName = user?.displayName,
+                            userEmail = user?.email,
+                            isGuestUser = (user == null),
+                            isLocalOnlyMode = isLocalOnlyMode,
+                            offlineGoogleBypass = offlineGoogleBypass,
+                            isSigningIn = isSigningInFromProfile,
+                            authActionMessage = profileAuthMessage,
+                            onToggleOfflineGoogleBypass = { enable ->
+                                scope.launch { prefsRepo.setOfflineGoogleBypassEnabled(enable) }
+                            },
+                            onSignInWithGoogle = {
+                                profileAuthMessage = null
+                                isSigningInFromProfile = true
+                                onGoogleSignInClicked(
+                                    context = context,
+                                    credentialManager = credentialManager,
+                                    onAuthSuccess = {
+                                        isSigningInFromProfile = false
+                                        profileAuthMessage = null
+                                        scope.launch {
+                                            prefsRepo.setGuestModeEnabled(false)
+                                            prefsRepo.setOfflineGoogleBypassEnabled(false)
+                                        }
+                                    },
+                                    onAuthError = { msg ->
+                                        isSigningInFromProfile = false
+                                        profileAuthMessage = msg
+                                    },
+                                    scope = scope,
+                                    onAuthCancelled = {
+                                        isSigningInFromProfile = false
+                                    }
+                                )
+                            },
+                            onSignOut = {
+                                signOut(credentialManager = credentialManager, scope = scope) {
+                                    scope.launch {
+                                        prefsRepo.setOfflineGoogleBypassEnabled(false)
+                                        prefsRepo.setGuestModeEnabled(true)
+                                    }
                                 }
                             }
                         )
-                        val darkTheme by viewModel.darkThemeEnabled.collectAsStateWithLifecycle()
-
-                        TseSignalTheme(darkTheme = darkTheme) {
-                            TseSignalAppRoot(
-                                viewModel = viewModel,
-                                userDisplayName = user?.displayName,
-                                userEmail = user?.email,
-                                isGuestUser = (user == null),
-                                isLocalOnlyMode = isLocalOnlyMode,
-                                offlineGoogleBypass = offlineGoogleBypass,
-                                isSigningIn = isSigningInFromSettings,
-                                authActionMessage = settingsAuthMessage,
-                                onToggleOfflineGoogleBypass = { enable ->
-                                    scope.launch { prefsRepo.setOfflineGoogleBypassEnabled(enable) }
-                                },
-                                onSignInWithGoogle = {
-                                    settingsAuthMessage = null
-                                    isSigningInFromSettings = true
-                                    onGoogleSignInClicked(
-                                        context = context,
-                                        credentialManager = credentialManager,
-                                        onAuthSuccess = {
-                                            isSigningInFromSettings = false
-                                            settingsAuthMessage = null
-                                            scope.launch {
-                                                prefsRepo.setGuestModeEnabled(false)
-                                                prefsRepo.setOfflineGoogleBypassEnabled(false)
-                                            }
-                                        },
-                                        onAuthError = { msg ->
-                                            isSigningInFromSettings = false
-                                            settingsAuthMessage = msg
-                                        },
-                                        scope = scope,
-                                        onAuthCancelled = {
-                                            isSigningInFromSettings = false
-                                        }
-                                    )
-                                },
-                                onSignOut = {
-                                    signOut(credentialManager = credentialManager, scope = scope) {
-                                        scope.launch {
-                                            prefsRepo.setOfflineGoogleBypassEnabled(false)
-                                            prefsRepo.setGuestModeEnabled(false)
-                                        }
-                                    }
-                                }
-                            )
-                        }
                     }
                 }
             }
@@ -384,6 +371,7 @@ fun TseSignalAppRoot(
     )
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
+    var showProfileSheet by rememberSaveable { mutableStateOf(false) }
     var newsRequestedSubTab by rememberSaveable { mutableStateOf<Int?>(null) }
     var newsRequestedSubTabNonce by rememberSaveable { mutableIntStateOf(0) }
     var showQuickSearch by rememberSaveable { mutableStateOf(false) }
@@ -506,40 +494,87 @@ fun TseSignalAppRoot(
                                 }
                             }
 
-                            IconButton(
-                                onClick = { showQuickSearch = true },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color.White.copy(alpha = 0.13f))
-                                    .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
-                                    .testTag("global_quick_search_button")
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Search,
-                                    contentDescription = "جستجوی سریع نماد",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
+                                IconButton(
+                                    onClick = { showQuickSearch = true },
+                                    modifier = Modifier.testTag("global_quick_search_button")
+                                ) {
+                                    GradientHeaderIcon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = "جستجوی سریع نماد",
+                                        brush = Brush.linearGradient(
+                                            colors = listOf(Color(0xFF7DD3FC), Color(0xFF2DD4BF))
+                                        ),
+                                        iconSize = 25.dp
+                                    )
+                                }
 
-                            IconButton(
-                                onClick = { showSettingsSheet = true },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color.White.copy(alpha = 0.13f))
-                                    .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
-                                    .testTag("nav_settings")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Settings,
-                                    contentDescription = stringResource(R.string.nav_settings),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(19.dp)
-                                )
+                                IconButton(
+                                    onClick = { showProfileSheet = true },
+                                    modifier = Modifier.testTag("nav_profile")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        if (!isGuestUser && !userDisplayName.isNullOrBlank()) {
+                                            Text(
+                                                text = userDisplayName.trim().first().uppercase(),
+                                                fontFamily = VazirmatnFamily,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 19.sp,
+                                                color = Color(0xFF4ADE80),
+                                                modifier = Modifier
+                                                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                                                    .drawWithContent {
+                                                        drawContent()
+                                                        drawRect(
+                                                            brush = Brush.linearGradient(
+                                                                colors = listOf(Color(0xFF86EFAC), Color(0xFF2DD4BF))
+                                                            ),
+                                                            blendMode = BlendMode.SrcIn
+                                                        )
+                                                    }
+                                            )
+                                        } else {
+                                            GradientHeaderIcon(
+                                                imageVector = Icons.Rounded.AccountCircle,
+                                                contentDescription = stringResource(R.string.nav_profile),
+                                                brush = Brush.linearGradient(
+                                                    colors = if (isGuestUser) {
+                                                        listOf(Color(0xFFDDD6FE), Color(0xFF60A5FA))
+                                                    } else {
+                                                        listOf(Color(0xFF86EFAC), Color(0xFF2DD4BF))
+                                                    }
+                                                ),
+                                                iconSize = 26.dp
+                                            )
+                                        }
+                                        if (!isGuestUser) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xFF4ADE80))
+                                            )
+                                        }
+                                    }
+                                }
+
+                                IconButton(
+                                    onClick = { showSettingsSheet = true },
+                                    modifier = Modifier.testTag("nav_settings")
+                                ) {
+                                    GradientHeaderIcon(
+                                        imageVector = Icons.Rounded.Settings,
+                                        contentDescription = stringResource(R.string.nav_settings),
+                                        brush = Brush.linearGradient(
+                                            colors = listOf(Color(0xFFFDE68A), Color(0xFFF59E0B))
+                                        ),
+                                        iconSize = 24.dp
+                                    )
+                                }
                             }
                         }
                         Box(
@@ -834,6 +869,67 @@ fun TseSignalAppRoot(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    if (showProfileSheet) {
+        BackHandler { showProfileSheet = false }
+        val profileSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showProfileSheet = false },
+            sheetState = profileSheetState,
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.nav_profile),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    IconButton(
+                        onClick = { showProfileSheet = false },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("close_profile_sheet")
+                    ) {
+                        Icon(Icons.Outlined.Close, contentDescription = "بستن پروفایل کاربری")
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                UserProfileContent(
+                    userDisplayName = userDisplayName,
+                    userEmail = userEmail,
+                    isGuestUser = isGuestUser,
+                    isLocalOnlyMode = isLocalOnlyMode,
+                    offlineGoogleBypass = offlineGoogleBypass,
+                    isSigningIn = isSigningIn,
+                    authActionMessage = authActionMessage,
+                    syncErrorMessage = syncErrorMessage,
+                    watchlistCount = watchlistCodes.size,
+                    portfoliosCount = portfolios.size,
+                    alertRulesCount = alertRules.size,
+                    journalCount = tradeJournal.size,
+                    onSignInWithGoogle = onSignInWithGoogle,
+                    onSignOut = onSignOut,
+                    onToggleOfflineGoogleBypass = onToggleOfflineGoogleBypass,
+                    onDismissSyncError = viewModel::clearSyncError,
+                    onOpenSettings = {
+                        showProfileSheet = false
+                        showSettingsSheet = true
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 640.dp)
+                )
             }
         }
     }
@@ -1179,5 +1275,27 @@ private fun QuickSymbolSearchDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("بستن") }
         }
+    )
+}
+
+@Composable
+private fun GradientHeaderIcon(
+    imageVector: ImageVector,
+    contentDescription: String,
+    brush: Brush,
+    iconSize: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier
+) {
+    Icon(
+        imageVector = imageVector,
+        contentDescription = contentDescription,
+        tint = Color.White,
+        modifier = modifier
+            .size(iconSize)
+            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+            .drawWithContent {
+                drawContent()
+                drawRect(brush = brush, blendMode = BlendMode.SrcIn)
+            }
     )
 }

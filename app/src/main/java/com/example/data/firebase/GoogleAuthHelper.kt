@@ -32,6 +32,12 @@ import java.net.UnknownHostException
 
 private const val TAG = "Auth"
 
+private tailrec fun Context?.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         trySend(firebaseAuth.currentUser)
@@ -69,7 +75,7 @@ fun attemptAutoSignIn(
 
     scope.launch {
         try {
-            val activityContext = context as? Activity ?: run {
+            val activityContext = context.findActivity() ?: run {
                 onUnauthenticated()
                 return@launch
             }
@@ -117,7 +123,7 @@ fun onGoogleSignInClicked(
 
     scope.launch {
         try {
-            val activity = context as? Activity
+            val activity = context.findActivity()
             if (activity == null) {
                 onAuthError("خطای داخلی در دسترسی به Activity برای ورود")
                 return@launch

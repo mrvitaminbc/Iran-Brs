@@ -6,6 +6,7 @@
     <string name="nav_radar">اخبار</string>
     <string name="nav_ai_desk">دیده‌بان و تحلیل</string>
     <string name="nav_settings">تنظیمات</string>
+    <string name="nav_profile">پروفایل کاربری</string>
     <string name="search_symbol_hint">جستجوی نماد یا نام شرکت (مثلاً فولاد، فملی، خودرو)...</string>
     <string name="live_connected">متصل به بورس تهران (لحظه‌ای)</string>
     <string name="custom_api_connected">متصل به API شخصی / عمومی</string>
@@ -14,6 +15,7 @@
     <string name="enter_sandbox">بررسی ابزارها در حالت آفلاین</string>
     <string name="ai_placeholder_notice">تحلیل هوش مصنوعی در حالت نمونه نمایش داده می‌شود — برای اتصال به Gemini رایگان، راه‌اندازی Firebase AI Logic لازم است.</string>
     <string name="sign_in_with_google">ورود با حساب گوگل</string>
+    <string name="sign_in_or_register_google">ثبت‌نام / ورود با حساب گوگل</string>
     <string name="continue_without_login">ادامه بدون ورود (اینترنت ملی / محلی)</string>
     <string name="sign_out">خروج از حساب</string>
     <string name="widget_market_description">نمایش لحظه‌ای شاخص کل، هم‌وزن و نمادهای دیده‌بان بورس تهران</string>

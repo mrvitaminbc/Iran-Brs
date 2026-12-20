@@ -73,7 +73,7 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     val guestModeEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[Keys.GUEST_MODE_ENABLED] ?: false
+        prefs[Keys.GUEST_MODE_ENABLED] ?: true
     }
 
     val offlineGoogleBypassEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->

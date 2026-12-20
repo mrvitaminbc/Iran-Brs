@@ -1116,22 +1116,29 @@ fun SettingsScreen(
                                     Icon(Icons.AutoMirrored.Outlined.Login, contentDescription = null, modifier = Modifier.size(16.dp))
                                 }
                                 Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.sign_in_with_google), maxLines = 2, lineHeight = 18.sp, textAlign = TextAlign.Center)
+                                Text(
+                                    text = if (isGuestUser) stringResource(R.string.sign_in_or_register_google) else stringResource(R.string.sign_in_with_google),
+                                    maxLines = 2,
+                                    lineHeight = 18.sp,
+                                    textAlign = TextAlign.Center
+                                )
                             }
                         }
 
-                        OutlinedButton(
-                            onClick = onSignOut,
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("settings_signout_button")
-                        ) {
-                            Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (isGuestUser) "بازگشت به ورود" else stringResource(R.string.sign_out), maxLines = 2, lineHeight = 18.sp, textAlign = TextAlign.Center)
+                        if (!isGuestUser) {
+                            OutlinedButton(
+                                onClick = onSignOut,
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_signout_button")
+                            ) {
+                                Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.sign_out), maxLines = 2, lineHeight = 18.sp, textAlign = TextAlign.Center)
+                            }
                         }
                     }
                 }
