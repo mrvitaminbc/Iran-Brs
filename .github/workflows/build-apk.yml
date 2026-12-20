@@ -35,9 +35,11 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Prepare keystore and environment files
+      - name: Prepare keystore, google-services, and env files
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
           chmod +x gradlew
 
@@ -59,6 +61,20 @@ jobs:
                 -dname "CN=Android Debug,O=Android,C=US"
             fi
           fi
+
+          if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            mkdir -p app
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+          fi
+
+          WEB_CLIENT_ID="${GOOGLE_WEB_CLIENT_ID:-123456789012-ciplaceholderclientid.apps.googleusercontent.com}"
+          mkdir -p app/src/debug/res/values
+          cat <<EOF > app/src/debug/res/values/google_auth.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="default_web_client_id" translatable="false">${WEB_CLIENT_ID}</string>
+          </resources>
+          EOF
 
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
