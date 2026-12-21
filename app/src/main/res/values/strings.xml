@@ -7,6 +7,7 @@
     <string name="nav_ai_desk">دیده‌بان و تحلیل</string>
     <string name="nav_settings">تنظیمات</string>
     <string name="nav_profile">پروفایل کاربری</string>
+    <string name="nav_education">آموزش</string>
     <string name="search_symbol_hint">جستجوی نماد یا نام شرکت (مثلاً فولاد، فملی، خودرو)...</string>
     <string name="live_connected">متصل به بورس تهران (لحظه‌ای)</string>
     <string name="custom_api_connected">متصل به API شخصی / عمومی</string>

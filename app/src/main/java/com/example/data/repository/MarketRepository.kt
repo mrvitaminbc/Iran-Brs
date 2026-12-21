@@ -1717,18 +1717,30 @@ class MarketRepository(
         }
 
         fun mergePreservingRichFields(base: RawMarketItem, preferred: RawMarketItem): RawMarketItem {
+            val effMinAllowed = if (preferred.minAllowedPrice > 0L) preferred.minAllowedPrice else base.minAllowedPrice
+            val effMaxAllowed = if (preferred.maxAllowedPrice > 0L) preferred.maxAllowedPrice else base.maxAllowedPrice
+            val effBoard = preferred.board
+            val repairedYesterday = com.example.model.PriceChangeSanity.repairYesterdayPriceIfCorrupted(
+                rawYesterday = if (preferred.yesterdayPrice > 0L) preferred.yesterdayPrice else base.yesterdayPrice,
+                lastPrice = preferred.lastPrice,
+                closingPrice = preferred.closingPrice,
+                minAllowedPrice = effMinAllowed,
+                maxAllowedPrice = effMaxAllowed,
+                board = effBoard
+            )
             return preferred.copy(
                 symbol = preferred.symbol.ifBlank { base.symbol },
                 name = preferred.name.ifBlank { base.name },
                 isin = preferred.isin.ifBlank { base.isin },
                 sectorName = preferred.sectorName.ifBlank { base.sectorName },
+                yesterdayPrice = repairedYesterday,
                 baseVolume = if (preferred.baseVolume > 0L) preferred.baseVolume else base.baseVolume,
                 eps = preferred.eps ?: base.eps,
                 pe = preferred.pe ?: base.pe,
                 sectorPe = preferred.sectorPe ?: base.sectorPe,
                 totalShares = if (preferred.totalShares > 0L) preferred.totalShares else base.totalShares,
-                minAllowedPrice = if (preferred.minAllowedPrice > 0L) preferred.minAllowedPrice else base.minAllowedPrice,
-                maxAllowedPrice = if (preferred.maxAllowedPrice > 0L) preferred.maxAllowedPrice else base.maxAllowedPrice,
+                minAllowedPrice = effMinAllowed,
+                maxAllowedPrice = effMaxAllowed,
                 orderBook = if (preferred.orderBook.isNotEmpty()) preferred.orderBook else base.orderBook
             )
         }
@@ -2009,15 +2021,16 @@ class MarketRepository(
                         it.board != MarketBoard.OTHER &&
                         (
                             (it.maxAllowedPrice > 0L && it.lastPrice >= (it.maxAllowedPrice * 0.975).toLong()) ||
-                                (it.yesterdayPrice > 0L && ((it.lastPrice - it.yesterdayPrice).toDouble() / it.yesterdayPrice) * 100.0 >= 2.2) ||
-                                (it.lastPrice > 0L && it.lastPrice == it.maxPrice && it.lastPrice > it.yesterdayPrice)
+                                (com.example.model.PriceChangeSanity.safeLastChangePct(it.lastPrice, it.yesterdayPrice, it.board, it.minAllowedPrice, it.maxAllowedPrice) >= 2.2) ||
+                                (it.lastPrice > 0L && it.lastPrice == it.maxPrice && it.lastPrice > it.yesterdayPrice &&
+                                    com.example.model.PriceChangeSanity.isReliablePair(it.lastPrice, it.yesterdayPrice, it.board, it.minAllowedPrice, it.maxAllowedPrice))
                             )
                 }
                 .groupBy { it.board }
                 .values
                 .flatMap { list ->
                     list.sortedByDescending {
-                        if (it.yesterdayPrice > 0L) (it.lastPrice - it.yesterdayPrice).toDouble() / it.yesterdayPrice else 0.0
+                        com.example.model.PriceChangeSanity.safeLastChangePct(it.lastPrice, it.yesterdayPrice, it.board, it.minAllowedPrice, it.maxAllowedPrice)
                     }.take(16)
                 }
                 .take(56)
@@ -2423,7 +2436,15 @@ class MarketRepository(
         val prev = if (lastActiveIdx >= 1) daily.getOrNull(lastActiveIdx - 1) else null
         val last = latest.last.toLong().takeIf { it > 0L } ?: latest.close.toLong().takeIf { it > 0L } ?: return null
         val closing = latest.close.toLong().takeIf { it > 0L } ?: last
-        val yesterday = prev?.close?.toLong()?.takeIf { it > 0L } ?: base.yesterdayPrice.takeIf { it > 0L } ?: closing
+        val rawPrevClose = prev?.close?.toLong()?.takeIf { it > 0L } ?: base.yesterdayPrice.takeIf { it > 0L } ?: closing
+        val yesterday = com.example.model.PriceChangeSanity.repairYesterdayPriceIfCorrupted(
+            rawYesterday = rawPrevClose,
+            lastPrice = last,
+            closingPrice = closing,
+            minAllowedPrice = base.minAllowedPrice,
+            maxAllowedPrice = base.maxAllowedPrice,
+            board = base.board
+        )
         val updatedPe = if (base.eps != null && base.eps > 0.0 && closing > 0L) closing.toDouble() / base.eps else base.pe
         return base.copy(
             openPrice = latest.open.toLong().takeIf { it > 0L } ?: last,

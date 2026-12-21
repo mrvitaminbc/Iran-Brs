@@ -133,15 +133,23 @@ object MarketSortHelper {
     fun sortStocks(stocks: List<StockSnapshot>, option: MarketSortOption): List<StockSnapshot> = when (option) {
         MarketSortOption.VALUE_DESC -> stocks.sortedByDescending { it.valueRial }
         MarketSortOption.GAINERS_DESC -> stocks.sortedWith(
-            compareByDescending<StockSnapshot> { it.lastChangePct }
+            compareByDescending<StockSnapshot> { !it.isPriceChangeAnomalous && (it.volume > 0L || it.tradeCount > 0) }
+                .thenByDescending { !it.isPriceChangeAnomalous }
+                .thenByDescending { it.board != MarketBoard.OPTIONS && it.board != MarketBoard.OTHER }
+                .thenByDescending { it.lastChangePct }
                 .thenByDescending { it.valueRial }
         )
         MarketSortOption.LOSERS_ASC -> stocks.sortedWith(
-            compareBy<StockSnapshot> { it.lastChangePct }
+            compareByDescending<StockSnapshot> { !it.isPriceChangeAnomalous && (it.volume > 0L || it.tradeCount > 0) }
+                .thenByDescending { !it.isPriceChangeAnomalous }
+                .thenByDescending { it.board != MarketBoard.OPTIONS && it.board != MarketBoard.OTHER }
+                .thenBy { it.lastChangePct }
                 .thenByDescending { it.valueRial }
         )
         MarketSortOption.CLOSING_GAINERS_DESC -> stocks.sortedWith(
-            compareByDescending<StockSnapshot> { it.closingChangePct }
+            compareByDescending<StockSnapshot> { !it.isPriceChangeAnomalous && (it.volume > 0L || it.tradeCount > 0) }
+                .thenByDescending { !it.isPriceChangeAnomalous }
+                .thenByDescending { it.closingChangePct }
                 .thenByDescending { it.valueRial }
         )
         MarketSortOption.VOLUME_DESC -> stocks.sortedWith(

@@ -21,6 +21,7 @@ import com.example.model.MultiDayFlowSummary
 import com.example.model.NewsImpact
 import com.example.model.OrderBookLevel
 import com.example.model.PreNewsAnomaly
+import com.example.model.PriceChangeSanity
 import com.example.model.PumpDumpAlert
 import com.example.model.RadarAlertType
 import com.example.model.SectorRotationStat
@@ -55,8 +56,16 @@ object SignalAndRadarEngine {
         nowMillis: Long = System.currentTimeMillis(),
         recentTapeSamples: List<IntradayTapeSample> = emptyList()
     ): StockSnapshot {
-        val lastPct = if (raw.yesterdayPrice > 0) ((raw.lastPrice - raw.yesterdayPrice).toDouble() / raw.yesterdayPrice) * 100.0 else 0.0
-        val closingPct = if (raw.yesterdayPrice > 0) ((raw.closingPrice - raw.yesterdayPrice).toDouble() / raw.yesterdayPrice) * 100.0 else 0.0
+        val priceValidation = PriceChangeSanity.validate(
+            lastPrice = raw.lastPrice,
+            closingPrice = raw.closingPrice,
+            yesterdayPrice = raw.yesterdayPrice,
+            board = raw.board,
+            minAllowedPrice = raw.minAllowedPrice,
+            maxAllowedPrice = raw.maxAllowedPrice
+        )
+        val lastPct = priceValidation.lastChangePct
+        val closingPct = priceValidation.closingChangePct
         val tickDiv = if (raw.closingPrice > 0) ((raw.lastPrice - raw.closingPrice).toDouble() / raw.closingPrice) * 100.0 else 0.0
         val volBaseRatio = if (raw.baseVolume > 0) raw.volume.toDouble() / raw.baseVolume else 1.0
         val effectiveVolRatio = if (avgVolume30 > 0L) raw.volume.toDouble() / avgVolume30.toDouble() else volBaseRatio
@@ -136,6 +145,8 @@ object SignalAndRadarEngine {
         if (isBuyQueue) microTags.add("قفل در صف خرید")
         if (isSellQueue) microTags.add("صف فروش")
         if (isLowLiquidity) microTags.add("نقدشوندگی پایین")
+        if (!priceValidation.isReliable) microTags.add("داده قیمت دیروز نیازمند بررسی")
+        if (priceValidation.isReopeningMove) microTags.add("نوسان بازگشایی")
         if (isEarlyNoise) microTags.add("احتیاط نوسان ابتدای بازار")
 
         val reasons = mutableListOf<String>()
@@ -591,7 +602,7 @@ object SignalAndRadarEngine {
         overview: MarketOverview,
         snapshots: List<StockSnapshot>
     ): MarketRegimeAssessment {
-        val snapChanges = snapshots.map {
+        val snapChanges = snapshots.filter { !it.isPriceChangeAnomalous }.map {
             if (it.lastChangePct != 0.0) it.lastChangePct else it.closingChangePct
         }
         val adv = if (overview.advancersCount + overview.declinersCount > 0) {
@@ -778,7 +789,7 @@ object SignalAndRadarEngine {
         val effIndexChg = when {
             overview.equalWeightedChangePct != 0.0 -> overview.equalWeightedChangePct
             overview.totalIndexChangePct != 0.0 -> overview.totalIndexChangePct
-            snapshots.isNotEmpty() -> snapshots.map {
+            snapshots.any { !it.isPriceChangeAnomalous } -> snapshots.filter { !it.isPriceChangeAnomalous }.map {
                 if (it.lastChangePct != 0.0) it.lastChangePct else it.closingChangePct
             }.average()
             else -> 0.0
@@ -913,14 +924,17 @@ object SignalAndRadarEngine {
 
         val grouped = snapshots.groupBy { it.sectorName.ifBlank { "بازار سهام" } }
         val unsortedStats = grouped.map { (sector, list) ->
-            val changes = list.map { if (it.lastChangePct != 0.0) it.lastChangePct else it.closingChangePct }
+            val reliableChanges = list.filter { !it.isPriceChangeAnomalous }.map {
+                if (it.lastChangePct != 0.0) it.lastChangePct else it.closingChangePct
+            }
+            val avgSafeChange = if (reliableChanges.isNotEmpty()) reliableChanges.average() else 0.0
             SectorRotationStat(
                 sectorName = sector,
                 symbolCount = list.size,
-                bullishCount = changes.count { it > 0.0 },
+                bullishCount = reliableChanges.count { it > 0.0 },
                 netSmartMoneyRial = list.sumOf { it.clientFlow.netIndividualMoneyRial },
                 totalValueRial = list.sumOf { it.valueRial },
-                avgChangePct = changes.average(),
+                avgChangePct = avgSafeChange,
                 avgBuyerPower = list.map { it.clientFlow.buyerPowerRatio }.average(),
                 rank = 0
             )

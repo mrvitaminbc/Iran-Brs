@@ -57,6 +57,7 @@ import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
@@ -128,6 +129,7 @@ import com.example.model.StockSnapshot
 import com.example.ui.components.PulsingLiveDot
 import com.example.ui.components.TseFormatter
 import com.example.ui.components.directionalTabTransition
+import com.example.ui.screens.EducationScreen
 import com.example.ui.screens.MarketOverviewDashboardScreen
 import com.example.ui.screens.MarketPulseScreen
 import com.example.ui.screens.NewsAndInsiderScreen
@@ -372,6 +374,7 @@ fun TseSignalAppRoot(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
     var showProfileSheet by rememberSaveable { mutableStateOf(false) }
+    var showEducationSheet by rememberSaveable { mutableStateOf(false) }
     var newsRequestedSubTab by rememberSaveable { mutableStateOf<Int?>(null) }
     var newsRequestedSubTabNonce by rememberSaveable { mutableIntStateOf(0) }
     var showQuickSearch by rememberSaveable { mutableStateOf(false) }
@@ -385,6 +388,8 @@ fun TseSignalAppRoot(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
+        val isCompactBar = maxWidth < 410.dp
+        val showPortfolioPillInBar = maxWidth >= 460.dp
 
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
@@ -406,29 +411,31 @@ fun TseSignalAppRoot(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .windowInsetsPadding(WindowInsets.statusBars)
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .padding(horizontal = if (isCompactBar) 10.dp else 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(if (isCompactBar) 4.dp else 8.dp)
                         ) {
                             Row(
                                 modifier = Modifier.weight(1f),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(if (isCompactBar) 6.dp else 10.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(Color.White.copy(alpha = 0.13f))
-                                        .border(0.8.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(12.dp)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = currentTab.selectedIcon,
-                                        contentDescription = null,
-                                        tint = Color(0xFF4ADE80),
-                                        modifier = Modifier.size(19.dp)
-                                    )
+                                if (!isCompactBar) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color.White.copy(alpha = 0.13f))
+                                            .border(0.8.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(12.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = currentTab.selectedIcon,
+                                            contentDescription = null,
+                                            tint = Color(0xFF4ADE80),
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(
@@ -437,7 +444,7 @@ fun TseSignalAppRoot(
                                     ) {
                                         Text(
                                             text = stringResource(currentTab.titleRes),
-                                            style = MaterialTheme.typography.titleMedium,
+                                            style = if (isCompactBar) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White,
                                             maxLines = 1,
@@ -460,7 +467,7 @@ fun TseSignalAppRoot(
                                 }
                             }
 
-                            if (portfolioSummary != null) {
+                            if (portfolioSummary != null && showPortfolioPillInBar) {
                                 val todayUp = portfolioSummary.totalTodayPnlRial >= 0L
                                 val pillAccent = if (todayUp) Color(0xFF4ADE80) else Color(0xFFFCA5A5)
                                 val pillBg = if (todayUp) Color(0x3310B981) else Color(0x33EF4444)
@@ -496,7 +503,7 @@ fun TseSignalAppRoot(
 
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                horizontalArrangement = Arrangement.spacedBy(0.dp)
                             ) {
                                 IconButton(
                                     onClick = { showQuickSearch = true },
@@ -508,7 +515,21 @@ fun TseSignalAppRoot(
                                         brush = Brush.linearGradient(
                                             colors = listOf(Color(0xFF7DD3FC), Color(0xFF2DD4BF))
                                         ),
-                                        iconSize = 25.dp
+                                        iconSize = 24.dp
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = { showEducationSheet = true },
+                                    modifier = Modifier.testTag("nav_education")
+                                ) {
+                                    GradientHeaderIcon(
+                                        imageVector = Icons.Rounded.MenuBook,
+                                        contentDescription = stringResource(R.string.nav_education),
+                                        brush = Brush.linearGradient(
+                                            colors = listOf(Color(0xFFFDA4AF), Color(0xFFFB7185))
+                                        ),
+                                        iconSize = 23.dp
                                     )
                                 }
 
@@ -926,9 +947,54 @@ fun TseSignalAppRoot(
                         showProfileSheet = false
                         showSettingsSheet = true
                     },
+                    onOpenEducation = {
+                        showProfileSheet = false
+                        showEducationSheet = true
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 640.dp)
+                )
+            }
+        }
+    }
+
+    if (showEducationSheet) {
+        BackHandler { showEducationSheet = false }
+        val educationSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showEducationSheet = false },
+            sheetState = educationSheetState,
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.nav_education),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    IconButton(
+                        onClick = { showEducationSheet = false },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("close_education_sheet")
+                    ) {
+                        Icon(Icons.Outlined.Close, contentDescription = "بستن بخش آموزش")
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                EducationScreen(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 680.dp)
                 )
             }
         }

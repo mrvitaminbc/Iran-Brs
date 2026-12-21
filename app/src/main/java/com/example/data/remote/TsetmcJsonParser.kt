@@ -7,6 +7,7 @@ import com.example.model.MarketBoard
 import com.example.model.MarketOverview
 import com.example.model.MultiDayFlowSummary
 import com.example.model.OrderBookLevel
+import com.example.model.PriceChangeSanity
 import com.example.model.ShareChangeEvent
 import org.json.JSONArray
 import org.json.JSONObject
@@ -244,13 +245,28 @@ object TsetmcJsonParser {
 
             val eps = cols.getOrNull(14)?.trim()?.toDoubleOrNull()
             val baseVol = cols.getOrNull(15)?.trim()?.toDoubleOrNull()?.toLong() ?: 0L
-            val yVal = cols.getOrNull(17)?.trim().orEmpty()
+            val col17 = cols.getOrNull(17)?.trim().orEmpty()
             val maxAllowed = cols.getOrNull(19)?.trim()?.toDoubleOrNull()?.toLong() ?: 0L
             val minAllowed = cols.getOrNull(20)?.trim()?.toDoubleOrNull()?.toLong() ?: 0L
             val totalShares = cols.getOrNull(21)?.trim()?.toDoubleOrNull()?.toLong() ?: 0L
-            val flow = cols.getOrNull(22)?.trim()?.toIntOrNull() ?: defaultBoardFlow
+            val col22 = cols.getOrNull(22)?.trim().orEmpty()
+            val col17Int = col17.toIntOrNull() ?: 0
+            val col22Int = col22.toIntOrNull() ?: 0
+            val (flow, yVal) = when {
+                col17Int in 1..10 && col22.length >= 3 -> col17Int to col22
+                col22Int in 1..10 && col17.length >= 3 -> col22Int to col17
+                else -> (col22Int.takeIf { it in 1..10 } ?: defaultBoardFlow) to col17.ifBlank { col22 }
+            }
 
             val board = inferBoard(isin, normSymbol, normName, flow, yVal)
+            val repairedYesterday = PriceChangeSanity.repairYesterdayPriceIfCorrupted(
+                rawYesterday = resolvedYesterday,
+                lastPrice = resolvedLast,
+                closingPrice = resolvedClosing,
+                minAllowedPrice = minAllowed,
+                maxAllowedPrice = maxAllowed,
+                board = board
+            )
             val book = orderBookByIns[insCode]?.sortedBy { it.level }?.take(5).orEmpty()
             val computedPe = if (eps != null && eps > 0.0 && resolvedClosing > 0L) {
                 resolvedClosing.toDouble() / eps
@@ -267,7 +283,7 @@ object TsetmcJsonParser {
                     openPrice = if (rawOpen > 0L) rawOpen else resolvedLast,
                     lastPrice = resolvedLast,
                     closingPrice = resolvedClosing,
-                    yesterdayPrice = resolvedYesterday,
+                    yesterdayPrice = repairedYesterday,
                     minPrice = if (rawMin > 0L) rawMin else resolvedLast,
                     maxPrice = if (rawMax > 0L) rawMax else resolvedLast,
                     tradeCount = trades,
@@ -474,11 +490,12 @@ object TsetmcJsonParser {
             }
             val yesterday = when {
                 rawYesterday > 0L -> rawYesterday
-                pctLast != null && last > 0L && (1.0 + pctLast / 100.0) > 0.05 ->
+                pctLast != null && last > 0L && pctLast in -90.0..95.0 && (1.0 + pctLast / 100.0) > 0.1 ->
                     (last / (1.0 + pctLast / 100.0)).roundToLong()
-                pctClose != null && resolvedClosing > 0L && (1.0 + pctClose / 100.0) > 0.05 ->
+                pctClose != null && resolvedClosing > 0L && pctClose in -90.0..95.0 && (1.0 + pctClose / 100.0) > 0.1 ->
                     (resolvedClosing / (1.0 + pctClose / 100.0)).roundToLong()
-                rawPriceChange != 0L && resolvedClosing > rawPriceChange ->
+                rawPriceChange != 0L && resolvedClosing > rawPriceChange &&
+                    (resolvedClosing - rawPriceChange) > (resolvedClosing / 10L).coerceAtLeast(1L) ->
                     resolvedClosing - rawPriceChange
                 else -> resolvedClosing
             }
@@ -512,6 +529,14 @@ object TsetmcJsonParser {
             val normSymbol = normalizePersian(rawSymbol)
             val normName = normalizePersian(name)
             val board = inferBoard(isin, normSymbol, normName, flow, yVal)
+            val repairedYesterday = PriceChangeSanity.repairYesterdayPriceIfCorrupted(
+                rawYesterday = yesterday,
+                lastPrice = last,
+                closingPrice = resolvedClosing,
+                minAllowedPrice = minAllowed,
+                maxAllowedPrice = maxAllowed,
+                board = board
+            )
 
             list.add(
                 RawMarketItem(
@@ -524,7 +549,7 @@ object TsetmcJsonParser {
                     openPrice = open,
                     lastPrice = last,
                     closingPrice = resolvedClosing,
-                    yesterdayPrice = yesterday,
+                    yesterdayPrice = repairedYesterday,
                     minPrice = minP,
                     maxPrice = maxP,
                     tradeCount = trades,

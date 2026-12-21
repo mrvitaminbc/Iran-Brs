@@ -304,11 +304,33 @@ data class StockSnapshot(
     val queueDrainRatePctPerMin: Double = 0.0,
     val momentumFlowTag: String? = null
 ) {
+    val priceChangeValidation: PriceChangeValidation
+        get() = PriceChangeSanity.validate(
+            lastPrice = lastPrice,
+            closingPrice = closingPrice,
+            yesterdayPrice = yesterdayPrice,
+            board = board,
+            minAllowedPrice = minAllowedPrice,
+            maxAllowedPrice = maxAllowedPrice
+        )
+
     val lastChangePct: Double
-        get() = if (yesterdayPrice > 0) ((lastPrice - yesterdayPrice).toDouble() / yesterdayPrice) * 100.0 else 0.0
+        get() = priceChangeValidation.lastChangePct
 
     val closingChangePct: Double
-        get() = if (yesterdayPrice > 0) ((closingPrice - yesterdayPrice).toDouble() / yesterdayPrice) * 100.0 else 0.0
+        get() = priceChangeValidation.closingChangePct
+
+    val rawLastChangePct: Double
+        get() = priceChangeValidation.rawLastChangePct
+
+    val isPriceChangeAnomalous: Boolean
+        get() = !priceChangeValidation.isReliable
+
+    val isReopeningMove: Boolean
+        get() = priceChangeValidation.isReopeningMove
+
+    val priceChangeStatusNote: String?
+        get() = priceChangeValidation.statusNote
 
     val tickDivergencePct: Double
         get() = if (closingPrice > 0) ((lastPrice - closingPrice).toDouble() / closingPrice) * 100.0 else 0.0

@@ -331,19 +331,39 @@ fun StockTickerCard(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(lastColor)
-                                .padding(horizontal = 9.dp, vertical = 3.dp)
-                        ) {
-                            AnimatedPercentText(
-                                changePct = stock.lastChangePct,
-                                formattedText = TseFormatter.percent(stock.lastChangePct),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
+                        if (stock.isPriceChangeAnomalous) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(fin.warningContainer)
+                                    .border(0.7.dp, fin.warning.copy(alpha = 0.45f), RoundedCornerShape(50))
+                                    .padding(horizontal = 8.dp, vertical = 2.5.dp)
+                            ) {
+                                Text(
+                                    text = "نیاز به بررسی",
+                                    fontFamily = VazirmatnFamily,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = fin.warning,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(lastColor)
+                                    .padding(horizontal = 9.dp, vertical = 3.dp)
+                            ) {
+                                AnimatedPercentText(
+                                    changePct = stock.lastChangePct,
+                                    formattedText = TseFormatter.percent(stock.lastChangePct),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
                         }
                     }
                 }

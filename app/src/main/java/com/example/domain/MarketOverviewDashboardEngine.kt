@@ -53,23 +53,28 @@ object MarketOverviewDashboardEngine {
         leaderboardLimit: Int = 8
     ): MarketOverviewDashboardSummary {
         val scopedStocks = filterByScope(stocks, boardScope)
-        // Exclude leveraged options contracts when computing equity/ETF market gainers & losers in ALL scope
-        // unless the entire dataset is options.
         val leaderboardUniverse = if (boardScope == DashboardBoardScope.ALL) {
-            val nonOptions = scopedStocks.filter { it.board != MarketBoard.OPTIONS }
-            nonOptions.ifEmpty { scopedStocks }
+            val coreEquity = scopedStocks.filter {
+                it.board != MarketBoard.OPTIONS && it.board != MarketBoard.OTHER
+            }
+            coreEquity.ifEmpty { scopedStocks }
         } else {
             scopedStocks
         }
 
         val tradedCandidates = leaderboardUniverse.filter {
-            it.lastPrice > 0L && it.yesterdayPrice > 0L && (it.volume > 0L || it.tradeCount > 0 || abs(it.lastChangePct) > 0.01)
+            !it.isPriceChangeAnomalous &&
+                it.lastPrice > 0L &&
+                it.yesterdayPrice > 0L &&
+                (it.volume > 0L || it.tradeCount > 0)
         }.ifEmpty {
-            leaderboardUniverse.filter { it.lastPrice > 0L && it.yesterdayPrice > 0L }
+            leaderboardUniverse.filter {
+                !it.isPriceChangeAnomalous && it.lastPrice > 0L && it.yesterdayPrice > 0L
+            }
         }
 
         val topGainers = tradedCandidates
-            .filter { it.lastChangePct > 0.0 }
+            .filter { it.lastChangePct > 0.0 && it.lastChangePct <= 100.0 }
             .sortedWith(
                 compareByDescending<StockSnapshot> { it.lastChangePct }
                     .thenByDescending { it.valueRial }
@@ -78,7 +83,7 @@ object MarketOverviewDashboardEngine {
             .take(leaderboardLimit)
 
         val topLosers = tradedCandidates
-            .filter { it.lastChangePct < 0.0 }
+            .filter { it.lastChangePct < 0.0 && it.lastChangePct >= -100.0 }
             .sortedWith(
                 compareBy<StockSnapshot> { it.lastChangePct }
                     .thenByDescending { it.valueRial }
@@ -86,7 +91,9 @@ object MarketOverviewDashboardEngine {
             )
             .take(leaderboardLimit)
 
-        val topValueLeaders = tradedCandidates
+        val topValueLeaders = leaderboardUniverse
+            .filter { it.valueRial > 0L || it.volume > 0L }
+            .ifEmpty { tradedCandidates }
             .sortedWith(
                 compareByDescending<StockSnapshot> { it.valueRial }
                     .thenByDescending { it.volume }

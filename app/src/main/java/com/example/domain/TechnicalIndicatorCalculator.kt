@@ -27,7 +27,10 @@ data class ChartIndicatorOverlays(
     val macdHist: List<Double?>,
     val senkouSpanA: List<Double?> = emptyList(),
     val senkouSpanB: List<Double?> = emptyList(),
-    val chikou: List<Double?> = emptyList()
+    val chikou: List<Double?> = emptyList(),
+    val sma20: List<Double?> = emptyList(),
+    val ema12: List<Double?> = emptyList(),
+    val ema26: List<Double?> = emptyList()
 )
 
 object TechnicalIndicatorCalculator {
@@ -408,7 +411,10 @@ object TechnicalIndicatorCalculator {
         }
         val closes = candles.map { it.close }
         val ema9 = computeEmaSeries(closes, 9).map { it as Double? }
+        val ema12 = computeEmaSeries(closes, 12).map { it as Double? }
         val ema20 = computeEmaSeries(closes, 20).map { it as Double? }
+        val ema26 = computeEmaSeries(closes, 26).map { it as Double? }
+        val sma20 = MutableList<Double?>(closes.size) { null }
         val bbUpper = MutableList<Double?>(closes.size) { null }
         val bbLower = MutableList<Double?>(closes.size) { null }
         for (i in closes.indices) {
@@ -416,6 +422,7 @@ object TechnicalIndicatorCalculator {
                 val window = closes.subList(i - 19, i + 1)
                 val mean = window.average()
                 val sd = stdDev(window, mean)
+                sma20[i] = mean
                 bbUpper[i] = mean + 2.0 * sd
                 bbLower[i] = (mean - 2.0 * sd).coerceAtLeast(0.0)
             }
@@ -434,7 +441,10 @@ object TechnicalIndicatorCalculator {
             macdHist = macdHist,
             senkouSpanA = senkouA,
             senkouSpanB = senkouB,
-            chikou = chikou
+            chikou = chikou,
+            sma20 = sma20,
+            ema12 = ema12,
+            ema26 = ema26
         )
     }
 

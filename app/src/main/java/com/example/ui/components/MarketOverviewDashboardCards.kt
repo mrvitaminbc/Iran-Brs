@@ -15,7 +15,19 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -345,10 +357,11 @@ fun DashboardIndexHeroCard(
                         if (indexSeries.size >= 2) {
                             IndexTrendCanvas(
                                 points = indexSeries,
+                                previousClose = (overview.totalIndex - overview.totalIndexChange).takeIf { it > 0.0 },
                                 lineColor = totalAccent,
                                 modifier = Modifier
-                                    .width(108.dp)
-                                    .height(54.dp)
+                                    .width(136.dp)
+                                    .height(72.dp)
                             )
                         }
                     }
@@ -440,56 +453,196 @@ fun DashboardIndexHeroCard(
 private fun IndexTrendCanvas(
     points: List<Double>,
     lineColor: Color,
+    previousClose: Double? = null,
     modifier: Modifier = Modifier
 ) {
-    Canvas(modifier = modifier) {
-        if (points.size < 2) return@Canvas
-        val minVal = points.minOrNull() ?: return@Canvas
-        val maxVal = points.maxOrNull() ?: return@Canvas
-        val span = (maxVal - minVal).takeIf { it > 1e-6 } ?: (abs(maxVal) * 0.005).coerceAtLeast(1.0)
-        val padY = size.height * 0.12f
-        val usableH = (size.height - padY * 2f).coerceAtLeast(1f)
-        val stepX = size.width / (points.size - 1).toFloat()
+    val textMeasurer = rememberTextMeasurer()
+    var inspectedIdx by remember(points) { mutableStateOf<Int?>(null) }
 
-        val linePath = Path()
-        val fillPath = Path()
-        var lastX = 0f
-        var lastY = size.height / 2f
-
-        points.forEachIndexed { idx, value ->
-            val x = idx * stepX
-            val normY = ((value - minVal) / span).toFloat().coerceIn(0f, 1f)
-            val y = size.height - padY - (normY * usableH)
-            if (idx == 0) {
-                linePath.moveTo(x, y)
-                fillPath.moveTo(x, size.height)
-                fillPath.lineTo(x, y)
-            } else {
-                linePath.lineTo(x, y)
-                fillPath.lineTo(x, y)
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        val activeIdx = inspectedIdx?.coerceIn(0, points.lastIndex)
+        if (activeIdx != null) {
+            val activeVal = points[activeIdx]
+            val baseVal = previousClose ?: points.first()
+            val deltaPct = if (baseVal > 0.0) ((activeVal - baseVal) / baseVal) * 100.0 else 0.0
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = TseFormatter.price(activeVal),
+                    fontFamily = VazirmatnFamily,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Text(
+                    text = TseFormatter.percent(deltaPct),
+                    fontFamily = VazirmatnFamily,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (deltaPct >= 0.0) Color(0xFF4ADE80) else Color(0xFFFCA5A5),
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
-            lastX = x
-            lastY = y
         }
-        fillPath.lineTo(lastX, size.height)
-        fillPath.close()
 
-        drawPath(
-            path = fillPath,
-            brush = Brush.verticalGradient(
-                colors = listOf(lineColor.copy(alpha = 0.28f), Color.Transparent)
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .pointerInput(points) {
+                    detectTapGestures(
+                        onPress = { pos ->
+                            if (points.size >= 2) {
+                                inspectedIdx = ((pos.x / size.width) * (points.size - 1))
+                                    .roundToInt()
+                                    .coerceIn(0, points.lastIndex)
+                            }
+                            tryAwaitRelease()
+                            inspectedIdx = null
+                        }
+                    )
+                }
+                .pointerInput(points) {
+                    detectDragGestures(
+                        onDragEnd = { inspectedIdx = null },
+                        onDragCancel = { inspectedIdx = null }
+                    ) { change, _ ->
+                        change.consume()
+                        if (points.size >= 2) {
+                            inspectedIdx = ((change.position.x / size.width) * (points.size - 1))
+                                .roundToInt()
+                                .coerceIn(0, points.lastIndex)
+                        }
+                    }
+                }
+        ) {
+            if (points.size < 2) return@Canvas
+            val baseMin = points.minOrNull() ?: return@Canvas
+            val baseMax = points.maxOrNull() ?: return@Canvas
+            val minVal = if (previousClose != null) minOf(baseMin, previousClose) else baseMin
+            val maxVal = if (previousClose != null) maxOf(baseMax, previousClose) else baseMax
+            val span = (maxVal - minVal).takeIf { it > 1e-6 } ?: (abs(maxVal) * 0.005).coerceAtLeast(1.0)
+            val padY = size.height * 0.14f
+            val usableH = (size.height - padY * 2f).coerceAtLeast(1f)
+            val stepX = size.width / (points.size - 1).toFloat()
+
+            // Subtle horizontal gridlines
+            for (g in 0..2) {
+                val gy = padY + (usableH / 2f) * g
+                drawLine(
+                    color = Color.White.copy(alpha = 0.12f),
+                    start = Offset(0f, gy),
+                    end = Offset(size.width, gy),
+                    strokeWidth = 0.8.dp.toPx()
+                )
+            }
+
+            // Previous-close dashed baseline
+            if (previousClose != null && previousClose in minVal..maxVal) {
+                val baseNorm = ((previousClose - minVal) / span).toFloat().coerceIn(0f, 1f)
+                val baseY = size.height - padY - (baseNorm * usableH)
+                drawLine(
+                    color = Color.White.copy(alpha = 0.42f),
+                    start = Offset(0f, baseY),
+                    end = Offset(size.width, baseY),
+                    strokeWidth = 1.dp.toPx(),
+                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5f, 4f))
+                )
+            }
+
+            val linePath = Path()
+            val fillPath = Path()
+            var lastX = 0f
+            var lastY = size.height / 2f
+            var selX = lastX
+            var selY = lastY
+
+            points.forEachIndexed { idx, value ->
+                val x = idx * stepX
+                val normY = ((value - minVal) / span).toFloat().coerceIn(0f, 1f)
+                val y = size.height - padY - (normY * usableH)
+                if (idx == 0) {
+                    linePath.moveTo(x, y)
+                    fillPath.moveTo(x, size.height)
+                    fillPath.lineTo(x, y)
+                } else {
+                    linePath.lineTo(x, y)
+                    fillPath.lineTo(x, y)
+                }
+                lastX = x
+                lastY = y
+                if (idx == activeIdx) {
+                    selX = x
+                    selY = y
+                }
+            }
+            fillPath.lineTo(lastX, size.height)
+            fillPath.close()
+
+            drawPath(
+                path = fillPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(lineColor.copy(alpha = 0.34f), Color.Transparent)
+                )
             )
-        )
-        drawPath(
-            path = linePath,
-            color = lineColor,
-            style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
-        drawCircle(
-            color = Color.White,
-            radius = 3.2.dp.toPx(),
-            center = Offset(lastX, lastY)
-        )
+            drawPath(
+                path = linePath,
+                color = lineColor,
+                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+
+            // Compact min/max edge hint when not inspecting
+            if (activeIdx == null) {
+                val labelStyle = TextStyle(
+                    color = Color.White.copy(alpha = 0.58f),
+                    fontSize = 7.5.sp,
+                    fontFamily = VazirmatnFamily
+                )
+                val highText = textMeasurer.measure(AnnotatedString(TseFormatter.volumeShort(maxVal.toLong())), labelStyle)
+                val lowText = textMeasurer.measure(AnnotatedString(TseFormatter.volumeShort(minVal.toLong())), labelStyle)
+                drawText(highText, topLeft = Offset(0f, 0f))
+                drawText(lowText, topLeft = Offset(0f, (size.height - lowText.size.height).coerceAtLeast(0f)))
+
+                // Glowing live endpoint dot
+                drawCircle(
+                    color = lineColor.copy(alpha = 0.35f),
+                    radius = 6.dp.toPx(),
+                    center = Offset(lastX, lastY)
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = 2.8.dp.toPx(),
+                    center = Offset(lastX, lastY)
+                )
+            } else {
+                drawLine(
+                    color = Color.White.copy(alpha = 0.65f),
+                    start = Offset(selX, 0f),
+                    end = Offset(selX, size.height),
+                    strokeWidth = 1.dp.toPx(),
+                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4f, 4f))
+                )
+                drawCircle(
+                    color = lineColor.copy(alpha = 0.45f),
+                    radius = 6.dp.toPx(),
+                    center = Offset(selX, selY)
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = 3.dp.toPx(),
+                    center = Offset(selX, selY)
+                )
+            }
+        }
     }
 }
 
@@ -936,19 +1089,38 @@ private fun DashboardLeaderboardRow(
                 fontWeight = FontWeight.Bold,
                 showDirectionArrow = false
             )
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(badgeBg)
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
-            ) {
-                AnimatedPercentText(
-                    changePct = pct,
-                    formattedText = TseFormatter.percent(pct),
-                    color = accent,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
+            if (stock.isPriceChangeAnomalous) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(fin.warningContainer)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "نیاز به بررسی",
+                        fontFamily = VazirmatnFamily,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = fin.warning,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(badgeBg)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    AnimatedPercentText(
+                        changePct = pct,
+                        formattedText = TseFormatter.percent(pct),
+                        color = accent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     }

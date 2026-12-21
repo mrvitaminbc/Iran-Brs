@@ -89,6 +89,7 @@ fun UserProfileContent(
     onToggleOfflineGoogleBypass: (Boolean) -> Unit,
     onDismissSyncError: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenEducation: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val fin = LocalFinancialColors.current
@@ -514,6 +515,21 @@ fun UserProfileContent(
                     }
                 }
             }
+        }
+
+        // Shortcut to Education Center
+        FilledTonalButton(
+            onClick = onOpenEducation,
+            shape = RoundedCornerShape(14.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .testTag("profile_open_education_button")
+        ) {
+            Icon(Icons.Outlined.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("آموزش بورس، تابلوخوانی و اصطلاحات", fontWeight = FontWeight.SemiBold)
         }
 
         // Shortcut to Settings & API / Backup

@@ -405,6 +405,9 @@ private fun SymbolDetailBody(
     val sig = analysis.signal
 
     var showEma by remember { mutableStateOf(true) }
+    var showEma1226 by remember { mutableStateOf(false) }
+    var showSma20 by remember { mutableStateOf(false) }
+    var showSupportResistance by remember { mutableStateOf(true) }
     var showBollinger by remember { mutableStateOf(true) }
     var showFibonacci by remember { mutableStateOf(true) }
     var showIchimoku by remember { mutableStateOf(false) }
@@ -691,6 +694,33 @@ private fun SymbolDetailBody(
                     }
                     item {
                         FilterChip(
+                            selected = showEma1226,
+                            onClick = { showEma1226 = !showEma1226 },
+                            shape = RoundedCornerShape(50),
+                            label = { Text("EMA 12/26", style = MaterialTheme.typography.labelMedium) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = showSma20,
+                            onClick = { showSma20 = !showSma20 },
+                            shape = RoundedCornerShape(50),
+                            label = { Text("SMA 20", style = MaterialTheme.typography.labelMedium) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = showSupportResistance,
+                            onClick = { showSupportResistance = !showSupportResistance },
+                            shape = RoundedCornerShape(50),
+                            label = { Text("حمایت / مقاومت", style = MaterialTheme.typography.labelMedium) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                    item {
+                        FilterChip(
                             selected = showBollinger,
                             onClick = { showBollinger = !showBollinger },
                             shape = RoundedCornerShape(50),
@@ -766,6 +796,11 @@ private fun SymbolDetailBody(
                     candles = analysis.candles,
                     overlays = overlays,
                     showEma = showEma,
+                    showEma1226 = showEma1226,
+                    showSma20 = showSma20,
+                    showSupportResistance = showSupportResistance,
+                    indicators = ind,
+                    livePrice = s.lastPrice,
                     showBollinger = showBollinger,
                     showFibonacci = showFibonacci,
                     fibResult = fibResult,

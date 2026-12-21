@@ -67,11 +67,12 @@ object BuyQueueAnalyzerEngine {
             .filter { s ->
                 !s.isBuyQueue &&
                     !s.isSellQueue &&
+                    !s.isPriceChangeAnomalous &&
                     (
                         (s.maxAllowedPrice > 0L && s.lastPrice >= (s.maxAllowedPrice * 0.980).toLong()) ||
                             s.isQueueBreakDetected ||
-                            (s.tradeCount >= 1 && s.lastChangePct >= 1.6 && s.clientFlow.buyerPowerRatio >= 1.2) ||
-                            (s.tradeCount >= 1 && s.lastChangePct >= 2.2)
+                            (s.tradeCount >= 1 && s.lastChangePct in 1.6..100.0 && s.clientFlow.buyerPowerRatio >= 1.2) ||
+                            (s.tradeCount >= 1 && s.lastChangePct in 2.2..100.0)
                         )
             }
             .sortedByDescending {
